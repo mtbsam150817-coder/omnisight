@@ -25,7 +25,7 @@ struct Config {
     std::string reports;
     // self-update: "owner/repo" for GitHub releases, or an https URL to a manifest
     bool auto_update = true;
-    std::string update_url;
+    std::string update_url = "mtbsam150817-coder/omnisight";
     // external tools / keys (all optional)
     std::string shodan_key;
     std::string nmap_path, tshark_path, harvester_path, spiderfoot_path, voidaccess_path, netryx_path, python_path;

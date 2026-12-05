@@ -30,6 +30,8 @@ namespace upd {
 namespace {
 
 std::mutex g_mx;
+std::mutex g_install_mx;             // one install at a time: the background check and
+                                     // a hand-typed /upgrade must never swap the exe at once
 std::string g_ready;                 // version installed, waiting for a restart
 std::atomic<bool> g_running{false};
 
@@ -179,6 +181,8 @@ bool check(Release& out, std::string& err) {
 
 bool install(const Release& r, std::string& err) {
     err.clear();
+    std::lock_guard<std::mutex> one_at_a_time(g_install_mx);
+    if (ready() == r.version) return true;   // the background check already fetched this one
     if (r.empty()) {
         err = "nothing to install";
         return false;
@@ -218,9 +222,13 @@ bool install(const Release& r, std::string& err) {
     // Windows will not overwrite a running exe, but it will rename one out of the way.
     DeleteFileW(wide(old).c_str());
     if (!MoveFileExW(wide(self).c_str(), wide(old).c_str(), MOVEFILE_REPLACE_EXISTING)) {
-        DeleteFileW(wide(staged).c_str());
-        err = "could not move the current program aside";
-        return false;
+        // the previous .old may still be held open; park this one under a free name instead
+        old = self + ".old" + std::to_string((long long)GetTickCount64());
+        if (!MoveFileExW(wide(self).c_str(), wide(old).c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            DeleteFileW(wide(staged).c_str());
+            err = "could not move the current program aside";
+            return false;
+        }
     }
     if (!MoveFileExW(wide(staged).c_str(), wide(self).c_str(), MOVEFILE_REPLACE_EXISTING)) {
         MoveFileExW(wide(old).c_str(), wide(self).c_str(), MOVEFILE_REPLACE_EXISTING);   // put it back
@@ -238,7 +246,19 @@ bool install(const Release& r, std::string& err) {
 
 void sweep() {
     std::string self = exe_path();
-    if (!self.empty()) DeleteFileW(wide(self + ".old").c_str());
+    if (!self.empty()) {
+        DeleteFileW(wide(self + ".old").c_str());
+        DeleteFileW(wide(self + ".new").c_str());
+        WIN32_FIND_DATAW f;   // and any uniquely-named leftovers from a busy swap
+        HANDLE h = FindFirstFileW(wide(self + ".old*").c_str(), &f);
+        if (h != INVALID_HANDLE_VALUE) {
+            size_t slash = self.find_last_of("\\/");
+            std::wstring dir = wide(slash == std::string::npos ? "." : self.substr(0, slash));
+            do DeleteFileW((dir + L"\\" + f.cFileName).c_str());
+            while (FindNextFileW(h, &f));
+            FindClose(h);
+        }
+    }
     std::string raw = fsx::read(state_path(), 100'000);
     json j = json::parse(raw.empty() ? "{}" : raw, nullptr, false);
     if (!j.is_object() || !j.contains("installed") || !j["installed"].is_string()) return;

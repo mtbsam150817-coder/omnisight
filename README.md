@@ -68,8 +68,10 @@ If a tool isn't on PATH, set its location in Settings → T.
 
 ## Updates
 
-OMNISIGHT keeps itself up to date. Every few hours (at most four times a day) it quietly asks
-its update source whether a newer version exists. If there is one, it downloads it, checks the
+OMNISIGHT keeps itself up to date, with no setup: new copies already point at
+[mtbsam150817-coder/omnisight](https://github.com/mtbsam150817-coder/omnisight/releases).
+Every few hours (at most four times a day) it quietly asks its update source whether a newer
+version exists. If there is one, it downloads it, checks the
 SHA-256, and puts it in place; the status line then reads **vX.Y.Z ready — restart**, and the
 new build runs the next time OMNISIGHT is started. A search is never interrupted by this.
 
