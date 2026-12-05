@@ -1,0 +1,16 @@
+# build output
+build/
+release/
+*.exe
+*.exe.old
+*.exe.new
+*.o
+
+# generated at release time by release.bat
+src/version_gen.hpp
+
+# local state, not shared
+data/config.json
+data/update_state.json
+data/tmp/
+reports/

@@ -1,0 +1,329 @@
+// OMNISIGHT v2 — WinHTTP client.
+#include "http.hpp"
+
+#include <windows.h>
+#include <winhttp.h>
+
+#include <chrono>
+#include <mutex>
+
+#include "common.hpp"
+
+#ifndef WINHTTP_OPTION_DECOMPRESSION
+#define WINHTTP_OPTION_DECOMPRESSION 118
+#endif
+#ifndef WINHTTP_DECOMPRESSION_FLAG_ALL
+#define WINHTTP_DECOMPRESSION_FLAG_ALL 3
+#endif
+
+namespace http {
+
+Settings SETTINGS;
+
+static const wchar_t* UA =
+    L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+static std::mutex g_mx;
+static HINTERNET g_session = nullptr;
+static std::string g_session_proxy = "\x01";
+
+static std::wstring u2w(const std::string& s) {
+    if (s.empty()) return {};
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
+    std::wstring w(n, 0);
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], n);
+    return w;
+}
+static std::string w2u(const std::wstring& w) {
+    if (w.empty()) return {};
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    std::string s(n, 0);
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), &s[0], n, nullptr, nullptr);
+    return s;
+}
+
+static HINTERNET session() {
+    std::lock_guard<std::mutex> g(g_mx);
+    if (g_session && g_session_proxy == SETTINGS.proxy) return g_session;
+    // Old sessions are intentionally not closed: requests may still be running on them.
+    std::string p = SETTINGS.proxy;
+    if (!p.empty()) {
+        std::string host = p;
+        size_t s = host.find("://");
+        if (s != std::string::npos) host = host.substr(s + 3);
+        while (!host.empty() && host.back() == '/') host.pop_back();
+        std::wstring wp = u2w(host);
+        g_session = WinHttpOpen(UA, WINHTTP_ACCESS_TYPE_NAMED_PROXY, wp.c_str(), L"<local>", 0);
+    } else {
+        g_session = WinHttpOpen(UA, 4 /*WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY*/, WINHTTP_NO_PROXY_NAME,
+                                WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!g_session)
+            g_session = WinHttpOpen(UA, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    }
+    if (g_session) {
+        DWORD protos = 0x00000800 | 0x00002000;   // TLS 1.2 | TLS 1.3
+        if (!WinHttpSetOption(g_session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protos, sizeof protos)) {
+            protos = 0x00000800;
+            WinHttpSetOption(g_session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protos, sizeof protos);
+        }
+        DWORD maxc = 256;
+        WinHttpSetOption(g_session, WINHTTP_OPTION_MAX_CONNS_PER_SERVER, &maxc, sizeof maxc);
+    }
+    g_session_proxy = SETTINGS.proxy;
+    return g_session;
+}
+
+void reset_sessions() {
+    std::lock_guard<std::mutex> g(g_mx);
+    g_session_proxy = "\x01";
+}
+
+// Percent-encode spaces and non-ASCII bytes so WinHttpCrackUrl accepts the URL.
+static std::string sanitize(const std::string& u) {
+    static const char* hex = "0123456789ABCDEF";
+    std::string o;
+    for (unsigned char ch : u) {
+        if (ch <= 0x20 || ch >= 0x7F || ch == '"' || ch == '<' || ch == '>' || ch == '\\' || ch == '^' || ch == '`' ||
+            ch == '{' || ch == '|' || ch == '}') {
+            o += '%';
+            o += hex[ch >> 4];
+            o += hex[ch & 15];
+        } else
+            o += ch;
+    }
+    return o;
+}
+
+static std::string err_text(DWORD e) {
+    switch (e) {
+        case ERROR_WINHTTP_TIMEOUT: return "timed out";
+        case ERROR_WINHTTP_NAME_NOT_RESOLVED: return "host not found";
+        case ERROR_WINHTTP_CANNOT_CONNECT: return "cannot connect";
+        case ERROR_WINHTTP_CONNECTION_ERROR: return "connection reset";
+        case ERROR_WINHTTP_SECURE_FAILURE: return "TLS certificate rejected";
+        case ERROR_WINHTTP_INVALID_URL: return "invalid URL";
+        case ERROR_WINHTTP_UNRECOGNIZED_SCHEME: return "unsupported scheme";
+        case ERROR_WINHTTP_REDIRECT_FAILED: return "redirect failed";
+        case ERROR_WINHTTP_INVALID_SERVER_RESPONSE: return "invalid server response";
+        default: return "network error " + std::to_string(e);
+    }
+}
+
+json Resp::js() const { return json::parse(body, nullptr, false); }
+
+std::string Resp::header(const std::string& k) const {
+    auto it = headers.find(str::lower(k));
+    return it == headers.end() ? "" : it->second;
+}
+
+Resp request(const Req& rq) {
+    Resp r;
+    r.url = rq.url;
+    std::string url = sanitize(rq.url);
+    std::wstring wurl = u2w(url);
+    URL_COMPONENTS uc{};
+    uc.dwStructSize = sizeof uc;
+    wchar_t host[512], path[8192], extra[8192];
+    uc.lpszHostName = host;
+    uc.dwHostNameLength = 512;
+    uc.lpszUrlPath = path;
+    uc.dwUrlPathLength = 8192;
+    uc.lpszExtraInfo = extra;
+    uc.dwExtraInfoLength = 8192;
+    if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &uc)) {
+        r.error = "invalid URL";
+        return r;
+    }
+    HINTERNET ses = session();
+    if (!ses) {
+        r.error = "WinHTTP unavailable";
+        return r;
+    }
+    int to = (rq.timeout > 0 ? rq.timeout : SETTINGS.timeout) * 1000;
+    HINTERNET con = WinHttpConnect(ses, std::wstring(host, uc.dwHostNameLength).c_str(), uc.nPort, 0);
+    if (!con) {
+        r.error = err_text(GetLastError());
+        return r;
+    }
+    std::wstring obj = std::wstring(path, uc.dwUrlPathLength) + std::wstring(extra, uc.dwExtraInfoLength);
+    if (obj.empty()) obj = L"/";
+    bool secure = uc.nScheme == INTERNET_SCHEME_HTTPS;
+    HINTERNET req = WinHttpOpenRequest(con, u2w(rq.method).c_str(), obj.c_str(), nullptr, WINHTTP_NO_REFERER,
+                                       WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0);
+    if (!req) {
+        r.error = err_text(GetLastError());
+        WinHttpCloseHandle(con);
+        return r;
+    }
+    WinHttpSetTimeouts(req, to, to, to, to);
+    DWORD pol = rq.follow ? 2 /*ALWAYS*/ : 0 /*NEVER*/;
+    WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &pol, sizeof pol);
+    DWORD dec = WINHTTP_DECOMPRESSION_FLAG_ALL;
+    WinHttpSetOption(req, WINHTTP_OPTION_DECOMPRESSION, &dec, sizeof dec);
+    DWORD feat = WINHTTP_DISABLE_COOKIES;
+    WinHttpSetOption(req, WINHTTP_OPTION_DISABLE_FEATURE, &feat, sizeof feat);
+
+    bool has_accept = false, has_lang = false;
+    std::string hdr;
+    for (auto& h : rq.headers) {
+        std::string k = str::lower(h.first);
+        if (k == "accept") has_accept = true;
+        if (k == "accept-language") has_lang = true;
+        if (k == "accept-encoding" || k == "content-length" || k == "host") continue;
+        hdr += h.first + ": " + h.second + "\r\n";
+    }
+    if (!has_accept) hdr += "Accept: */*\r\n";
+    if (!has_lang) hdr += "Accept-Language: en-US,en;q=0.8\r\n";
+    std::wstring whdr = u2w(hdr);
+    BOOL ok = WinHttpSendRequest(req, whdr.c_str(), (DWORD)whdr.size(),
+                                 rq.body.empty() ? WINHTTP_NO_REQUEST_DATA : (LPVOID)rq.body.data(),
+                                 (DWORD)rq.body.size(), (DWORD)rq.body.size(), 0);
+    if (ok) ok = WinHttpReceiveResponse(req, nullptr);
+    if (!ok) {
+        r.error = err_text(GetLastError());
+        WinHttpCloseHandle(req);
+        WinHttpCloseHandle(con);
+        return r;
+    }
+    DWORD code = 0, sz = sizeof code;
+    WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code,
+                        &sz, WINHTTP_NO_HEADER_INDEX);
+    r.status = (int)code;
+    DWORD hsz = 0;
+    WinHttpQueryHeaders(req, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, nullptr, &hsz,
+                        WINHTTP_NO_HEADER_INDEX);
+    if (hsz) {
+        std::wstring hb(hsz / sizeof(wchar_t) + 1, 0);
+        if (WinHttpQueryHeaders(req, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, &hb[0], &hsz,
+                                WINHTTP_NO_HEADER_INDEX)) {
+            for (auto& line : str::split(w2u(hb.c_str()), '\n')) {
+                size_t c = line.find(':');
+                if (c == std::string::npos) continue;
+                std::string k = str::lower(str::trim(line.substr(0, c)));
+                std::string v = str::trim(line.substr(c + 1));
+                auto it = r.headers.find(k);
+                if (it == r.headers.end()) r.headers[k] = v;
+                else if (k == "set-cookie") it->second += "; " + v;
+            }
+        }
+    }
+    DWORD ulen = 0;
+    WinHttpQueryOption(req, WINHTTP_OPTION_URL, nullptr, &ulen);
+    if (ulen) {
+        std::wstring ub(ulen / sizeof(wchar_t) + 1, 0);
+        if (WinHttpQueryOption(req, WINHTTP_OPTION_URL, &ub[0], &ulen)) r.url = w2u(ub.c_str());
+    }
+    auto start = std::chrono::steady_clock::now();
+    double budget = std::max(5.0, to / 1000.0 * 2.5);
+    for (;;) {
+        DWORD avail = 0;
+        if (!WinHttpQueryDataAvailable(req, &avail) || avail == 0) break;
+        size_t old = r.body.size();
+        r.body.resize(old + avail);
+        DWORD got = 0;
+        if (!WinHttpReadData(req, &r.body[old], avail, &got)) {
+            r.body.resize(old);
+            break;
+        }
+        r.body.resize(old + got);
+        if (got == 0 || r.body.size() >= rq.limit) break;
+        if (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() > budget) break;
+    }
+    if (r.body.size() > rq.limit) r.body.resize(rq.limit);
+    WinHttpCloseHandle(req);
+    WinHttpCloseHandle(con);
+    return r;
+}
+
+Resp get(const std::string& url, int timeout, size_t limit, const std::vector<std::pair<std::string, std::string>>& headers) {
+    Req r;
+    r.url = url;
+    r.timeout = timeout;
+    r.limit = limit;
+    r.headers = headers;
+    return request(r);
+}
+
+json get_json(const std::string& url, int timeout, const std::vector<std::pair<std::string, std::string>>& headers) {
+    auto h = headers;
+    bool has = false;
+    for (auto& p : h)
+        if (str::lower(p.first) == "accept") has = true;
+    if (!has) h.push_back({"Accept", "application/json"});
+    Resp r = get(url, timeout, 20'000'000, h);
+    if (r.status == 0) return json();
+    json j = r.js();
+    return j.is_discarded() ? json() : j;
+}
+
+Resp post(const std::string& url, const std::string& body, const std::string& ctype, int timeout) {
+    Req r;
+    r.url = url;
+    r.method = "POST";
+    r.body = body;
+    r.timeout = timeout;
+    r.headers.push_back({"Content-Type", ctype});
+    return request(r);
+}
+
+std::string urljoin(const std::string& base, const std::string& rel) {
+    if (rel.find("://") != std::string::npos) return rel;
+    size_t sch = base.find("://");
+    std::string scheme = sch == std::string::npos ? "https" : base.substr(0, sch);
+    if (str::starts(rel, "//")) return scheme + ":" + rel;
+    size_t hs = sch == std::string::npos ? 0 : sch + 3;
+    size_t pe = base.find('/', hs);
+    std::string origin = pe == std::string::npos ? base : base.substr(0, pe);
+    if (!rel.empty() && rel[0] == '/') return origin + rel;
+    std::string path = pe == std::string::npos ? "/" : base.substr(pe);
+    size_t q = path.find_first_of("?#");
+    if (q != std::string::npos) path = path.substr(0, q);
+    path = path.substr(0, path.rfind('/') + 1);
+    return origin + path + rel;
+}
+
+std::pair<std::vector<Hop>, Resp> redirect_chain(std::string url, int max_hops) {
+    std::vector<Hop> hops;
+    Resp r;
+    for (int i = 0; i < max_hops; i++) {
+        Req rq;
+        rq.url = url;
+        rq.follow = false;
+        rq.limit = 400'000;
+        r = request(rq);
+        hops.push_back({r.status, url});
+        std::string loc = r.header("location");
+        if (r.status >= 300 && r.status < 400 && !loc.empty()) {
+            url = urljoin(url, loc);
+            continue;
+        }
+        break;
+    }
+    return {hops, r};
+}
+
+std::vector<std::string> dns(const std::string& name, const std::string& type, bool* ok) {
+    std::vector<std::string> out;
+    std::string qs = "name=" + q(name) + "&type=" + type;
+    static const std::map<std::string, int> T = {{"A", 1}, {"NS", 2}, {"CNAME", 5}, {"SOA", 6}, {"PTR", 12}, {"MX", 15},
+                                                 {"TXT", 16}, {"AAAA", 28}, {"CAA", 257}};
+    int want = T.count(type) ? T.at(type) : -1;
+    for (const char* base : {"https://cloudflare-dns.com/dns-query?", "https://dns.google/resolve?"}) {
+        json j = get_json(std::string(base) + qs, 8, {{"Accept", "application/dns-json"}});
+        if (j.is_object() && j.contains("Status")) {
+            if (j.contains("Answer") && j["Answer"].is_array())
+                for (auto& a : j["Answer"]) {
+                    if (want > 0 && a.value("type", want) != want) continue;
+                    if (a.contains("data") && a["data"].is_string()) out.push_back(a["data"].get<std::string>());
+                }
+            if (ok) *ok = true;
+            return out;
+        }
+    }
+    if (ok) *ok = false;
+    return out;
+}
+
+std::string q(const std::string& s) { return str::urlenc(s, "-_.~"); }
+
+}  // namespace http

@@ -1,0 +1,901 @@
+// OMNISIGHT v2 — all-in-one OSINT console for cmd / PowerShell / Windows Terminal.
+//   omnisight.exe              (intro animation, then the console)
+//   omnisight.exe --no-intro
+#include <windows.h>
+
+#include <shellapi.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <thread>
+
+#include "anim.hpp"
+#include "bot.hpp"
+#include "common.hpp"
+#include "http.hpp"
+#include "library.hpp"
+#include "lookup.hpp"
+#include "modules.hpp"
+#include "report.hpp"
+#include "update.hpp"
+
+using namespace ui;
+
+static const char* VERSION = OMNISIGHT_VERSION;
+
+static void set_clipboard(const std::string& s) {
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
+    if (n <= 0 || !OpenClipboard(nullptr)) return;
+    EmptyClipboard();
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, n * sizeof(wchar_t));
+    if (h) {
+        wchar_t* p = (wchar_t*)GlobalLock(h);
+        MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, p, n);
+        GlobalUnlock(h);
+        SetClipboardData(CF_UNICODETEXT, h);
+    }
+    CloseClipboard();
+}
+
+struct App {
+    library::Library lib{fsx::join(fsx::app_dir(), "data\\tools.json")};
+    std::vector<ResultPtr> results;
+    std::vector<report::Link> links;
+    std::string status = "Ready";
+    std::string public_ip = "checking…";
+    std::mutex ip_mx;
+    std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+
+    App() {
+        if (lib.tools.empty() && fsx::is_file(fsx::join(fsx::app_dir(), "data\\source_README.md"))) {
+            library::build(fsx::read(fsx::join(fsx::app_dir(), "data\\source_README.md")), lib.path);
+            lib.load();
+        }
+        apply();
+        std::thread([this] {
+            auto r = http::get("https://api.ipify.org", 8);
+            std::lock_guard<std::mutex> g(ip_mx);
+            public_ip = r.ok() && r.body.size() < 50 ? str::trim(r.body) : "offline";
+        }).detach();
+    }
+
+    void apply() {
+        CONF.apply();
+        bot::CFG.depth = CONF.bot_depth;
+        bot::CFG.max_entities = CONF.bot_max;
+        bot::CFG.web = CONF.bot_web;
+    }
+
+    std::string shown_ip() {
+        std::lock_guard<std::mutex> g(ip_mx);
+        auto p = str::split(public_ip, '.');
+        if (CONF.mask_ip && p.size() == 4) return p[0] + ".•••.•••." + p[3];
+        return public_ip;
+    }
+
+    std::string stats_line() {
+        auto cs = lookup::stats();
+        return "Sherlock " + std::to_string(cs.sherlock) + " + Consensus " + str::fmt_int(cs.consensus + cs.user_rules + cs.email_rules) +
+               " checks · " + str::fmt_int(lib.tools.size()) + " tools · " + std::to_string(mod::all().size()) + " modules";
+    }
+
+    // ── home screen ──────────────────────────────────────────────────────────
+    std::vector<std::string> header(int w) {
+        auto eye = anim::eye_lines();
+        auto cs = lookup::stats();
+        int maxp = w - 34;
+        char cwd[MAX_PATH];
+        GetCurrentDirectoryA(MAX_PATH, cwd);
+        if (w >= anim::LOGO_W + 30) {   // wide: blossom-eye + block wordmark, facts alongside
+            auto logo = anim::logo_lines();
+            std::string sep = c("│ ", FAINT);
+            std::vector<std::string> info = {
+                acc("v" + std::string(VERSION), true) + dim("  OSINT console"),
+                wht(anim::TAGLINE),
+                "",
+                dim("Sherlock  ") + c(std::to_string(cs.sherlock), TEXT),
+                dim("Consensus ") + c(str::fmt_int(cs.consensus + cs.user_rules + cs.email_rules), TEXT),
+                dim("Library   ") + c(str::fmt_int(lib.tools.size()) + " tools", TEXT),
+            };
+            std::vector<std::string> rows;
+            for (size_t i = 0; i < logo.size(); i++) rows.push_back(logo[i] + "  " + sep + info[i]);
+            int half = (w - 26) / 2;
+            rows.push_back(c("✿ ", ACCENT) + dim("Working ") + c(ltrunc(cwd, half), TEXT) + dim("   Reports ") + c(ltrunc(CONF.reports, half), TEXT) +
+                           dim("   DB " + str::human_date(cs.built)));
+            return box(rows, w);
+        }
+        std::vector<std::string> rows = {
+            eye[0] + "   " + acc("OMNISIGHT", true) + dim("  v" + std::string(VERSION)) + "  " + faint("C++ · WinHTTP · HTML reports"),
+            eye[1] + "   " + gradient("Open-Source Intelligence Console", ACCENT, WHITE, true),
+            eye[2] + "   " + wht(anim::TAGLINE),
+            eye[3] + "   " + dim("Working  ") + c(ltrunc(cwd, maxp), TEXT),
+            eye[4] + "   " + dim("Reports  ") + c(ltrunc(CONF.reports, maxp), TEXT),
+            std::string(16, ' ') + dim("Lookup DB: Sherlock " + std::to_string(cs.sherlock) + " + Consensus " +
+                                       str::fmt_int(cs.consensus + cs.user_rules + cs.email_rules) + " checks · " +
+                                       str::human_date(cs.built) + "   ·   Library: " + str::fmt_int(lib.tools.size()) + " tools"),
+        };
+        return box(rows, w);
+    }
+
+    std::string home() {
+        int w = width();
+        int col = (w - 2) / 3;
+        struct Item { const char* k; const char* name; const char* desc; };
+        static const std::vector<Item> c1 = {{"1", "Username", "Sherlock+Consensus"}, {"2", "Email", "MX, sites, leaks"},
+                                             {"3", "Phone", "Country, apps"}, {"4", "Domain", "WHOIS, DNS, certs"},
+                                             {"5", "IP address", "Geo, ASN, rDNS"}, {"6", "Website / URL", "Tech, trackers"},
+                                             {"7", "Image / File", "EXIF, GPS, hashes"}, {"8", "Crypto wallet", "Balance, activity"},
+                                             {"9", "Dork builder", "Google, GitHub"}, {"B", "Bulk search", "Many at once"},
+                                             {"P", "hitta.se", "Swedish directory"}};
+        static const std::vector<Item> c2 = {{"A", "theHarvester", "Hosts, IPs, emails"}, {"D", "SpiderFoot", "200+ module scan"},
+                                             {"N", "Nmap", "Ports & services"}, {"W", "Wireshark", "PCAP, live capture"},
+                                             {"X", "Shodan", "Exposure & CVEs"}, {"V", "Dark web", "Stealers, ransom"},
+                                             {"G", "Geolocate", "Netryx, EXIF, AI"}, {"M", "Maltego export", "MTGX, CSV, GraphML"},
+                                             {"I", "Tool status", "Install helpers"}, {"E", "Examples", "Try a search"}};
+        static const std::vector<Item> c3 = {{"L", "Tool library", "1,900+ tools"}, {"F", "Find a tool", "Search the library"},
+                                             {"R", "Results", "This session"}, {"S", "Save report", "HTML graph + JSON"},
+                                             {"C", "Settings", "Keys, proxy, tools"}, {"H", "Help", "All commands"},
+                                             {"U", "Update data", "Refresh databases"}, {"0", "Exit", "End session"}};
+        auto item = [&](const Item& it) {
+            int dw = col - 19;
+            return " " + acc(it.k, true) + "  " + wht(pad(it.name, 15)) + (dw > 4 ? dim(trunc(it.desc, dw)) : "");
+        };
+        std::vector<std::string> lines = header(w);
+        lines.push_back(pad(" " + acc("✿ ", true) + wht("Core search", true), col) + pad(" " + acc("✿ ", true) + wht("Recon arsenal", true), col) +
+                        " " + acc("✿ ", true) + wht("Library & session", true));
+        int hits = 0;
+        for (auto& r : results) hits += r->hits;
+        std::string res_line = results.empty() ? dim("Results: none yet")
+                                               : dim("Results: ") + acc(std::to_string(results.size()) + " searches · " + std::to_string(hits) + " hits");
+        for (size_t i = 0; i < 11; i++) {
+            std::string a = i < c1.size() ? item(c1[i]) : "";
+            std::string b = i < c2.size() ? item(c2[i]) : "";
+            std::string c = i < c3.size() ? item(c3[i]) : (i == 9 ? " " + res_line : "");
+            lines.push_back(pad(trunc_ansi(a, col), col) + pad(trunc_ansi(b, col), col) + c);
+        }
+        lines.push_back("");
+        auto botbox = box({wht("Type anything below", true) + dim(" → every source, every lead (depth " + std::to_string(CONF.bot_depth) +
+                                                                  "), one merged profile + link graph")},
+                          w, "✿ Search-everything bot", ACCENT, WHITE);
+        lines.insert(lines.end(), botbox.begin(), botbox.end());
+        lines.push_back(" " + c("Verify every finding.", WARN) + dim(" Lawful, ethical use only · scan only what you are authorised to test."));
+        auto inbox = box({acc("›", true) + " "}, w, "Username, email, phone, domain, IP, URL, wallet, file or full name · / commands", ACCENT, DIM);
+        lines.insert(lines.end(), inbox.begin(), inbox.end());
+        int up = (int)std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        char sess[48];
+        snprintf(sess, sizeof sess, "Session %02d:%02d:%02d", up / 3600, up % 3600 / 60, up % 60);
+        std::string s1l = " " + acc("[●]") + acc(" Status: ") + c(trunc(status, w / 2), TEXT);
+        std::string pending = upd::ready();
+        std::string s1r = pending.empty() ? dim("v" + std::string(VERSION))
+                                          : c("v" + pending + " ready — restart", OK);
+        std::string mid = dim(sess);
+        std::string s2l = " " + acc("Public IP: ") + c(shown_ip(), TEXT) + dim("   Shodan key: ") + (CONF.shodan_key.empty() ? dim("none") : c("set", OK));
+        std::string s2r = acc("Proxy: ") + (CONF.proxy.empty() ? dim("off") : c("on", OK));
+        int gap1 = w - (int)vlen(s1l) - (int)vlen(s1r);
+        int lpad = std::max(1, (gap1 - (int)vlen(mid)) / 2);
+        lines.push_back(s1l + std::string(lpad, ' ') + mid + std::string(std::max(1, gap1 - lpad - (int)vlen(mid)), ' ') + s1r);
+        lines.push_back(s2l + std::string(std::max(1, w - (int)vlen(s2l) - (int)vlen(s2r)), ' ') + s2r);
+        clear();
+        {
+            std::lock_guard<std::mutex> g(OUT_MX);
+            std::string all = str::join(lines, "\n");
+            fputs(all.c_str(), stdout);
+            if (console_input()) fputs("\x1b[3A\x1b[6G", stdout);
+            else fputs("\n", stdout);
+            fputs(SHOW, stdout);
+            fputs(fg(WHITE).c_str(), stdout);
+            fflush(stdout);
+        }
+        std::string v = str::trim(read_line());
+        if (input_eof() && v.empty()) v = "0";
+        out(RESET);
+        return v;
+    }
+
+    static std::string trunc_ansi(const std::string& s, int w) {
+        if ((int)vlen(s) <= w) return s;
+        // fall back to a plain truncated version
+        return trunc(strip_ansi(s), w);
+    }
+
+    // ── running modules ──────────────────────────────────────────────────────
+    void run(const std::string& kind, std::string target = "") {
+        const mod::Module* m = mod::get(kind);
+        if (!m) return;
+        if (target.empty()) {
+            clear();
+            outl(box({acc(m->name, true) + dim("  ·  " + m->desc)}, width()));
+            static const std::map<std::string, std::string> hint = {
+                {"image", "local file path or image URL"}, {"dorks", "domain, name or keyword"}, {"url", "URL or hostname"},
+                {"harvester", "domain"}, {"spiderfoot", "target: domain, IP, email, username or name"},
+                {"nmap", "host or IP you are authorised to scan"}, {"wireshark", ".pcap/.pcapng path, or  live"},
+                {"shodan", "IP address or domain"}, {"darkweb", "email, domain, username, IP or keyword"},
+                {"geolocate", "image path / URL, or  lat, lon"}, {"web", "search query"},
+                {"hitta", "Swedish full name, optionally  Name, Town"}};
+            auto it = hint.find(kind);
+            target = ask(dim("Enter " + (it != hint.end() ? it->second : str::lower(m->name)) + " (blank = back · q menu):"));
+            if (target.empty()) return;
+        }
+        status = "Searching " + str::lower(m->name);
+        ui::CANCEL = false;
+        mod::Opt o;
+        ResultPtr res = m->fn(target, o);
+        if (ui::CANCEL) out("\n  " + c("Interrupted.", WARN));
+        ui::CANCEL = false;
+        results.push_back(res);
+        status = "Ready";
+        after(res, kind);
+    }
+
+    void after(ResultPtr res, const std::string& kind) {
+        bool related_shown = false;
+        for (;;) {
+            int w = width();
+            out("");
+            out(rule(w - 1));
+            out("  " + acc(std::to_string(res->hits) + " hits", true) + dim(" · " + std::to_string(res->links.size()) + " links") +
+                dim("   [#] open link · [a] open all hits · [t] related tools · [s] save report · [m] Maltego · Enter back · q menu"));
+            std::string v = str::lower(ask(""));
+            if (v.empty()) return;
+            if (v == "s") save_report();
+            else if (v == "m") maltego();
+            else if (v == "a") {
+                int n = 0;
+                for (auto& f : res->findings)
+                    if (f.hit && str::starts(f.url, "http") && n < 15) { fsx::open_url(f.url); n++; }
+                out("  " + dim("Opened " + std::to_string(n) + " hit links in your browser."));
+            } else if (v == "t" && !related_shown) {
+                related_shown = true;
+                const mod::Module* m = mod::get(kind);
+                auto tools = lib.related(m ? m->related : std::vector<std::string>{}, 20);
+                res->section("Related tools from the library (" + std::to_string(tools.size()) + ")");
+                for (auto* t : tools) res->link(trunc(t->name, 22), t->url, t->desc.substr(0, 60));
+            } else if (str::is_digits(v) && std::stoi(v) >= 1 && std::stoi(v) <= (int)res->links.size()) {
+                auto& l = res->links[std::stoi(v) - 1];
+                if (str::starts(l.second, "omnisight://")) {
+                    std::string rest = l.second.substr(12);
+                    size_t s = rest.find('/');
+                    return run(rest.substr(0, s), s == std::string::npos ? "" : rest.substr(s + 1));
+                }
+                fsx::open_url(l.second);
+                out("  " + dim("Opened ") + acc(l.first));
+            }
+        }
+    }
+
+    void investigate(const std::string& seed) {
+        status = "Bot investigating";
+        bot::Investigation inv(seed);
+        inv.run();
+        auto rs = inv.all_results();
+        results.insert(results.end(), rs.begin(), rs.end());
+        auto lk = inv.links();
+        links.insert(links.end(), lk.begin(), lk.end());
+        status = "Ready";
+        if (inv.entities.empty()) {
+            pause();
+            return;
+        }
+        inv.summary();
+        for (;;) {
+            std::string v = str::lower(ask(dim("[#] full results · [a] open found accounts · [s] save HTML report + graph · [m] Maltego · Enter back · q menu:")));
+            if (v.empty()) return;
+            if (v == "s") save_report();
+            else if (v == "m") maltego();
+            else if (v == "a") {
+                int n = 0;
+                for (auto& e : inv.entities)
+                    for (auto& r : e->results)
+                        for (auto& f : r->findings)
+                            if (r->kind == "username" && f.hit && str::starts(f.url, "http") && n < 20) { fsx::open_url(f.url); n++; }
+                out("  " + dim("Opened " + std::to_string(n) + " account pages."));
+            } else if (str::is_digits(v) && std::stoi(v) >= 1 && std::stoi(v) <= (int)inv.entities.size()) {
+                for (auto& r : inv.entities[std::stoi(v) - 1]->results) replay(*r);
+                inv.summary();
+            }
+        }
+    }
+
+    // ── bulk ─────────────────────────────────────────────────────────────────
+    void bulk(std::string arg = "") {
+        if (arg.empty()) {
+            clear();
+            outl(box({acc("Bulk search", true) + dim("  ·  path to a .txt file (one per line) or comma-separated list")}, width()));
+            arg = ask(dim("Targets (blank = back · q menu):"));
+        }
+        if (arg.empty()) return;
+        std::string p = arg;
+        if (p.size() > 1 && p.front() == '"') p = p.substr(1, p.size() - 2);
+        std::vector<std::string> items;
+        for (auto& i : fsx::is_file(p) ? str::split(fsx::read(p), '\n') : str::split(arg, ',')) {
+            std::string t = str::trim(i);
+            if (!t.empty() && t[0] != '#' && items.size() < 100) items.push_back(t);
+        }
+        std::vector<std::tuple<std::string, std::string, int>> summary;
+        mod::BULK = true;
+        clear();
+        ui::CANCEL = false;
+        for (size_t n = 0; n < items.size() && !ui::CANCEL; n++) {
+            std::string kind = mod::detect(items[n]);
+            if (kind == "file") kind = "image";
+            if (kind.empty()) { summary.push_back({items[n], "?", 0}); continue; }
+            status = "Bulk " + std::to_string(n + 1) + "/" + std::to_string(items.size());
+            auto res = mod::get(kind)->fn(items[n], mod::Opt{});
+            results.push_back(res);
+            summary.push_back({items[n], kind, res->hits});
+        }
+        mod::BULK = false;
+        ui::CANCEL = false;
+        std::vector<std::string> rows;
+        char h[96];
+        snprintf(h, sizeof h, "%-40s %-10s %s", "Target", "Module", "Hits");
+        rows.push_back(dim(h));
+        for (auto& s : summary)
+            rows.push_back(c(pad(trunc(std::get<0>(s), 40), 41), TEXT) + acc(pad(std::get<1>(s), 11)) +
+                           c(std::to_string(std::get<2>(s)), std::get<2>(s) ? OK : DIM));
+        out("");
+        outl(box(rows, width(), "Bulk results · " + std::to_string(summary.size()) + " targets"));
+        status = "Ready";
+        if (confirm(dim("Save report now?"))) {
+            save_report();
+            pause();
+        }
+    }
+
+    // ── library ──────────────────────────────────────────────────────────────
+    void library_browser() {
+        for (;;) {
+            clear();
+            int w = width();
+            int col = (w - 4) / 2;
+            size_t half = (lib.groups.size() + 1) / 2;
+            std::vector<std::string> rows;
+            for (size_t i = 0; i < half; i++) {
+                std::string cells[2];
+                for (int k = 0; k < 2; k++) {
+                    size_t j = i + k * half;
+                    if (j >= lib.groups.size()) continue;
+                    char n[8], cnt[12];
+                    snprintf(n, sizeof n, "%2zu", j + 1);
+                    snprintf(cnt, sizeof cnt, "%5zu", lib.in_group(lib.groups[j].key).size());
+                    cells[k] = acc(n, true) + "  " + c(pad(lib.groups[j].name, col - 14), TEXT) + dim(cnt);
+                }
+                rows.push_back(pad(cells[0], col) + (cells[1].empty() ? "" : "   " + cells[1]));
+            }
+            outl(box(rows, w, "Tool library · " + str::fmt_int(lib.tools.size()) + " unique tools · similar tools combined"));
+            out("  " + dim("Source: ") + acc(library::REPO_URL) + dim("  ·  synced " + lib.built));
+            std::string v = ask(dim("Group # · /keyword to search · Enter back · q menu:"));
+            if (v.empty()) return;
+            if (v[0] == '/') tool_list("Search: " + v.substr(1), lib.search(v.substr(1)));
+            else if (str::is_digits(v) && std::stoi(v) >= 1 && std::stoi(v) <= (int)lib.groups.size()) group(lib.groups[std::stoi(v) - 1]);
+        }
+    }
+
+    void group(const library::Group& g) {
+        auto items = lib.in_group(g.key);
+        auto secs = lib.sections(g.key);
+        for (;;) {
+            clear();
+            int w = width();
+            std::vector<std::string> rows = {acc(" 0", true) + "  " + wht("All tools in this group", true) + dim("  " + std::to_string(items.size()))};
+            for (size_t i = 0; i < secs.size(); i++) {
+                char n[8], cnt[8];
+                snprintf(n, sizeof n, "%2zu", i + 1);
+                snprintf(cnt, sizeof cnt, "%4zu", secs[i].second.size());
+                rows.push_back(acc(n, true) + "  " + c(pad(trunc(secs[i].first, w - 20), w - 20), TEXT) + dim(cnt));
+            }
+            outl(box(rows, w, g.name));
+            std::string v = ask(dim("Section # · /keyword · Enter back · q menu:"));
+            if (v.empty()) return;
+            if (v[0] == '/') tool_list(g.name + " · " + v.substr(1), lib.search(v.substr(1), g.key));
+            else if (v == "0") {
+                auto s = items;
+                std::sort(s.begin(), s.end(), [](auto* a, auto* b) { return str::lower(a->name) < str::lower(b->name); });
+                tool_list(g.name, s);
+            } else if (str::is_digits(v) && std::stoi(v) >= 1 && std::stoi(v) <= (int)secs.size())
+                tool_list(g.name + " · " + secs[std::stoi(v) - 1].first, secs[std::stoi(v) - 1].second);
+        }
+    }
+
+    void tool_list(const std::string& title, std::vector<const library::Tool*> tools) {
+        int cols, rows_;
+        term_size(cols, rows_);
+        int per = std::max(8, rows_ - 9), page = 0;
+        for (;;) {
+            clear();
+            int w = width();
+            int pages = std::max(1, ((int)tools.size() + per - 1) / per);
+            page = std::max(0, std::min(page, pages - 1));
+            std::vector<std::string> rows;
+            for (int i = page * per; i < std::min((int)tools.size(), (page + 1) * per); i++) {
+                auto* t = tools[i];
+                char n[8];
+                snprintf(n, sizeof n, "%4d", i + 1);
+                rows.push_back(acc(n) + " " + c(pad(trunc(t->name, 26), 27), TEXT) + (t->cli ? wht(" CLI") : "    ") + " " +
+                               dim(trunc(t->desc.empty() ? t->url : t->desc, w - 42)));
+            }
+            if (rows.empty()) rows.push_back(dim("No tools match."));
+            outl(box(rows, w, trunc(title, w - 40) + " · " + std::to_string(tools.size()) + " tools · page " + std::to_string(page + 1) + "/" + std::to_string(pages)));
+            std::string v = ask(dim("# details · o# open · n/p page · /keyword filter · Enter back · q menu:"));
+            if (v.empty()) return;
+            std::string lv = str::lower(v);
+            if (lv == "n") page++;
+            else if (lv == "p") page--;
+            else if (v[0] == '/') {
+                std::string kw = str::lower(v.substr(1));
+                std::vector<const library::Tool*> f;
+                for (auto* t : tools) if (str::lower(t->name + t->desc).find(kw) != std::string::npos) f.push_back(t);
+                tools = f;
+                page = 0;
+            } else if (lv[0] == 'o' && str::is_digits(lv.substr(1)) && std::stoi(lv.substr(1)) >= 1 && std::stoi(lv.substr(1)) <= (int)tools.size())
+                fsx::open_url(tools[std::stoi(lv.substr(1)) - 1]->url);
+            else if (str::is_digits(v) && std::stoi(v) >= 1 && std::stoi(v) <= (int)tools.size())
+                tool_detail(*tools[std::stoi(v) - 1]);
+        }
+    }
+
+    void tool_detail(const library::Tool& t) {
+        clear();
+        int w = width();
+        std::vector<std::string> rows = {acc(t.name, true), "", dim("URL       ") + c(t.url, TEXT)};
+        std::string desc = t.desc.empty() ? "—" : t.desc;
+        bool first = true;
+        while (!desc.empty()) {
+            auto cp = cps(desc);
+            size_t take = std::min<size_t>(cp.size(), w - 16);
+            std::string part;
+            for (size_t i = 0; i < take; i++) part += cp[i];
+            rows.push_back(dim(first ? "About     " : "          ") + c(part, TEXT));
+            desc = desc.substr(part.size());
+            first = false;
+        }
+        std::vector<std::string> gn;
+        for (auto& g : t.groups) gn.push_back(lib.group_name(g));
+        rows.push_back(dim("Groups    ") + wht(str::join(gn, ", ")));
+        for (auto& s : t.sections) rows.push_back(dim("Section   ") + c(s, TEXT));
+        rows.push_back(dim("Type      ") + c(t.cli ? "Command-line / self-hosted" : "Web / online service", TEXT));
+        outl(box(rows, w, "Tool"));
+        if (str::lower(ask(dim("[o] open in browser · Enter back · q menu:"))) == "o") fsx::open_url(t.url);
+    }
+
+    void find(std::string kw = "") {
+        if (kw.empty()) kw = ask(dim("Search the library for:"));
+        if (!kw.empty()) tool_list("Search: " + kw, lib.search(kw));
+    }
+
+    // ── results / reports ────────────────────────────────────────────────────
+    void view_results() {
+        for (;;) {
+            clear();
+            int w = width();
+            if (results.empty()) {
+                outl(box({dim("No searches yet this session. Type a target on the home screen.")}, w, "Results"));
+                pause();
+                return;
+            }
+            std::vector<std::string> rows;
+            char h[128];
+            snprintf(h, sizeof h, "  #  %-11s %-44s %6s  %s", "Module", "Target", "Hits", "Time");
+            rows.push_back(dim(h));
+            for (size_t i = 0; i < results.size(); i++) {
+                auto& r = results[i];
+                char n[8], hh[16];
+                snprintf(n, sizeof n, "%3zu", i + 1);
+                snprintf(hh, sizeof hh, "%6d", r->hits);
+                rows.push_back(acc(n) + "  " + wht(pad(r->kind, 12)) + c(pad(trunc(r->target, 44), 45), TEXT) + c(hh, r->hits ? OK : DIM) +
+                               "  " + dim(r->time.size() > 11 ? r->time.substr(11) : r->time));
+            }
+            outl(box(rows, w, "Session results"));
+            std::string v = str::lower(ask(dim("# to reopen · s save report · m Maltego export · x clear · Enter back · q menu:")));
+            if (v.empty()) return;
+            if (v == "s") { save_report(); pause(); }
+            else if (v == "m") { maltego(); pause(); }
+            else if (v == "x") { results.clear(); links.clear(); }
+            else if (str::is_digits(v) && std::stoi(v) >= 1 && std::stoi(v) <= (int)results.size()) replay(*results[std::stoi(v) - 1]);
+        }
+    }
+
+    void replay(const Result& r) {
+        mod::banner(mod::title_of(r.kind), r.target, "saved result · " + str::replace_all(r.time, "T", " "));
+        std::string sec = "\x01";
+        std::vector<std::string> urls;
+        for (auto& f : r.findings) {
+            if (f.section != sec) {
+                sec = f.section;
+                out("");
+                out("  " + acc("▸ ", true) + wht(str::upper(sec), true));
+            }
+            std::string tag;
+            if (!f.url.empty()) {
+                urls.push_back(f.url);
+                tag = faint(" [" + std::to_string(urls.size()) + "]");
+            }
+            out("    " + dim(pad(trunc(f.key, 16), 17)) + c(trunc(f.value, width() - 26), f.hit ? OK : TEXT) + tag);
+        }
+        for (;;) {
+            std::string v = ask(dim("[#] open link · Enter back · q menu:"));
+            if (v.empty()) return;
+            if (str::is_digits(v) && std::stoi(v) >= 1 && std::stoi(v) <= (int)urls.size() && str::starts(urls[std::stoi(v) - 1], "http"))
+                fsx::open_url(urls[std::stoi(v) - 1]);
+        }
+    }
+
+    void save_report() {
+        if (results.empty()) {
+            out("  " + c("Nothing to save yet.", WARN));
+            return;
+        }
+        auto p = report::save(results, links, CONF.reports);
+        out("  " + c("Saved ", OK) + c(p.first, TEXT));
+        out("        " + dim(p.second));
+        if (str::lower(ask(dim("Open the HTML report (findings + interactive link graph)? [Y/n]"))) != "n")
+            fsx::open_url(p.first);
+    }
+
+    void maltego() {
+        if (results.empty()) {
+            out("  " + c("Nothing to export yet — run a search first.", WARN));
+            return;
+        }
+        auto files = report::export_maltego(results, links, CONF.reports);
+        out("  " + c("Maltego export ready:", OK));
+        out("    " + acc("MTGX     ") + c(files[0], TEXT) + dim("  (File → Open in Maltego)"));
+        out("    " + acc("GraphML  ") + c(files[1], TEXT) + dim("  (Gephi, yEd, Cytoscape)"));
+        out("    " + acc("CSV      ") + c(files[2], TEXT) + dim("  (Import → Graph from Table)"));
+        if (str::lower(ask(dim("Open the export folder? [Y/n]"))) != "n") fsx::open_url(files[2]);
+    }
+
+    // ── tools status ─────────────────────────────────────────────────────────
+    void tool_status() {
+        for (;;) {
+            clear();
+            int w = width();
+            auto ts = mod::tool_status();
+            std::vector<std::string> rows;
+            for (size_t i = 0; i < ts.size(); i++) {
+                auto& t = ts[i];
+                bool ok = !t.path.empty();
+                rows.push_back(acc(std::to_string(i + 1), true) + "  " + wht(pad(t.name, 20)) + (ok ? c("✓ ", OK) + c(trunc(t.path, w - 30), TEXT) : c("✗ not installed", WARN)));
+                if (!ok) rows.push_back("     " + dim(trunc(t.install, w - 10)));
+            }
+            rows.push_back("");
+            rows.push_back(dim("Every module still works without these — OMNISIGHT falls back to its built-in engines."));
+            rows.push_back(wht("Install everything at once: ") + acc("close OMNISIGHT and run install.bat") + dim(" (in the OMNISIGHT folder)."));
+            outl(box(rows, w, "Recon arsenal · external tools"));
+            std::string v = str::lower(ask(dim("c# copy install command · o# open project page · Enter back · q menu:")));
+            if (v.empty()) return;
+            if (v.size() > 1 && (v[0] == 'c' || v[0] == 'o') && str::is_digits(v.substr(1))) {
+                int i = std::stoi(v.substr(1)) - 1;
+                if (i < 0 || i >= (int)ts.size()) continue;
+                if (v[0] == 'c') {
+                    set_clipboard(ts[i].install);
+                    out("  " + c("Copied: ", OK) + c(ts[i].install, TEXT) + dim("  — paste it into a terminal to install."));
+                    pause();
+                } else
+                    fsx::open_url(ts[i].homepage);
+            }
+        }
+    }
+
+    // ── settings / help / misc ───────────────────────────────────────────────
+    void settings() {
+        for (;;) {
+            clear();
+            auto on = [](bool b) { return b ? c("on", OK) : c("off", DIM); };
+            auto row = [](const char* k, const char* name, const std::string& v) { return acc(k) + "  " + c(pad(name, 24), TEXT) + v; };
+            std::string key = CONF.shodan_key.empty() ? dim("none") : wht(CONF.shodan_key.substr(0, 4) + std::string(std::max<int>(0, std::min<int>(12, (int)CONF.shodan_key.size() - 4)), '*'));
+            std::vector<std::string> rows = {
+                row("1", "Intro animation", on(CONF.intro)),
+                row("2", "Request timeout", wht(std::to_string(CONF.timeout) + " s")),
+                row("3", "Parallel requests", wht(std::to_string(CONF.threads))),
+                row("4", "HTTP(S) proxy", CONF.proxy.empty() ? dim("none") : wht(CONF.proxy)),
+                row("5", "Mask public IP", on(CONF.mask_ip)),
+                row("6", "Reports folder", wht(trunc(CONF.reports, 60))),
+                row("7", "Bot pivot depth", wht(std::to_string(CONF.bot_depth))),
+                row("8", "Bot max identifiers", wht(std::to_string(CONF.bot_max))),
+                row("9", "Bot web search", on(CONF.bot_web) + dim("  (search engines rate-limit; off is more reliable)")),
+                row("S", "Username lookup scope", wht(CONF.scope) + dim("  (fast ≈2,500 checks ~1 min · full ≈9,900 checks ~4 min)")),
+                row("N", "Include NSFW sites", on(CONF.nsfw)),
+                row("P", "Lookup parallelism", wht(std::to_string(CONF.lookup_threads))),
+                row("K", "Shodan API key", key),
+                row("T", "External tool paths", dim("Nmap, tshark, theHarvester, SpiderFoot, VoidAccess, Netryx, Python")),
+                row("A", "Automatic updates", on(CONF.auto_update)),
+                row("B", "Update source", CONF.update_url.empty() ? dim("not set") : wht(trunc(CONF.update_url, 54))),
+                row("R", "Replay intro now", "")};
+            outl(box(rows, width(), "Settings"));
+            std::string v = str::lower(ask(dim("# / letter to change · Enter back · q menu:")));
+            if (v.empty()) return;
+            auto num = [&](const std::string& p, int lo, int hi, int& dst) {
+                std::string x = ask(dim(p));
+                if (str::is_digits(x)) dst = std::max(lo, std::min(hi, std::stoi(x)));
+            };
+            if (v == "1") CONF.intro = !CONF.intro;
+            else if (v == "2") num("Timeout seconds (3-60):", 3, 60, CONF.timeout);
+            else if (v == "3") num("Parallel requests (1-48):", 1, 48, CONF.threads);
+            else if (v == "4") CONF.proxy = ask(dim("Proxy, e.g. http://127.0.0.1:8080 (blank = none):"));
+            else if (v == "5") CONF.mask_ip = !CONF.mask_ip;
+            else if (v == "6") {
+                std::string x = ask(dim("Folder path:"));
+                if (!x.empty()) CONF.reports = x.front() == '"' ? x.substr(1, x.size() - 2) : x;
+            } else if (v == "7") num("Depth 0-3 (0 = no pivoting):", 0, 3, CONF.bot_depth);
+            else if (v == "8") num("Max identifiers (1-60):", 1, 60, CONF.bot_max);
+            else if (v == "9") CONF.bot_web = !CONF.bot_web;
+            else if (v == "s") CONF.scope = CONF.scope == "fast" ? "full" : "fast";
+            else if (v == "n") CONF.nsfw = !CONF.nsfw;
+            else if (v == "p") num("Parallel lookups (8-128):", 8, 128, CONF.lookup_threads);
+            else if (v == "k") {
+                std::string x = ask(dim("Paste your Shodan API key (blank = remove):"), false);
+                CONF.shodan_key = str::trim(x);
+            } else if (v == "t") tool_paths();
+            else if (v == "a") CONF.auto_update = !CONF.auto_update;
+            else if (v == "b")
+                CONF.update_url = str::trim(ask(dim("GitHub repo as owner/name, or an https URL to update.json (blank = none):")));
+            else if (v == "r") anim::play([this] { return stats_line(); });
+            CONF.save();
+            apply();
+        }
+    }
+
+    void tool_paths() {
+        for (;;) {
+            clear();
+            struct P { const char* k; const char* name; std::string* v; };
+            std::vector<P> ps = {{"1", "Nmap (nmap.exe)", &CONF.nmap_path}, {"2", "tshark.exe", &CONF.tshark_path},
+                                 {"3", "theHarvester", &CONF.harvester_path}, {"4", "SpiderFoot folder", &CONF.spiderfoot_path},
+                                 {"5", "VoidAccess", &CONF.voidaccess_path}, {"6", "Netryx folder", &CONF.netryx_path},
+                                 {"7", "Python (python.exe)", &CONF.python_path}};
+            std::vector<std::string> rows;
+            for (auto& p : ps) rows.push_back(acc(p.k) + "  " + c(pad(p.name, 22), TEXT) + (p.v->empty() ? dim("auto-detect") : wht(trunc(*p.v, 70))));
+            outl(box(rows, width(), "External tool paths · blank = auto-detect (PATH, Program Files)"));
+            std::string v = ask(dim("# to set · Enter back · q menu:"));
+            if (v.empty()) return;
+            for (auto& p : ps)
+                if (v == p.k) {
+                    std::string x = ask(dim(std::string(p.name) + " path (blank = auto):"));
+                    if (x.size() > 1 && x.front() == '"') x = x.substr(1, x.size() - 2);
+                    *p.v = x;
+                    CONF.save();
+                }
+        }
+    }
+
+    void help() {
+        clear();
+        static const std::vector<std::pair<const char*, const char*>> cmds = {
+            {"<anything>", "Bot: search everything + auto-pivot + link graph"}, {"/bot <target>", "Same, explicitly"},
+            {"/user /email /phone", "Username · email · phone"}, {"/domain /ip /url", "Domain · IP · website"},
+            {"/image /crypto /dork", "File & EXIF · wallet · dork builder"}, {"/web <query>", "Web search only"},
+            {"/harvester <domain>", "theHarvester (hosts, IPs, emails)"}, {"/spiderfoot <target>", "SpiderFoot scan"},
+            {"/nmap <host>", "Port scan (authorised targets only)"}, {"/pcap <file> · /pcap live", "Wireshark analysis / capture"},
+            {"/shodan <ip|domain>", "Shodan exposure & CVEs"}, {"/darkweb <target>", "Stealer logs, leaks, ransomware"},
+            {"/geo <image|lat,lon>", "Netryx / EXIF geolocation"}, {"/maltego", "Export session to Maltego"},
+            {"/hitta <name[, town]>", "hitta.se: Swedish address, phone, age"},
+            {"/bulk <file|a,b,c>", "Bulk search"}, {"/tools · /find <kw>", "Tool library · search it"},
+            {"/status", "External tools installed?"}, {"/results · /save", "Session results · HTML report"},
+            {"/settings · /update", "Settings · update the app and databases"},
+            {"/upgrade", "Check for a new OMNISIGHT release now"}, {"/repo /bellingcat /framework", "Open OSINT collections"},
+            {"/intro · /clear · /exit", "Replay intro · clear session · quit"}};
+        std::vector<std::string> rows;
+        for (auto& c2 : cmds) rows.push_back(acc(pad(c2.first, 30)) + dim(c2.second));
+        rows.push_back("");
+        rows.push_back(wht("Bot: ") + dim("type any target — it detects the type, runs every matching source (incl. theHarvester,"));
+        rows.push_back(dim("     Shodan and dark-web intel), mines results for new emails/usernames/domains/IPs and investigates those."));
+        rows.push_back(wht("q ") + dim("at any prompt returns to this main menu · Ctrl+C stops a running search."));
+        outl(box(rows, width(), "Commands"));
+        pause();
+    }
+
+    void examples() {
+        clear();
+        static const std::vector<std::pair<const char*, const char*>> ex = {
+            {"torvalds", "username → Sherlock + Consensus, verified"}, {"someone@protonmail.com", "email → MX, registrations, stealers"},
+            {"+44 20 7946 0958", "phone → country + messenger pivots"}, {"github.com", "domain → WHOIS, DNS, subdomains, harvest"},
+            {"1.1.1.1", "IP → ASN, geo, Shodan ports"}, {"https://example.com", "website → redirects, tech, trackers"},
+            {"/harvester kernel.org", "theHarvester passive sweep"}, {"/darkweb tesla.com", "infostealer + ransomware exposure"},
+            {"/geo 48.8584, 2.2945", "reverse geocode + map pivots"}, {"/dork example.com", "dork builder"},
+            {"/hitta Anna Svensson, Malmo", "hitta.se → address, phone, age"}};
+        std::vector<std::string> rows;
+        for (auto& e : ex) rows.push_back(acc(pad(e.first, 34)) + dim(e.second));
+        outl(box(rows, width(), "Example searches"));
+        std::string v = ask(dim("Type one to run it, or Enter back · q menu:"));
+        if (!v.empty()) dispatch(v);
+    }
+
+    // Ask the release feed whether a newer build exists, and put it in place if so.
+    void update_app() {
+        if (upd::source().empty()) {
+            out("  " + c("No update source is set.", WARN) +
+                dim("  Settings → B, then give a GitHub repo as owner/name or an https URL to update.json."));
+            return;
+        }
+        upd::Release r;
+        std::string err;
+        bool got;
+        {
+            Spinner sp("checking for a newer OMNISIGHT");
+            got = upd::check(r, err);
+        }
+        if (!got) {
+            out("  " + c("Update check failed: ", BAD) + c(err, TEXT));
+            return;
+        }
+        if (!upd::newer(r.version, OMNISIGHT_VERSION)) {
+            out("  " + c("OMNISIGHT is up to date ", OK) + dim("(" OMNISIGHT_VERSION ", newest published is " + r.version + ")"));
+            return;
+        }
+        out("  " + acc("Version " + r.version + " is available.", true) + dim("  You are on " OMNISIGHT_VERSION "."));
+        if (!r.notes.empty()) out("  " + dim(trunc(r.notes, (size_t)width() - 6)));
+        bool ok;
+        {
+            Spinner sp("downloading and verifying " + r.version);
+            ok = upd::install(r, err);
+        }
+        if (ok)
+            out("  " + c("Updated to " + r.version + ". ", OK) + c("Restart OMNISIGHT to use it.", TEXT));
+        else
+            out("  " + c("Update failed: ", BAD) + c(err, TEXT));
+    }
+
+    void update_data() {
+        clear();
+        update_app();
+        std::vector<std::string> got;
+        {
+            Spinner sp("updating Sherlock + Consensus lookup database");
+            got = lookup::update();
+        }
+        out("  " + (got.empty() ? c("Lookup database update failed (kept current data).", WARN) : c("Lookup database updated: ", OK) + c(str::join(got, ", "), TEXT)));
+        size_t before = lib.tools.size();
+        http::Resp r;
+        {
+            Spinner sp("downloading latest tool collection from GitHub");
+            r = http::get(library::SOURCE_URL, 30, 20'000'000);
+        }
+        if (!r.ok() || r.body.find('|') == std::string::npos)
+            out("  " + c("Library update failed: " + (r.status ? std::to_string(r.status) : r.error), BAD));
+        else {
+            fsx::write(fsx::join(fsx::app_dir(), "data\\source_README.md"), r.body);
+            library::build(r.body, lib.path);
+            lib.load();
+            out("  " + c("Library updated: ", OK) + c(std::to_string(before) + " → " + std::to_string(lib.tools.size()) + " unique tools", TEXT));
+        }
+        pause();
+    }
+
+    // ── dispatch ─────────────────────────────────────────────────────────────
+    bool dispatch(const std::string& v) {
+        static const std::map<std::string, std::string> MENU = {{"1", "username"}, {"2", "email"}, {"3", "phone"}, {"4", "domain"},
+                                                               {"5", "ip"}, {"6", "url"}, {"7", "image"}, {"8", "crypto"}, {"9", "dorks"},
+                                                               {"a", "harvester"}, {"d", "spiderfoot"}, {"n", "nmap"}, {"w", "wireshark"},
+                                                               {"x", "shodan"}, {"v", "darkweb"}, {"g", "geolocate"},
+                                                               {"p", "hitta"}};
+        static const std::map<std::string, std::string> CMDS = {
+            {"user", "username"}, {"username", "username"}, {"email", "email"}, {"mail", "email"}, {"phone", "phone"},
+            {"domain", "domain"}, {"ip", "ip"}, {"url", "url"}, {"site", "url"}, {"image", "image"}, {"file", "image"},
+            {"exif", "image"}, {"crypto", "crypto"}, {"wallet", "crypto"}, {"dork", "dorks"}, {"dorks", "dorks"}, {"web", "web"},
+            {"harvester", "harvester"}, {"theharvester", "harvester"}, {"spiderfoot", "spiderfoot"}, {"sf", "spiderfoot"},
+            {"nmap", "nmap"}, {"scan", "nmap"}, {"wireshark", "wireshark"}, {"pcap", "wireshark"}, {"tshark", "wireshark"},
+            {"shodan", "shodan"}, {"darkweb", "darkweb"}, {"dark", "darkweb"}, {"leaks", "darkweb"}, {"voidaccess", "darkweb"},
+            {"geo", "geolocate"}, {"geolocate", "geolocate"}, {"netryx", "geolocate"},
+            {"hitta", "hitta"}, {"hitta.se", "hitta"}, {"person", "hitta"}, {"people", "hitta"}, {"sweden", "hitta"}};
+        std::string lv = str::lower(v);
+        auto mit = MENU.find(lv);
+        if (mit != MENU.end()) { run(mit->second); return true; }
+        if (lv == "b") { bulk(); return true; }
+        if (lv == "l") { library_browser(); return true; }
+        if (lv == "f") { find(); return true; }
+        if (lv == "r") { view_results(); return true; }
+        if (lv == "c") { settings(); return true; }
+        if (lv == "h") { help(); return true; }
+        if (lv == "u") { update_data(); return true; }
+        if (lv == "e") { examples(); return true; }
+        if (lv == "i") { tool_status(); return true; }
+        if (lv == "m") { maltego(); pause(); return true; }
+        if (lv == "s") { save_report(); pause(); return true; }
+        if (v[0] == '/') {
+            std::string body = v.substr(1);
+            size_t sp = body.find(' ');
+            std::string cmd = str::lower(body.substr(0, sp)), arg = sp == std::string::npos ? "" : str::trim(body.substr(sp + 1));
+            auto cit = CMDS.find(cmd);
+            if (cit != CMDS.end()) { run(cit->second, arg); return true; }
+            if (cmd == "exit" || cmd == "quit") return false;
+            if ((cmd == "bot" || cmd == "all") && !arg.empty()) investigate(arg);
+            else if (cmd == "bulk") bulk(arg);
+            else if (cmd == "tools" || cmd == "library") library_browser();
+            else if (cmd == "find" || cmd == "search") find(arg);
+            else if (cmd == "results") view_results();
+            else if (cmd == "save") { save_report(); pause(); }
+            else if (cmd == "maltego") { maltego(); pause(); }
+            else if (cmd == "settings") settings();
+            else if (cmd == "help") help();
+            else if (cmd == "update") update_data();
+            else if (cmd == "upgrade") { clear(); update_app(); pause(); }
+            else if (cmd == "status") tool_status();
+            else if (cmd == "examples") examples();
+            else if (cmd == "intro") anim::play([this] { return stats_line(); });
+            else if (cmd == "clear") { results.clear(); links.clear(); status = "Session cleared"; }
+            else if (cmd == "repo") fsx::open_url(library::REPO_URL);
+            else if (cmd == "bellingcat") fsx::open_url("https://bellingcat.gitbook.io/toolkit");
+            else if (cmd == "framework") fsx::open_url("https://osintframework.com/");
+            else status = "Unknown command /" + cmd + " — type /help";
+            return true;
+        }
+        if (mod::detect(v).empty()) {
+            status = "Couldn't recognise that — try a / command";
+            return true;
+        }
+        investigate(v);
+        return true;
+    }
+
+    void loop() {
+        for (;;) {
+            std::string v = home();
+            if (v.empty()) continue;
+            std::string lv = str::lower(v);
+            if (lv == "0" || lv == "exit" || lv == "quit") break;
+            if (lv == "q") continue;
+            try {
+                if (!dispatch(v)) break;
+            } catch (Back&) {
+                status = "Ready";
+                if (input_eof()) break;
+            } catch (const std::exception& e) {
+                status = std::string("Error: ") + trunc(e.what(), 60);
+            }
+            ui::CANCEL = false;
+        }
+        clear();
+        auto wm = anim::wordmark_lines();
+        outl(wm);
+        out("");
+        out("  " + dim("Session closed · " + std::to_string(results.size()) + " searches · stay sharp."));
+        out("");
+    }
+};
+
+// The old console host cannot draw images at all. When Windows Terminal is installed and we
+// are not already inside it, start there instead, so profile pictures render as real photos.
+// OMNISIGHT_NOWT=1 keeps it here.
+static bool hop_to_windows_terminal(int argc, char** argv) {
+    if (getenv("WT_SESSION") || getenv("OMNISIGHT_NOWT")) return false;
+    DWORD m = 0;   // only when a person is driving: never steal a piped or redirected run
+    if (!GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &m) || !GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &m)) return false;
+    if (fsx::find_on_path("wt.exe").empty()) return false;
+    wchar_t self[MAX_PATH * 2];
+    DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH * 2);
+    if (!n || n >= MAX_PATH * 2) return false;
+    std::wstring exe(self, n);
+    size_t slash = exe.find_last_of(L"\\/");
+    std::wstring dir = slash == std::wstring::npos ? L"." : exe.substr(0, slash);
+    std::wstring args = L"--title \"OMNISIGHT v2\" -d \"" + dir + L"\" \"" + exe + L"\"";
+    for (int i = 1; i < argc; i++) {
+        int need = MultiByteToWideChar(CP_UTF8, 0, argv[i], -1, nullptr, 0);
+        std::wstring a((size_t)std::max(0, need - 1), L'\0');
+        if (need > 1) MultiByteToWideChar(CP_UTF8, 0, argv[i], -1, &a[0], need);
+        args += L" \"" + a + L"\"";
+    }
+    SetEnvironmentVariableW(L"OMNISIGHT_NOWT", L"1");   // the child never hops again
+    HINSTANCE rc = ShellExecuteW(nullptr, L"open", L"wt.exe", args.c_str(), dir.c_str(), SW_SHOWNORMAL);
+    return (INT_PTR)rc > 32;
+}
+
+int main(int argc, char** argv) {
+    if (hop_to_windows_terminal(argc, argv)) return 0;
+    enable_vt();
+    ui::gfx();   // ask the terminal what it can draw now, while the screen is still empty
+    CONF.load();
+    upd::sweep();                    // clear out the build this one replaced
+    upd::begin_background_check();   // and quietly fetch the next one, if there is one
+    lookup::preload();
+    bool no_intro = false;
+    for (int i = 1; i < argc; i++)
+        if (std::string(argv[i]) == "--no-intro") no_intro = true;
+    App app;
+    if (CONF.intro && !no_intro && console_input()) anim::play([&app] { return app.stats_line(); });
+    app.loop();
+    out(std::string(RESET) + SHOW);
+    return 0;
+}

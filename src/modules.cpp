@@ -1,0 +1,2482 @@
+// OMNISIGHT v2 — core search modules (each merges what many single-purpose tools do).
+#include "modules.hpp"
+
+#include <winsock2.h>
+#include <ws2tcpip.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <ctime>
+#include <future>
+#include <map>
+#include <mutex>
+#include <regex>
+#include <set>
+#include <thread>
+
+#include "anim.hpp"
+#include "data_tables.hpp"
+#include "lookup.hpp"
+#include "pool.hpp"
+
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG
+#define STBI_NO_STDIO
+#define STBI_NO_FAILURE_STRINGS
+#include "vendor/stb_image.h"
+
+using namespace ui;
+
+// ── config ───────────────────────────────────────────────────────────────────
+Config CONF;
+
+static std::string config_path() { return fsx::join(fsx::app_dir(), "data\\config.json"); }
+
+void Config::load() {
+    reports = fsx::join(fsx::app_dir(), "reports");
+    std::string raw = fsx::read(config_path());
+    json j = json::parse(raw.empty() ? "{}" : raw, nullptr, false);
+    if (!j.is_object()) return;
+    auto B = [&](const char* k, bool& v) { if (j.contains(k) && j[k].is_boolean()) v = j[k].get<bool>(); };
+    auto I = [&](const char* k, int& v) { if (j.contains(k) && j[k].is_number_integer()) v = j[k].get<int>(); };
+    auto S = [&](const char* k, std::string& v) { if (j.contains(k) && j[k].is_string()) v = j[k].get<std::string>(); };
+    B("intro", intro); I("timeout", timeout); I("threads", threads); S("proxy", proxy); B("mask_ip", mask_ip);
+    I("bot_depth", bot_depth); I("bot_max", bot_max); B("bot_web", bot_web); S("scope", scope); B("nsfw", nsfw);
+    I("lookup_threads", lookup_threads); S("reports", reports); B("auto_update", auto_update); S("update_url", update_url);
+    S("shodan_key", shodan_key); S("nmap_path", nmap_path);
+    S("tshark_path", tshark_path); S("harvester_path", harvester_path); S("spiderfoot_path", spiderfoot_path);
+    S("voidaccess_path", voidaccess_path); S("netryx_path", netryx_path); S("python_path", python_path);
+    if (reports.empty()) reports = fsx::join(fsx::app_dir(), "reports");
+}
+
+void Config::save() const {
+    json j = {{"intro", intro}, {"timeout", timeout}, {"threads", threads}, {"proxy", proxy}, {"mask_ip", mask_ip},
+              {"bot_depth", bot_depth}, {"bot_max", bot_max}, {"bot_web", bot_web}, {"scope", scope}, {"nsfw", nsfw},
+              {"lookup_threads", lookup_threads}, {"reports", reports}, {"auto_update", auto_update}, {"update_url", update_url},
+              {"shodan_key", shodan_key}, {"nmap_path", nmap_path},
+              {"tshark_path", tshark_path}, {"harvester_path", harvester_path}, {"spiderfoot_path", spiderfoot_path},
+              {"voidaccess_path", voidaccess_path}, {"netryx_path", netryx_path}, {"python_path", python_path}};
+    fsx::mkdirs(fsx::join(fsx::app_dir(), "data"));
+    fsx::write(config_path(), j.dump(2));
+    apply();
+}
+
+void Config::apply() const {
+    http::SETTINGS.timeout = timeout;
+    if (http::SETTINGS.proxy != str::trim(proxy)) {
+        http::SETTINGS.proxy = str::trim(proxy);
+        http::reset_sessions();
+    }
+    lookup::CFG.scope = scope;
+    lookup::CFG.nsfw = nsfw;
+    lookup::CFG.threads = lookup_threads;
+    lookup::CFG.timeout = std::min(timeout, 10);
+}
+
+// ── result ───────────────────────────────────────────────────────────────────
+Result::Result(std::string k, std::string t) : kind(std::move(k)), target(std::move(t)), time(str::now_iso()) {}
+
+void Result::section(const std::string& name) {
+    sec = name;
+    if (QUIET) return;
+    out("");
+    out("  " + acc("▸ ", true) + wht(str::upper(name), true));
+}
+
+void Result::kv(const std::string& key, const std::string& value, RGB color, const std::string& url, bool hit) {
+    if (str::trim(value).empty()) return;
+    findings.push_back({sec, key, value, url, hit});
+    if (hit) hits++;
+    std::string tag;
+    if (!url.empty()) {
+        links.push_back({key, url});
+        tag = faint(" [" + std::to_string(links.size()) + "]");
+    }
+    if (QUIET) return;
+    int w = width() - 26;
+    out("    " + dim(pad(trunc(key, 16), 17)) + c(trunc(value, w), color) + tag);
+}
+
+void Result::link(const std::string& label, const std::string& url, const std::string& note_) {
+    links.push_back({label, url});
+    findings.push_back({sec, label, note_.empty() ? url : note_, url, false});
+    if (QUIET) return;
+    char n[16];
+    snprintf(n, sizeof n, "[%2zu]", links.size());
+    out("    " + acc(n) + " " + c(pad(trunc(label, 21), 22), TEXT) + faint(trunc(url, width() - 34)));
+}
+
+void Result::note(const std::string& text, RGB color) {
+    if (QUIET) return;
+    out("    " + c(text, color));
+}
+
+void Result::pivots(const std::vector<std::pair<std::string, std::string>>& items) {
+    section("Pivot links");
+    for (auto& p : items) link(p.first, p.second);
+}
+
+json Result::to_json() const {
+    json f = json::array();
+    for (auto& x : findings)
+        f.push_back({{"section", x.section}, {"key", x.key}, {"value", x.value}, {"url", x.url}, {"hit", x.hit}});
+    json out = {{"type", kind}, {"target", target}, {"time", time}, {"hits", hits}, {"findings", f}};
+    if (avatar.size() > 32) {   // the real picture travels with the report, as a data URI
+        const unsigned char* b = (const unsigned char*)avatar.data();
+        const char* mime = b[0] == 0x89 ? "image/png"
+                           : b[0] == 0xFF && b[1] == 0xD8 ? "image/jpeg"
+                           : b[0] == 'G' && b[1] == 'I' ? "image/gif"
+                           : b[0] == 'R' && b[1] == 'I' ? "image/webp"
+                                                        : nullptr;
+        if (mime) {
+            out["avatar"] = std::string("data:") + mime + ";base64," + hashing::b64_encode(avatar);
+            out["avatar_from"] = avatar_from;
+        }
+    }
+    return out;
+}
+
+namespace mod {
+
+bool BULK = false;
+
+void banner(const std::string& title, const std::string& target, const std::string& subtitle) {
+    if (QUIET) return;
+    int w = width();
+    if (BULK) out("\n" + rule(w - 1));
+    else clear();
+    auto eye = anim::eye_lines();
+    std::string sub = subtitle;
+    if (sub.empty()) {
+        std::time_t t = std::time(nullptr);
+        std::tm tm{};
+        localtime_s(&tm, &t);
+        char b[64];
+        strftime(b, sizeof b, "%d %b %Y · %H:%M:%S", &tm);
+        sub = b;
+    }
+    outl(box({eye[1] + "   " + acc("OMNISIGHT", true) + dim("  ›  ") + wht(title, true),
+              eye[2] + "   " + dim("Target  ") + wht(target, true),
+              eye[3] + "   " + dim(sub)},
+             w));
+}
+
+// ── detection ────────────────────────────────────────────────────────────────
+static bool rx(const std::string& pat, const std::string& s, bool icase = false) {
+    try {
+        auto fl = std::regex::ECMAScript;
+        if (icase) fl |= std::regex::icase;
+        return std::regex_match(s, std::regex(pat, fl));
+    } catch (...) {
+        return false;
+    }
+}
+
+bool is_email(const std::string& s) { return rx(R"(^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$)", s); }
+bool is_ipv4(const std::string& s) {
+    auto p = str::split(s, '.');
+    if (p.size() != 4) return false;
+    for (auto& x : p) {
+        if (!str::is_digits(x) || x.size() > 3 || std::stoi(x) > 255 || (x.size() > 1 && x[0] == '0')) return false;
+    }
+    return true;
+}
+static bool is_ipv6(const std::string& s, unsigned char* out16 = nullptr) {
+    if (s.find(':') == std::string::npos) return false;
+    unsigned char buf[16];
+    if (InetPtonA(AF_INET6, s.c_str(), buf) != 1) return false;
+    if (out16) memcpy(out16, buf, 16);
+    return true;
+}
+bool is_ip(const std::string& s) { return is_ipv4(s) || is_ipv6(s); }
+bool is_domain(const std::string& s) {
+    return s.size() >= 4 && s.size() <= 253 && rx(R"(^([a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$)", s, true);
+}
+static const char* BTC = R"(^(bc1[a-z0-9]{25,90}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$)";
+static const char* ETH = R"(^0x[a-fA-F0-9]{40}$)";
+static const char* LTC = R"(^(ltc1[a-z0-9]{25,90}|[LM][a-km-zA-HJ-NP-Z1-9]{26,33})$)";
+static const char* DOGE = R"(^D[5-9A-HJ-NP-U][1-9A-HJ-NP-Za-km-z]{32}$)";
+
+std::string detect(const std::string& in) {
+    std::string s = str::trim(in);
+    if (s.empty()) return "";
+    if (is_email(s)) return "email";
+    if (is_ip(s)) return "ip";
+    std::string l = str::lower(s);
+    if (str::starts(l, "http://") || str::starts(l, "https://")) return "url";
+    std::string unq = s;
+    if (unq.size() > 1 && unq.front() == '"' && unq.back() == '"') unq = unq.substr(1, unq.size() - 2);
+    if ((unq.find('\\') != std::string::npos || unq.find(':') == 1) && fsx::is_file(unq)) return "file";
+    if (rx(ETH, s) || rx(BTC, s) || rx(LTC, s) || rx(DOGE, s)) return "crypto";
+    int digits = 0;
+    for (char ch : s) digits += isdigit((unsigned char)ch) ? 1 : 0;
+    std::string nospace = str::replace_all(s, " ", "");
+    if (rx(R"(^\+?[\d\s().\-]{7,20}$)", s) && digits >= 7 && (s[0] == '+' || str::starts(s, "00") || str::is_digits(nospace)))
+        return "phone";
+    if (is_domain(s)) return "domain";
+    if (rx(R"(^[A-Za-z0-9._\-]{2,40}$)", s)) return "username";
+    if (s.find(' ') != std::string::npos && s.size() >= 3 && s.size() <= 80) return "dorks";
+    return "";
+}
+
+std::string registrable(std::string host) {
+    host = str::lower(str::trim(host));
+    while (!host.empty() && host.back() == '.') host.pop_back();
+    if (str::starts(host, "www.")) host = host.substr(4);
+    auto parts = str::split(host, '.');
+    size_t n = parts.size();
+    static const std::set<std::string> sl = {"co", "com", "org", "net", "ac", "gov", "edu"};
+    if (n > 2 && sl.count(parts[n - 2]) && parts[n - 1].size() == 2) return parts[n - 3] + "." + parts[n - 2] + "." + parts[n - 1];
+    if (n >= 2) return parts[n - 2] + "." + parts[n - 1];
+    return host;
+}
+
+std::vector<std::string> find_emails(const std::string& text, size_t max) {
+    std::vector<std::string> out;
+    std::set<std::string> seen;
+    auto lp = [](char ch) { return isalnum((unsigned char)ch) || strchr("._%+-", ch); };
+    auto dp = [](char ch) { return isalnum((unsigned char)ch) || ch == '.' || ch == '-'; };
+    for (size_t at = text.find('@'); at != std::string::npos && out.size() < max; at = text.find('@', at + 1)) {
+        size_t a = at, b = at + 1;
+        while (a > 0 && lp(text[a - 1])) a--;
+        while (b < text.size() && dp(text[b])) b++;
+        if (a == at || b == at + 1) continue;
+        std::string local = text.substr(a, at - a), dom = text.substr(at + 1, b - at - 1);
+        while (!dom.empty() && (dom.back() == '.' || dom.back() == '-')) dom.pop_back();
+        while (!local.empty() && local[0] == '.') local.erase(0, 1);
+        size_t dot = dom.rfind('.');
+        if (local.empty() || dot == std::string::npos) continue;
+        std::string tld = dom.substr(dot + 1);
+        if (tld.size() < 2 || !std::all_of(tld.begin(), tld.end(), [](char ch) { return isalpha((unsigned char)ch); })) continue;
+        std::string e = local + "@" + dom;
+        std::string le = str::lower(e);
+        static const char* bad[] = {".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif", ".css", ".js"};
+        bool skip = false;
+        for (auto* x : bad) if (str::ends(le, x)) skip = true;
+        if (skip || seen.count(le)) continue;
+        seen.insert(le);
+        out.push_back(e);
+    }
+    return out;
+}
+
+// all absolute URLs inside a text blob
+static std::vector<std::string> find_urls(const std::string& text, size_t max = 2000) {
+    std::vector<std::string> out;
+    std::set<std::string> seen;
+    for (size_t p = text.find("http"); p != std::string::npos && out.size() < max; p = text.find("http", p + 4)) {
+        size_t s = p;
+        if (text.compare(p, 7, "http://") == 0) s = p + 7;
+        else if (text.compare(p, 8, "https://") == 0) s = p + 8;
+        else continue;
+        size_t e = s;
+        while (e < text.size() && !strchr("\"'<>() \t\r\n\\`,", text[e])) e++;
+        std::string u = text.substr(p, e - p);
+        while (!u.empty() && (u.back() == '.' || u.back() == ';')) u.pop_back();
+        if (u.size() <= 10 || seen.count(u)) continue;
+        seen.insert(u);
+        out.push_back(u);
+    }
+    return out;
+}
+
+static std::string tag_text(const std::string& html, const std::string& tag) {
+    std::string low = str::lower(html.substr(0, 400'000));
+    size_t i = low.find("<" + tag);
+    while (i != std::string::npos && i + tag.size() + 1 < low.size() && isalnum((unsigned char)low[i + tag.size() + 1]))
+        i = low.find("<" + tag, i + 1);
+    if (i == std::string::npos) return "";
+    size_t j = low.find('>', i);
+    size_t k = j == std::string::npos ? j : low.find("</" + tag, j);
+    if (k == std::string::npos) return "";
+    return str::squash(str::html_unesc(str::strip_tags(html.substr(j + 1, k - j - 1))));
+}
+
+static std::string meta_content(const std::string& html, const std::string& name) {
+    std::string low = str::lower(html.substr(0, 400'000));
+    for (const char* q : {"\"", "'"}) {
+        std::string needle = std::string("name=") + q + name + q;
+        size_t p = low.find(needle);
+        if (p == std::string::npos) needle = std::string("property=") + q + name + q, p = low.find(needle);
+        if (p == std::string::npos) continue;
+        size_t ts = low.rfind('<', p), te = low.find('>', p);
+        if (ts == std::string::npos || te == std::string::npos) continue;
+        std::string tag = html.substr(ts, te - ts);
+        std::string ltag = str::lower(tag);
+        size_t c = ltag.find("content=");
+        if (c == std::string::npos) continue;
+        char qc = tag[c + 8];
+        if (qc != '"' && qc != '\'') continue;
+        size_t e = tag.find(qc, c + 9);
+        if (e == std::string::npos) continue;
+        return str::squash(str::html_unesc(tag.substr(c + 9, e - c - 9)));
+    }
+    return "";
+}
+
+static std::vector<std::string> fingerprint(const std::map<std::string, std::string>& headers, const std::string& body) {
+    std::string hb;
+    for (auto& h : headers) hb += h.first + ": " + str::lower(h.second) + "\n";
+    std::string bl = str::lower(body);
+    std::vector<std::string> seen;
+    for (auto& t : tables::TECH) {
+        const std::string& name = std::get<0>(t);
+        if (std::find(seen.begin(), seen.end(), name) != seen.end()) continue;
+        if ((std::get<1>(t) == 'h' ? hb : bl).find(std::get<2>(t)) != std::string::npos) seen.push_back(name);
+    }
+    return seen;
+}
+
+static std::string q(const std::string& s) { return http::q(s); }
+
+// ── WEB SEARCH ───────────────────────────────────────────────────────────────
+static std::mutex g_web_mx;
+static std::chrono::steady_clock::time_point g_web_last;
+
+static void polite() {
+    std::lock_guard<std::mutex> g(g_web_mx);
+    auto now = std::chrono::steady_clock::now();
+    double gap = 1.5 - std::chrono::duration<double>(now - g_web_last).count();
+    if (gap > 0) std::this_thread::sleep_for(std::chrono::duration<double>(gap));
+    g_web_last = std::chrono::steady_clock::now();
+}
+
+struct Hit { std::string url, title, snip; };
+
+static std::string between(const std::string& s, size_t from, const std::string& a, const std::string& b, size_t* end = nullptr) {
+    size_t i = s.find(a, from);
+    if (i == std::string::npos) return "";
+    i += a.size();
+    size_t j = s.find(b, i);
+    if (j == std::string::npos) return "";
+    if (end) *end = j + b.size();
+    return s.substr(i, j - i);
+}
+
+static std::vector<Hit> search_engines(const std::string& query) {
+    std::vector<Hit> items;
+    polite();
+    auto r = http::post("https://html.duckduckgo.com/html/", "q=" + q(query), "application/x-www-form-urlencoded");
+    const std::string& t = r.body;
+    for (size_t p = t.find("class=\"result__a\""); p != std::string::npos; p = t.find("class=\"result__a\"", p + 10)) {
+        std::string href = between(t, p, "href=\"", "\"");
+        size_t te = 0;
+        std::string title = between(t, p, ">", "</a>", &te);
+        size_t sp = t.find("class=\"result__snippet\"", p);
+        size_t next = t.find("class=\"result__a\"", p + 10);
+        std::string snip;
+        if (sp != std::string::npos && (next == std::string::npos || sp < next)) snip = between(t, sp, ">", "</a>");
+        href = str::html_unesc(href);
+        size_t u = href.find("uddg=");
+        if (href.find("duckduckgo.com/l/?") != std::string::npos && u != std::string::npos) {
+            std::string v = href.substr(u + 5);
+            size_t amp = v.find('&');
+            href = str::urldec(amp == std::string::npos ? v : v.substr(0, amp));
+        }
+        items.push_back({href, str::html_unesc(str::strip_tags(title)), str::html_unesc(str::strip_tags(snip))});
+    }
+    if (items.empty()) {
+        polite();
+        auto b = http::get("https://www.bing.com/search?q=" + q(query) + "&count=20");
+        const std::string& s = b.body;
+        for (size_t p = s.find("<li class=\"b_algo\""); p != std::string::npos;) {
+            size_t next = s.find("<li class=\"b_algo\"", p + 10);
+            std::string seg = s.substr(p, next == std::string::npos ? std::string::npos : next - p);
+            p = next;
+            size_t h2 = seg.find("<h2");
+            if (h2 == std::string::npos) continue;
+            std::string href = str::html_unesc(between(seg, h2, "href=\"", "\""));
+            std::string title = between(seg, seg.find("<a", h2), ">", "</a>");
+            std::string snip = between(seg, 0, "<p", "</p>");
+            size_t gt = snip.find('>');
+            if (gt != std::string::npos) snip = snip.substr(gt + 1);
+            if (href.find("bing.com/ck/a") != std::string::npos) {
+                size_t u = href.find("&u=");
+                if (u == std::string::npos) u = href.find("?u=");
+                if (u == std::string::npos) continue;
+                std::string v = href.substr(u + 3);
+                size_t amp = v.find('&');
+                if (amp != std::string::npos) v = v.substr(0, amp);
+                if (!str::starts(v, "a1")) continue;
+                href = hashing::b64url_decode(v.substr(2));
+            }
+            if (!str::starts(href, "http") || str::host_of(href).find("bing.com") != std::string::npos) continue;
+            items.push_back({href, str::html_unesc(str::strip_tags(title)), str::html_unesc(str::strip_tags(snip))});
+        }
+    }
+    return items;
+}
+
+ResultPtr web(const std::string& query_in, const Opt&) {
+    std::string query = str::trim(query_in);
+    auto res = std::make_shared<Result>("web", query);
+    banner("Web search", query);
+    std::string term = query;
+    while (!term.empty() && term[0] == '"') term.erase(0, 1);
+    while (!term.empty() && term.back() == '"') term.pop_back();
+    std::vector<Hit> items;
+    {
+        Spinner sp("searching the web");
+        items = search_engines("\"" + term + "\"");
+    }
+    bool harvest = str::starts(term, "@");
+    std::string t2 = str::lower(harvest ? term.substr(1) : term);
+    std::vector<std::string> words;
+    for (auto& w : str::split(t2, ' ')) if (!w.empty()) words.push_back(w);
+    std::vector<Hit> kept;
+    for (auto& it : items) {
+        std::string hay = str::lower(it.url + " " + it.title + " " + it.snip);
+        bool all = true;
+        for (auto& w : words) if (hay.find(w) == std::string::npos) all = false;
+        if (all) kept.push_back(it);
+    }
+    res->section(harvest ? "Emails at " + t2 : "Web results");
+    int n = 0;
+    for (auto& it : kept) {
+        if (n++ >= 15) break;
+        std::string host = str::host_of(it.url);
+        if (str::starts(host, "www.")) host = host.substr(4);
+        if (!harvest) res->kv(host.empty() ? "result" : host, trunc(it.title, 70), TEXT, it.url, true);
+        for (auto& e : find_emails(it.snip + " " + it.title))
+            if (!harvest || str::ends(str::lower(e), t2)) res->kv("Email", str::lower(e), OK, it.url, true);
+    }
+    if (kept.empty()) res->kv("Notice", "no web results: search engines may be rate-limiting this IP (try again in a few minutes)", WARN);
+    return res;
+}
+
+// ── 1. USERNAME ──────────────────────────────────────────────────────────────
+static const char* const NOTABLE[] = {"GitHub",    "GitLab",    "Reddit",  "X / Twitter", "Twitter",   "Instagram", "YouTube",  "TikTok",
+                                "Facebook",  "LinkedIn",  "Twitch",  "Steam",       "Telegram",  "Discord",   "Mastodon", "Bluesky",
+                                "Keybase",   "HackerNews", "Medium", "Spotify",     "SoundCloud", "Pinterest", "Tumblr",  "Flickr",
+                                "Docker Hub", "PyPI",     "npm",     "StackOverflow", "Patreon",  "Kick",      "Snapchat", "VK"};
+
+// ── avatars in the console ───────────────────────────────────────────────────
+// A decoded picture, 3 bytes per pixel.
+struct Pic {
+    int w = 0, h = 0;
+    std::vector<unsigned char> px;
+    bool ok() const { return w > 0 && h > 0 && px.size() >= (size_t)w * h * 3; }
+    const unsigned char* at(int x, int y) const { return px.data() + ((size_t)y * w + x) * 3; }
+};
+
+static Pic decode_pic(const std::string& data) {
+    Pic p;
+    int w = 0, h = 0, comp = 0;
+    unsigned char* raw = stbi_load_from_memory((const unsigned char*)data.data(), (int)data.size(), &w, &h, &comp, 3);
+    if (!raw) return p;
+    if (w > 0 && h > 0) {
+        p.w = w;
+        p.h = h;
+        p.px.assign(raw, raw + (size_t)w * h * 3);
+    }
+    stbi_image_free(raw);
+    return p;
+}
+
+// Box-average down to the wanted size: every source pixel contributes, so a 900×900
+// photo shrunk to 96×96 stays smooth instead of going speckled like nearest-neighbour.
+static Pic resize_pic(const Pic& s, int tw, int th) {
+    Pic d;
+    if (!s.ok() || tw <= 0 || th <= 0) return d;
+    d.w = tw;
+    d.h = th;
+    d.px.assign((size_t)tw * th * 3, 0);
+    // crop to a centred square first, so a portrait is not squashed
+    int side = std::min(s.w, s.h), ox = (s.w - side) / 2, oy = (s.h - side) / 2;
+    for (int y = 0; y < th; y++)
+        for (int x = 0; x < tw; x++) {
+            int x0 = ox + x * side / tw, x1 = std::max(x0 + 1, ox + (x + 1) * side / tw);
+            int y0 = oy + y * side / th, y1 = std::max(y0 + 1, oy + (y + 1) * side / th);
+            long r = 0, g = 0, b = 0, n = 0;
+            for (int yy = y0; yy < std::min(s.h, y1); yy++)
+                for (int xx = x0; xx < std::min(s.w, x1); xx++) {
+                    const unsigned char* p = s.at(xx, yy);
+                    r += p[0];
+                    g += p[1];
+                    b += p[2];
+                    n++;
+                }
+            unsigned char* o = d.px.data() + ((size_t)y * tw + x) * 3;
+            o[0] = (unsigned char)(n ? r / n : 0);
+            o[1] = (unsigned char)(n ? g / n : 0);
+            o[2] = (unsigned char)(n ? b / n : 0);
+        }
+    return d;
+}
+
+// Sixel: the real picture, drawn by the terminal itself. Each sixel character carries six
+// vertical pixels of one colour, so the image is emitted in bands of six rows.
+// Median cut: split the colours actually in this picture into N boxes and take the average of
+// each, so a face gets a palette of its own skin tones instead of a fixed cube's nearest guesses.
+static std::vector<ui::RGB> palette_for(const Pic& p, int want) {
+    std::vector<std::array<unsigned char, 3>> all;
+    all.reserve((size_t)p.w * p.h);
+    for (int y = 0; y < p.h; y++)
+        for (int x = 0; x < p.w; x++) {
+            const unsigned char* q = p.at(x, y);
+            all.push_back({q[0], q[1], q[2]});
+        }
+    struct Box {
+        size_t lo, hi;
+        int widest = 0, span = 0;
+    };
+    auto measure = [&](Box& b) {
+        int mn[3] = {255, 255, 255}, mx[3] = {0, 0, 0};
+        for (size_t i = b.lo; i < b.hi; i++)
+            for (int k = 0; k < 3; k++) {
+                mn[k] = std::min<int>(mn[k], all[i][k]);
+                mx[k] = std::max<int>(mx[k], all[i][k]);
+            }
+        b.span = 0;
+        for (int k = 0; k < 3; k++)
+            if (mx[k] - mn[k] >= b.span) {
+                b.span = mx[k] - mn[k];
+                b.widest = k;
+            }
+    };
+    std::vector<Box> boxes{{0, all.size(), 0, 0}};
+    measure(boxes[0]);
+    while ((int)boxes.size() < want) {
+        size_t pick = 0;
+        int best = 0;
+        for (size_t i = 0; i < boxes.size(); i++)
+            if (boxes[i].span > best && boxes[i].hi - boxes[i].lo > 1) {
+                best = boxes[i].span;
+                pick = i;
+            }
+        if (!best) break;
+        Box& b = boxes[pick];
+        int k = b.widest;
+        size_t mid = b.lo + (b.hi - b.lo) / 2;
+        std::nth_element(all.begin() + b.lo, all.begin() + mid, all.begin() + b.hi,
+                         [k](const auto& x, const auto& y) { return x[k] < y[k]; });
+        Box right{mid, b.hi, 0, 0};
+        b.hi = mid;
+        measure(b);
+        measure(right);
+        boxes.push_back(right);
+    }
+    std::vector<ui::RGB> pal;
+    for (auto& b : boxes) {
+        long s[3] = {0, 0, 0};
+        for (size_t i = b.lo; i < b.hi; i++)
+            for (int k = 0; k < 3; k++) s[k] += all[i][k];
+        long n = (long)(b.hi - b.lo);
+        if (!n) continue;
+        pal.push_back({int(s[0] / n), int(s[1] / n), int(s[2] / n)});
+    }
+    if (pal.empty()) pal.push_back({0, 0, 0});
+    return pal;
+}
+
+static std::string sixel(const Pic& p) {
+    if (!p.ok()) return "";
+    std::vector<ui::RGB> pal = palette_for(p, 200);
+    const int NP = (int)pal.size();
+    // map every pixel to its nearest palette entry once
+    std::vector<unsigned char> idx((size_t)p.w * p.h, 0);
+    for (int y = 0; y < p.h; y++)
+        for (int x = 0; x < p.w; x++) {
+            const unsigned char* q = p.at(x, y);
+            long best = -1;
+            int bi = 0;
+            for (int i = 0; i < NP; i++) {
+                long dr = q[0] - pal[i].r, dg = q[1] - pal[i].g, db = q[2] - pal[i].b;
+                long d = dr * dr + dg * dg + db * db;
+                if (best < 0 || d < best) {
+                    best = d;
+                    bi = i;
+                }
+            }
+            idx[(size_t)y * p.w + x] = (unsigned char)bi;
+        }
+    auto reg = [&](int x, int y) { return (int)idx[(size_t)y * p.w + x]; };
+    std::string out = "\x1bP0;1;0q\"1;1;" + std::to_string(p.w) + ";" + std::to_string(p.h);
+    std::vector<char> used((size_t)NP, 0);
+    for (unsigned char v : idx) used[v] = 1;
+    char buf[64];
+    for (int i = 0; i < NP; i++) {
+        if (!used[i]) continue;
+        snprintf(buf, sizeof buf, "#%d;2;%d;%d;%d", i, pal[i].r * 100 / 255, pal[i].g * 100 / 255, pal[i].b * 100 / 255);
+        out += buf;
+    }
+    for (int band = 0; band * 6 < p.h; band++) {
+        bool first = true;
+        for (int i = 0; i < NP; i++) {
+            if (!used[i]) continue;
+            // the run of sixel characters this colour contributes to this band
+            std::string run;
+            bool any = false;
+            char prev = 0;
+            int rep = 0;
+            auto flush = [&] {
+                if (!rep) return;
+                if (rep > 3) {
+                    snprintf(buf, sizeof buf, "!%d%c", rep, prev);
+                    run += buf;
+                } else
+                    run.append((size_t)rep, prev);
+                rep = 0;
+            };
+            for (int x = 0; x < p.w; x++) {
+                int bits = 0;
+                for (int k = 0; k < 6; k++) {
+                    int y = band * 6 + k;
+                    if (y < p.h && reg(x, y) == i) bits |= 1 << k;
+                }
+                char ch = (char)(0x3F + bits);
+                if (bits) any = true;
+                if (ch == prev)
+                    rep++;
+                else {
+                    flush();
+                    prev = ch;
+                    rep = 1;
+                }
+            }
+            flush();
+            if (!any) continue;
+            if (!first) out += '$';   // back to the left edge, same band
+            first = false;
+            snprintf(buf, sizeof buf, "#%d", i);
+            out += buf;
+            out += run;
+        }
+        out += '-';   // next band
+    }
+    return out + "\x1b\\";
+}
+
+// Fallback for terminals with no sixel: each cell holds two pixels, the upper half block ▀
+// in the foreground colour with the cell background showing through underneath.
+static std::vector<std::string> block_rows(const Pic& src, int cols, int rows) {
+    Pic p = resize_pic(src, cols, rows * 2);
+    if (!p.ok()) return {};
+    std::vector<std::string> out;
+    char buf[48];
+    for (int r = 0; r < rows; r++) {
+        std::string line;
+        for (int c = 0; c < cols; c++) {
+            const unsigned char* t = p.at(c, r * 2);
+            const unsigned char* b = p.at(c, r * 2 + 1);
+            snprintf(buf, sizeof buf, "\x1b[38;2;%d;%d;%dm\x1b[48;2;%d;%d;%dm", t[0], t[1], t[2], b[0], b[1], b[2]);
+            line += buf;
+            line += "▀";
+        }
+        out.push_back(line + ui::RESET);
+    }
+    return out;
+}
+
+// When no site publishes a picture, draw a marker from the name itself, so the slot is never
+// empty — a symmetric 5×5 pattern in the sakura palette. It is generated, not a photo, and said so.
+static Pic identicon(const std::string& user, int size) {
+    std::string h = hashing::sha256(str::lower(user));
+    if (h.size() < 20) h.resize(20, '\0');
+    auto by = [&](int i) { return (unsigned char)h[(size_t)i % h.size()]; };
+    ui::RGB ink{255, 121, 176}, bg{40, 18, 30};
+    ink.r = 200 + by(0) % 56;
+    ink.g = 70 + by(1) % 120;
+    ink.b = 140 + by(2) % 110;
+    Pic p;
+    p.w = p.h = size;
+    p.px.assign((size_t)size * size * 3, 0);
+    bool cell[5][5] = {};
+    for (int x = 0; x < 3; x++)
+        for (int y = 0; y < 5; y++) {
+            bool on = (by(3 + x * 5 + y) & 0x3) > 1;
+            cell[y][x] = cell[y][4 - x] = on;
+        }
+    for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++) {
+            int gx = std::min(4, x * 5 / size), gy = std::min(4, y * 5 / size);
+            ui::RGB col = cell[gy][gx] ? ink : bg;
+            unsigned char* o = p.px.data() + ((size_t)y * size + x) * 3;
+            o[0] = (unsigned char)col.r;
+            o[1] = (unsigned char)col.g;
+            o[2] = (unsigned char)col.b;
+        }
+    return p;
+}
+
+// Does this decode to a picture of a person rather than a site banner or a 1px spacer?
+static bool plausible_avatar(const std::string& data) {
+    int w = 0, h = 0, comp = 0;
+    if (!stbi_info_from_memory((const unsigned char*)data.data(), (int)data.size(), &w, &h, &comp)) return false;
+    if (w < 32 || h < 32) return false;
+    double ratio = (double)w / h;
+    return ratio > 0.55 && ratio < 1.8;   // avatars are square-ish; banners and logos are wide
+}
+
+// og:image is what a site tells Facebook to show for a profile — on most of them that is the avatar
+static std::string og_image(const std::string& html, const std::string& page_url) {
+    static const char* KEYS[] = {"og:image:secure_url", "og:image", "twitter:image", "twitter:image:src"};
+    for (const char* key : KEYS) {
+        size_t pos = 0;
+        while ((pos = html.find(key, pos)) != std::string::npos) {
+            size_t tag = html.rfind('<', pos);
+            size_t end = html.find('>', pos);
+            pos += strlen(key);
+            if (tag == std::string::npos || end == std::string::npos || end - tag > 600) continue;
+            std::string el = html.substr(tag, end - tag);
+            size_t c = el.find("content=");
+            if (c == std::string::npos) continue;
+            c += 8;
+            if (c >= el.size()) continue;
+            char quote = el[c];
+            if (quote != '"' && quote != '\'') continue;
+            size_t stop = el.find(quote, c + 1);
+            if (stop == std::string::npos) continue;
+            std::string u = str::html_unesc(str::trim(el.substr(c + 1, stop - c - 1)));
+            if (u.size() > 8 && u.find("://") == std::string::npos) u = http::urljoin(page_url, u);
+            if (str::starts(u, "http")) return u;
+        }
+    }
+    return "";
+}
+
+// Some profile pages carry no og:image but do embed the avatar in their page JSON.
+static std::string json_avatar(const std::string& html) {
+    static const char* KEYS[] = {"\"avatar\":\"", "\"avatarUrl\":\"", "\"avatar_url\":\"", "\"profile_image_url_https\":\"",
+                                 "\"profile_image_url\":\"", "\"profilePicture\":\"", "\"profile_pic_url\":\"",
+                                 "\"imageMediumUrl\":\"", "\"image_large_url\":\"", "\"thumbnailUrl\":\""};
+    for (const char* key : KEYS) {
+        size_t pos = html.find(key);
+        if (pos == std::string::npos) continue;
+        pos += strlen(key);
+        size_t stop = html.find('"', pos);
+        if (stop == std::string::npos || stop - pos > 500) continue;
+        std::string u = str::replace_all(html.substr(pos, stop - pos), "\\/", "/");
+        u = str::html_unesc(u);
+        if (str::starts(u, "//")) u = "https:" + u;
+        if (str::starts(u, "http")) return u;
+    }
+    // YouTube hides the channel picture in an avatarViewModel block
+    size_t av = html.find("avatarViewModel");
+    if (av != std::string::npos) {
+        size_t u = html.find("\"url\":\"", av);
+        if (u != std::string::npos && u - av < 400) {
+            u += 7;
+            size_t stop = html.find('"', u);
+            if (stop != std::string::npos && stop - u < 400) {
+                std::string s = str::replace_all(html.substr(u, stop - u), "\\/", "/");
+                if (str::starts(s, "//")) s = "https:" + s;
+                if (str::starts(s, "http")) return s;
+            }
+        }
+    }
+    return "";
+}
+
+// How much picture is actually in this picture. A site's default tile — YouTube's coloured
+// square with one letter, Gravatar's mystery head — is nearly all one colour, so the share
+// taken by the commonest colour tells a real photograph from a placeholder.
+static double detail_score(const Pic& src) {
+    Pic p = resize_pic(src, 32, 32);
+    if (!p.ok()) return -1;
+    std::map<int, int> hist;
+    for (int y = 0; y < p.h; y++)
+        for (int x = 0; x < p.w; x++) {
+            const unsigned char* q = p.at(x, y);
+            hist[(q[0] >> 4 << 8) | (q[1] >> 4 << 4) | (q[2] >> 4)]++;
+        }
+    int top = 0;
+    for (auto& kv : hist) top = std::max(top, kv.second);
+    double dominant = (double)top / (p.w * p.h);
+    return (1.0 - dominant) * 100.0 + std::min<double>(60, (double)hist.size());
+}
+
+// Returns the raw image bytes of the best avatar found, and names where it came from.
+static std::string fetch_avatar(const std::string& user, const std::set<std::string>& sites, const std::string& email,
+                                const std::vector<std::pair<std::string, std::string>>& profiles, std::string& from) {
+    // 1. services that publish an avatar at a predictable address
+    std::vector<std::pair<std::string, std::string>> direct;
+    if (sites.count("GitHub") || sites.empty()) direct.push_back({"GitHub", "https://github.com/" + q(user) + ".png?size=200"});
+    if (!email.empty())
+        direct.push_back({"Gravatar", "https://www.gravatar.com/avatar/" + hashing::md5(str::lower(str::trim(email))) + "?s=200&d=404"});
+    if (sites.count("GitLab")) direct.push_back({"GitLab", "https://gitlab.com/" + q(user) + ".png"});
+    if (sites.count("Keybase")) direct.push_back({"Keybase", "https://keybase.io/" + q(user) + "/picture?format=square_200"});
+    if (sites.count("Codeberg")) direct.push_back({"Codeberg", "https://codeberg.org/" + q(user) + ".png"});
+    if (sites.count("Gitea")) direct.push_back({"Gitea", "https://gitea.com/" + q(user) + ".png"});
+    if (sites.count("Reddit")) {   // Reddit publishes the avatar in its own JSON, not in og:image
+        json j = http::get_json("https://www.reddit.com/user/" + q(user) + "/about.json", 8);
+        if (j.is_object() && j.contains("data") && j["data"].is_object()) {
+            for (const char* k : {"snoovatar_img", "icon_img"}) {
+                if (!j["data"].contains(k) || !j["data"][k].is_string()) continue;
+                std::string u = str::html_unesc(j["data"][k].get<std::string>());
+                size_t qm = u.find('?');   // strip the resizing query, it often 403s
+                if (qm != std::string::npos) u = u.substr(0, qm);
+                if (str::starts(u, "http")) direct.push_back({"Reddit", u});
+            }
+        }
+    }
+    // Candidates are scored rather than taken first-come, so one site's default tile does not
+    // beat a real photograph published somewhere else.
+    std::string best;
+    double best_score = -1;
+    auto consider = [&](const std::string& name, const std::string& bytes) {
+        if (!plausible_avatar(bytes)) return;
+        Pic p = decode_pic(bytes);
+        if (!p.ok()) return;
+        double s = detail_score(p);
+        if (s <= best_score) return;
+        best_score = s;
+        best = bytes;
+        from = name;
+    };
+    auto good_enough = [&] { return best_score >= 95; };   // plainly a photograph, stop looking
+
+    for (auto& t : direct) {
+        if (ui::CANCEL) break;
+        http::Resp r = http::get(t.second, 8, 3'000'000);
+        std::string ctype = str::lower(r.header("content-type"));
+        if (!r.ok() || r.body.size() < 128) continue;
+        if (!str::starts(ctype, "image/") && ctype.find("octet-stream") == std::string::npos) continue;
+        consider(t.first, r.body);
+        if (good_enough()) return best;
+    }
+    // 2. otherwise read the picture off a profile page that was actually found
+    int tried = 0;
+    for (auto& p : profiles) {
+        if (ui::CANCEL || tried >= 16) break;
+        tried++;
+        http::Resp page = http::get(p.second, 12, 2'500'000);
+        if (!page.ok() || page.body.empty()) continue;
+        std::string img = og_image(page.body, page.url.empty() ? p.second : page.url);
+        if (img.empty()) img = json_avatar(page.body);
+        if (img.empty()) continue;
+        http::Resp r = http::get(img, 8, 3'000'000);
+        if (!r.ok() || r.body.size() < 512) continue;
+        std::string ctype = str::lower(r.header("content-type"));
+        if (!str::starts(ctype, "image/") && ctype.find("octet-stream") == std::string::npos) continue;
+        consider(p.first, r.body);
+        if (good_enough()) return best;
+    }
+    return best;
+}
+
+// The picture on the left, the username and what was found beside it.
+
+static void profile_card(Result& res, const std::string& user, const std::set<std::string>& sites, const std::string& email,
+                         const std::vector<std::pair<std::string, std::string>>& profiles, size_t verified, size_t unverified,
+                         size_t checks) {
+    if (QUIET) return;
+    const ui::Gfx& g = ui::gfx();
+    // a small square stamp, not the old half-page tile. With sixel five rows is plenty; with
+    // half blocks a cell only carries two pixels, so seven rows keeps a face readable.
+    const int ROWS = g.sixel ? 5 : 7;
+    std::string from, img;
+    {
+        Spinner sp("fetching profile picture");
+        img = fetch_avatar(user, sites, email, profiles, from);
+    }
+    Pic photo = img.empty() ? Pic() : decode_pic(img);
+    bool generated = false;
+    if (!photo.ok()) {   // nothing published anywhere: draw a marker from the name, and label it
+        photo = identicon(user, 120);
+        generated = true;
+    }
+    std::string saved;
+    if (!img.empty() && photo.ok()) {
+        res.avatar = img;
+        res.avatar_from = from;
+        // also drop the full-size picture next to the reports, so it can be opened properly —
+        // a console can only ever show a thumbnail of it
+        const unsigned char* b = (const unsigned char*)img.data();
+        const char* ext = b[0] == 0x89 ? "png" : b[0] == 'G' ? "gif" : b[0] == 'R' ? "webp" : "jpg";
+        std::string safe;
+        for (char ch : user) safe += (isalnum((unsigned char)ch) || ch == '-' || ch == '_') ? ch : '_';
+        std::string dir = fsx::join(fsx::app_dir(), "reports");
+        fsx::mkdirs(dir);
+        std::string path = fsx::join(dir, "avatar_" + safe + "." + ext);
+        if (fsx::write(path, img)) saved = path;
+    }
+    // square: as many pixels across as five rows are tall, then the matching number of cells
+    int side = ROWS * g.ch;
+    const int COLS = g.sixel ? std::max(4, (side + g.cw - 1) / g.cw) : ROWS * 2;
+    std::vector<std::string> pic = g.sixel ? std::vector<std::string>() : block_rows(photo, COLS, ROWS);
+
+    // a real name and where they are, when GitHub published them
+    std::string real, place, bio;
+    if (sites.count("GitHub")) {
+        json g = http::get_json("https://api.github.com/users/" + q(user), 8);
+        if (g.is_object() && g.contains("login")) {
+            auto S = [&](const char* k) { return g.contains(k) && g[k].is_string() ? g[k].get<std::string>() : std::string(); };
+            real = S("name");
+            place = S("location");
+            bio = str::squash(str::replace_all(S("bio"), "\n", " "));
+        }
+    }
+
+    int w = std::max(24, width() - COLS - 10);
+    std::vector<std::string> info;
+    info.push_back(wht("@" + user, true) + (real.empty() ? "" : dim("   ") + c(real, WHITE)));
+    if (!place.empty()) info.push_back(dim("from ") + c(place, TEXT));
+    if (!bio.empty()) info.push_back(c(trunc(bio, w), TEXT));
+    info.push_back(acc(std::to_string(verified) + " verified account" + (verified == 1 ? "" : "s"), true) +
+                   dim("  ·  " + std::to_string(unverified) + " unverified  ·  " + str::fmt_int(checks) + " checked"));
+    info.push_back("");
+
+    std::vector<std::string> top;
+    for (const char* n : NOTABLE)
+        if (sites.count(n)) top.push_back(n);
+    if (!top.empty()) {
+        std::string row = dim("Found on  ");
+        int used = 10;
+        for (size_t i = 0; i < top.size(); i++) {
+            std::string piece = (used > 10 ? ", " : "") + top[i];
+            if (used + (int)vlen(piece) > w && info.size() < 8) {
+                info.push_back(row);
+                row = std::string(10, ' ') + c(top[i], WHITE);
+                used = 10 + (int)vlen(top[i]);
+            } else {
+                row += c(piece, WHITE);
+                used += (int)vlen(piece);
+            }
+        }
+        if (!row.empty()) info.push_back(row);
+        size_t rest = sites.size() - top.size();
+        if (rest) info.push_back(dim("and " + std::to_string(rest) + " smaller sites — listed below"));
+    }
+    if (generated)
+        info.push_back(faint("no picture published — marker drawn from the name"));
+    else {
+        info.push_back(faint("picture from " + from));
+        if (!saved.empty()) info.push_back(faint("full size: " + saved));
+        if (!g.sixel)
+            info.push_back(faint("drawn in blocks — this console cannot show images; Windows Terminal can"));
+    }
+
+    res.section("Profile");
+    int lines = std::max((int)info.size(), ROWS);
+    int indent = 4 + COLS + 2;
+
+    if (!g.sixel) {   // half blocks go through the normal note path
+        for (int i = 0; i < lines; i++) {
+            std::string left = i < (int)pic.size() ? pic[i] : std::string((size_t)COLS, ' ');
+            res.note(left + "  " + (i < (int)info.size() ? info[i] : ""));
+        }
+        return;
+    }
+
+    // The terminal draws the picture itself. Reserve the rows first so no scroll happens
+    // mid-draw, stamp the image, then come back and write the text beside it.
+    Pic sized = resize_pic(photo, side, side);
+    std::string s = sixel(sized);
+    std::string buf(1, '\n');
+    buf.append((size_t)lines - 1, '\n');
+    buf += "\x1b[" + std::to_string(lines) + "A";   // back to the top of the card
+    buf += "\x1b""7";                               // save that spot
+    buf += "    ";
+    buf += s;
+    buf += "\x1b""8";                               // and return to it
+    for (int i = 0; i < lines; i++) {
+        buf += "\x1b[" + std::to_string(indent) + "G";
+        if (i < (int)info.size()) buf += info[i];
+        buf += "\x1b[K\n";
+    }
+    out(buf.substr(0, buf.size() - 1));
+}
+
+static void enrich(Result& res, const std::string& user, const std::set<std::string>& names) {
+    if (names.count("GitHub")) {
+        json g = http::get_json("https://api.github.com/users/" + q(user));
+        if (g.is_object() && g.contains("login")) {
+            auto S = [&](const char* k) { return g.contains(k) && g[k].is_string() ? g[k].get<std::string>() : std::string(); };
+            res.kv("GitHub name", S("name"), OK, "", !S("name").empty());
+            res.kv("GitHub email", S("email"), OK, "", !S("email").empty());
+            res.kv("GitHub company", S("company"));
+            res.kv("GitHub location", S("location"), OK, "", !S("location").empty());
+            res.kv("GitHub bio", trunc(str::replace_all(S("bio"), "\n", " "), 100));
+            std::string blog = S("blog");
+            if (!blog.empty()) {
+                std::string full = str::starts(blog, "http") ? blog : "https://" + blog;
+                res.kv("Website", full, OK, full, true);
+            }
+            if (!S("twitter_username").empty())
+                res.kv("Twitter / X", S("twitter_username"), OK, "https://x.com/" + S("twitter_username"), true);
+            res.kv("GitHub created", S("created_at").substr(0, 10));
+            res.kv("Repos/followers", std::to_string(g.value("public_repos", 0)) + " repos · " + std::to_string(g.value("followers", 0)) + " followers");
+            json ev = http::get_json("https://api.github.com/users/" + q(user) + "/events/public");
+            std::set<std::string> mails;
+            if (ev.is_array())
+                for (auto& e : ev) {
+                    if (!e.is_object() || !e.contains("payload") || !e["payload"].is_object()) continue;
+                    auto& pl = e["payload"];
+                    if (!pl.contains("commits") || !pl["commits"].is_array()) continue;
+                    for (auto& cm : pl["commits"]) {
+                        if (!cm.contains("author") || !cm["author"].is_object()) continue;
+                        std::string m = cm["author"].value("email", "");
+                        if (!m.empty() && m.find("noreply") == std::string::npos && is_email(m)) mails.insert(str::lower(m));
+                    }
+                }
+            int k = 0;
+            for (auto& m : mails) if (k++ < 6) res.kv("Commit email", m, OK, "", true);
+        }
+    }
+    if (names.count("Keybase")) {
+        json k = http::get_json("https://keybase.io/_/api/1.0/user/lookup.json?usernames=" + q(user) + "&fields=proofs_summary,profile");
+        if (k.is_object() && k.contains("them") && k["them"].is_array() && !k["them"].empty() && k["them"][0].is_object()) {
+            auto& them = k["them"][0];
+            if (them.contains("profile") && them["profile"].is_object()) {
+                auto& p = them["profile"];
+                std::string fn = p.value("full_name", "");
+                res.kv("Keybase name", fn, OK, "", !fn.empty());
+                res.kv("Keybase location", p.value("location", ""));
+            }
+            if (them.contains("proofs_summary") && them["proofs_summary"].is_object() && them["proofs_summary"].contains("all") &&
+                them["proofs_summary"]["all"].is_array()) {
+                int n = 0;
+                for (auto& pr : them["proofs_summary"]["all"]) {
+                    if (n++ >= 12 || !pr.is_object()) break;
+                    res.kv("Proof: " + pr.value("proof_type", ""), pr.value("nametag", ""), OK, pr.value("service_url", ""), true);
+                }
+            }
+        }
+    }
+}
+
+ResultPtr username(const std::string& in, const Opt& opt) {
+    std::string user = str::trim(in);
+    while (!user.empty() && user[0] == '@') user.erase(0, 1);
+    auto res = std::make_shared<Result>("username", user);
+    auto st = lookup::stats();
+    std::string sc = opt.scope.empty() ? lookup::CFG.scope : opt.scope;
+    banner("Username search", user,
+           "Sherlock " + std::to_string(st.sherlock) + " sites + Consensus " + str::fmt_int(st.consensus + st.user_rules) +
+               " checks · scope: " + sc);
+    std::vector<lookup::Row> rows;
+    {
+        Spinner sp("starting lookups");
+        rows = lookup::search_username(user, [&](int done, int total, int found, const std::string& msg) {
+            sp.update(!msg.empty() ? msg : "checked " + str::fmt_int(done) + "/" + str::fmt_int(total) + " · " + std::to_string(found) + " found");
+        }, sc);
+    }
+    std::vector<const lookup::Row*> verified, unverified;
+    int fps = 0, blocked = 0;
+    for (auto& r : rows) {
+        if (r.status == lookup::FOUND) (r.verified ? verified : unverified).push_back(&r);
+        else if (r.status == lookup::FALSE_POS) fps++;
+        else if (r.status == lookup::BLOCKED || r.status == lookup::LIMITED) blocked++;
+    }
+    auto by_name = [](const lookup::Row* a, const lookup::Row* b) {
+        bool sa = a->source == "sherlock", sb = b->source == "sherlock";
+        if (sa != sb) return sa;
+        return str::lower(a->name) < str::lower(b->name);
+    };
+    std::sort(verified.begin(), verified.end(), by_name);
+    std::sort(unverified.begin(), unverified.end(), by_name);
+    std::set<std::string> found_sites;
+    for (auto* x : verified) found_sites.insert(x->name);
+    std::string seed_email;
+    for (auto* x : verified)
+        for (auto& e : x->extra)
+            if (seed_email.empty() && is_email(e.second)) seed_email = e.second;
+    std::vector<std::pair<std::string, std::string>> profile_urls;
+    for (auto* x : verified) profile_urls.push_back({x->name, x->url});
+    for (auto* x : unverified) profile_urls.push_back({x->name, x->url});
+    std::stable_sort(profile_urls.begin(), profile_urls.end(), [](const auto& a, const auto& b) {
+        auto score = [](const std::string& n) {
+            for (size_t i = 0; i < sizeof(NOTABLE) / sizeof(*NOTABLE); i++)
+                if (n == NOTABLE[i]) return (int)i;
+            return 99;
+        };
+        return score(a.first) < score(b.first);
+    });
+    profile_card(*res, user, found_sites, seed_email, profile_urls, verified.size(), unverified.size(), rows.size());
+
+    res->section("Profile probes");
+    for (auto* x : verified) {
+        res->kv(x->name, x->url + (x->source == "sherlock" ? "" : "  ·consensus"), OK, x->url, true);
+        for (auto& e : x->extra) {
+            std::string k = str::lower(e.first);
+            res->kv("  " + e.first, e.second, TEXT, "", k == "name" || k == "full name" || k == "location");
+        }
+    }
+    if (verified.empty()) res->note("No verified accounts.");
+    res->note(std::to_string(verified.size()) + " verified · " + std::to_string(unverified.size()) + " unverified · " +
+                  std::to_string(fps) + " false positives removed · " + std::to_string(blocked) + " blocked · " +
+                  str::fmt_int(rows.size()) + " checks run",
+              ACCENT);
+    if (!unverified.empty()) {
+        res->section("Unverified (site blocked the control check)");
+        int n = 0;
+        for (auto* x : unverified) if (n++ < 40) res->kv(x->name, x->url, WARN, x->url);
+    }
+    const std::set<std::string>& names = found_sites;
+    if (names.count("GitHub") || names.count("Keybase")) {
+        res->section("Profile intelligence");
+        enrich(*res, user, names);
+    }
+    res->section("Manual check (sites block bots)");
+    for (auto& m : tables::MANUAL) {
+        std::string first = str::split(m.first, ' ')[0];
+        if (!names.count(first)) res->link(m.first, str::replace_all(m.second, "{}", q(user)));
+    }
+    res->pivots({{"Google exact match", "https://www.google.com/search?q=%22" + q(user) + "%22"},
+                 {"WhatsMyName web", "https://whatsmyname.app/?q=" + q(user)}});
+    return res;
+}
+
+// ── 2. EMAIL ─────────────────────────────────────────────────────────────────
+ResultPtr email(const std::string& in, const Opt&) {
+    std::string addr = str::lower(str::trim(in));
+    auto res = std::make_shared<Result>("email", addr);
+    banner("Email investigation", addr);
+    size_t at = addr.find('@');
+    std::string local = at == std::string::npos ? addr : addr.substr(0, at);
+    std::string dom = at == std::string::npos ? "" : addr.substr(at + 1);
+    res->section("Address");
+    bool valid = is_email(addr);
+    res->kv("Valid syntax", valid ? "yes" : "no", valid ? OK : BAD);
+    res->kv("Local part", local);
+    res->kv("Domain", dom);
+    std::string kind = tables::DISPOSABLE.count(dom) ? "disposable / temporary" : tables::FREE_MAIL.count(dom) ? "free webmail" : "custom / corporate";
+    res->kv("Provider type", kind, kind[0] == 'd' ? BAD : TEXT);
+    if (local.find('+') != std::string::npos)
+        res->kv("Sub-address", "uses +tag → base: " + local.substr(0, local.find('+')) + "@" + dom, WARN);
+    if ((dom == "gmail.com" || dom == "googlemail.com") && local.find('.') != std::string::npos) {
+        std::string c = str::replace_all(local, ".", "");
+        res->kv("Gmail canonical", c.substr(0, c.find('+')) + "@gmail.com");
+    }
+    std::string md5 = hashing::md5(addr);
+    std::vector<std::string> mx, txt, dmarc;
+    http::Resp grav;
+    json rd;
+    {
+        Spinner sp("resolving mail servers · Gravatar · RDAP");
+        auto f1 = std::async(std::launch::async, [&] { return http::dns(dom, "MX"); });
+        auto f2 = std::async(std::launch::async, [&] { return http::dns(dom, "TXT"); });
+        auto f3 = std::async(std::launch::async, [&] { return http::dns("_dmarc." + dom, "TXT"); });
+        auto f4 = std::async(std::launch::async, [&] { return http::get("https://en.gravatar.com/" + md5 + ".json", 8); });
+        auto f5 = std::async(std::launch::async, [&] { return tables::FREE_MAIL.count(dom) ? json() : http::get_json("https://rdap.org/domain/" + dom, 15); });
+        mx = f1.get(); txt = f2.get(); dmarc = f3.get(); grav = f4.get(); rd = f5.get();
+    }
+    res->section("Mail infrastructure");
+    if (!mx.empty()) {
+        std::sort(mx.begin(), mx.end(), [](const std::string& a, const std::string& b) {
+            auto pa = str::split(a, ' ')[0], pb = str::split(b, ' ')[0];
+            return (str::is_digits(pa) ? std::stoi(pa) : 99) < (str::is_digits(pb) ? std::stoi(pb) : 99);
+        });
+        for (size_t i = 0; i < mx.size() && i < 6; i++) res->kv("MX", mx[i]);
+        std::string prov;
+        for (auto& p : tables::MX_PROVIDERS)
+            for (auto& m : mx)
+                if (prov.empty() && str::lower(m).find(p.first) != std::string::npos) prov = p.second;
+        res->kv("Mail provider", prov.empty() ? "self-hosted / other" : prov, ACCENT);
+        res->kv("Deliverable", "domain accepts mail", OK);
+    } else
+        res->kv("MX", "none — domain cannot receive mail", BAD);
+    std::string spf;
+    for (auto& t : txt) if (spf.empty() && t.find("v=spf1") != std::string::npos) spf = t;
+    auto unq = [](std::string s) { s.erase(std::remove(s.begin(), s.end(), '"'), s.end()); return s; };
+    res->kv("SPF", spf.empty() ? "missing" : trunc(unq(spf), 90), spf.empty() ? WARN : TEXT);
+    res->kv("DMARC", dmarc.empty() ? "missing" : trunc(unq(dmarc[0]), 90), dmarc.empty() ? WARN : TEXT);
+    if (rd.is_object() && rd.contains("events") && rd["events"].is_array())
+        for (auto& e : rd["events"])
+            if (e.value("eventAction", "") == "registration") res->kv("Domain created", e.value("eventDate", "").substr(0, 10));
+
+    res->section("Linked accounts");
+    json gj = grav.status == 200 ? grav.js() : json();
+    if (gj.is_object() && gj.contains("entry") && gj["entry"].is_array() && !gj["entry"].empty()) {
+        auto& e = gj["entry"][0];
+        res->kv("Gravatar", "profile found", OK, "https://gravatar.com/" + md5, true);
+        res->kv("Display name", e.value("displayName", ""));
+        res->kv("Location", e.value("currentLocation", ""));
+        res->kv("About", trunc(e.value("aboutMe", ""), 80));
+        if (e.contains("accounts") && e["accounts"].is_array()) {
+            int n = 0;
+            for (auto& a : e["accounts"]) if (n++ < 10) res->kv(a.value("shortname", "account"), a.value("url", ""), OK, a.value("url", ""), true);
+        }
+        std::string th = e.value("thumbnailUrl", "");
+        if (!th.empty()) res->kv("Avatar", th, TEXT, th);
+    } else
+        res->note("No public Gravatar profile.");
+    res->section("Registered on (Consensus e-mail checks)");
+    std::vector<lookup::Row> regs;
+    {
+        Spinner sp("checking account registrations");
+        regs = lookup::search_email(addr, [&](int d, int t, int f, const std::string&) {
+            sp.update("checking account registrations · " + std::to_string(d) + "/" + std::to_string(t) + " · " + std::to_string(f) + " found");
+        });
+    }
+    std::vector<const lookup::Row*> hits;
+    int none = 0, inc = 0;
+    for (auto& r : regs) {
+        if (r.status == lookup::FOUND) hits.push_back(&r);
+        else if (r.status == lookup::NOT_FOUND) none++;
+        else inc++;
+    }
+    std::sort(hits.begin(), hits.end(), [](auto* a, auto* b) { return str::lower(a->name) < str::lower(b->name); });
+    for (auto* x : hits) {
+        res->kv(x->name, "account exists", OK, x->url, true);
+        for (auto& e : x->extra) {
+            std::string k = str::lower(e.first);
+            res->kv("  " + e.first, e.second, TEXT, "", k == "name" || k == "login" || k == "username");
+            if ((k == "login" || k == "username") && rx(R"(^[A-Za-z0-9._\-]{3,40}$)", e.second)) res->kv("Linked username", e.second, OK, "", true);
+        }
+    }
+    res->note(std::to_string(hits.size()) + " registered · " + std::to_string(none) + " not registered · " + std::to_string(inc) +
+                  " inconclusive (of " + std::to_string(regs.size()) + " services)",
+              ACCENT);
+    res->kv("MD5 hash", md5);
+    res->kv("SHA256 hash", hashing::sha256(addr));
+    res->pivots({{"Have I Been Pwned", "https://haveibeenpwned.com/account/" + q(addr)},
+                 {"Epieos (Google/accounts)", "https://epieos.com/?q=" + q(addr) + "&t=email"},
+                 {"IntelligenceX", "https://intelx.io/?s=" + q(addr)},
+                 {"Hunter verifier", "https://hunter.io/email-verifier/" + q(addr)},
+                 {"Google exact match", "https://www.google.com/search?q=%22" + q(addr) + "%22"},
+                 {"GitHub commits", "https://github.com/search?q=" + q(addr) + "&type=commits"},
+                 {"→ Username module", "omnisight://username/" + local.substr(0, local.find('+'))},
+                 {"→ Dark web module", "omnisight://darkweb/" + addr}});
+    return res;
+}
+
+// ── 3. PHONE ─────────────────────────────────────────────────────────────────
+ResultPtr phone(const std::string& in, const Opt&) {
+    std::string raw = str::trim(in);
+    std::string digits;
+    for (char ch : raw) if (isdigit((unsigned char)ch)) digits += ch;
+    if (str::starts(raw, "00")) digits = digits.substr(2);
+    auto res = std::make_shared<Result>("phone", raw);
+    banner("Phone number lookup", raw);
+    res->section("Number");
+    std::string cc, country;
+    if (raw[0] == '+' || str::starts(raw, "00"))
+        for (int n : {4, 3, 2, 1}) {
+            auto it = tables::CALLING_CODES.find(digits.substr(0, n));
+            if ((int)digits.size() >= n && it != tables::CALLING_CODES.end()) { cc = it->first; country = it->second; break; }
+        }
+    std::string e164 = cc.empty() ? digits : "+" + digits;
+    res->kv("Digits", digits);
+    res->kv("E.164", cc.empty() ? "unknown — add +countrycode" : e164, cc.empty() ? WARN : TEXT);
+    if (!cc.empty()) {
+        std::string national = digits.substr(cc.size());
+        res->kv("Calling code", "+" + cc);
+        res->kv("Country / region", country, ACCENT);
+        res->kv("National number", national);
+        bool ok = national.size() >= 6 && national.size() <= 12;
+        res->kv("Length check", ok ? "plausible" : "unusual length", ok ? OK : WARN);
+        // NANP: area code hints
+        if (cc == "1" && national.size() == 10) res->kv("Area code", national.substr(0, 3));
+    }
+    std::string iso = tables::ISO2.count(country) ? tables::ISO2.at(country) : "us";
+    res->pivots({{"WhatsApp chat", "https://wa.me/" + digits},
+                 {"Telegram", "https://t.me/+" + digits},
+                 {"Truecaller", "https://www.truecaller.com/search/" + iso + "/" + digits.substr(cc.size())},
+                 {"Sync.me", "https://sync.me/search/?number=" + digits},
+                 {"Epieos (phone)", "https://epieos.com/?q=" + digits + "&t=phone"},
+                 {"Google search", "https://www.google.com/search?q=%22" + q(e164) + "%22+OR+%22" + digits + "%22"},
+                 {"Facebook recovery", "https://www.facebook.com/login/identify/"}});
+    return res;
+}
+
+// ── 4. DOMAIN ────────────────────────────────────────────────────────────────
+static std::string vcard_name(const json& ent) {
+    if (ent.contains("vcardArray") && ent["vcardArray"].is_array() && ent["vcardArray"].size() > 1 && ent["vcardArray"][1].is_array())
+        for (auto& item : ent["vcardArray"][1])
+            if (item.is_array() && item.size() > 3 && item[0].is_string() && (item[0] == "fn" || item[0] == "org") && item[3].is_string())
+                return item[3].get<std::string>();
+    return ent.value("handle", "");
+}
+
+static std::string roles_of(const json& ent) {
+    std::vector<std::string> r;
+    if (ent.contains("roles") && ent["roles"].is_array())
+        for (auto& x : ent["roles"]) if (x.is_string()) r.push_back(x.get<std::string>());
+    std::string s = str::join(r, ",");
+    if (!s.empty()) s[0] = (char)toupper((unsigned char)s[0]);
+    return s.substr(0, 16);
+}
+
+static int days_since(const std::string& iso) {
+    if (iso.size() < 10) return -1;
+    std::tm tm{};
+    try {
+        tm.tm_year = std::stoi(iso.substr(0, 4)) - 1900;
+        tm.tm_mon = std::stoi(iso.substr(5, 2)) - 1;
+        tm.tm_mday = std::stoi(iso.substr(8, 2));
+    } catch (...) { return -1; }
+    std::time_t t = mktime(&tm);
+    return t < 0 ? -1 : int(difftime(std::time(nullptr), t) / 86400);
+}
+
+ResultPtr domain(const std::string& in, const Opt&) {
+    std::string dom = str::lower(str::trim(in));
+    dom = str::replace_all(str::replace_all(dom, "https://", ""), "http://", "");
+    dom = dom.substr(0, dom.find('/'));
+    if (str::starts(dom, "www.")) dom = dom.substr(4);
+    auto res = std::make_shared<Result>("domain", dom);
+    banner("Domain intelligence", dom);
+    json rd, crt, wb;
+    std::map<std::string, std::vector<std::string>> R;
+    std::pair<std::vector<http::Hop>, http::Resp> hc;
+    {
+        Spinner sp("WHOIS/RDAP · DNS · certificates · archive · HTTP");
+        Pool p(12);
+        std::mutex mx;
+        p.submit([&] { rd = http::get_json("https://rdap.org/domain/" + dom, 15); });
+        for (const char* t : {"A", "AAAA", "MX", "NS", "TXT", "CNAME", "CAA"})
+            p.submit([&, t] { auto v = http::dns(dom, t); std::lock_guard<std::mutex> g(mx); R[t] = v; });
+        p.submit([&] { auto v = http::dns("_dmarc." + dom, "TXT"); std::lock_guard<std::mutex> g(mx); R["dmarc"] = v; });
+        p.submit([&] { crt = http::get_json("https://crt.sh/?q=%25." + dom + "&output=json", 25); });
+        p.submit([&] { wb = http::get_json("https://web.archive.org/cdx/search/cdx?url=" + dom + "&limit=1&output=json&fl=timestamp,original", 15); });
+        p.submit([&] { hc = http::redirect_chain("https://" + dom); });
+        p.wait();
+    }
+    res->section("Registration (RDAP/WHOIS)");
+    if (rd.is_object()) {
+        std::map<std::string, std::string> ev;
+        if (rd.contains("events") && rd["events"].is_array())
+            for (auto& e : rd["events"]) ev[e.value("eventAction", "")] = e.value("eventDate", "").substr(0, 10);
+        res->kv("Created", ev["registration"], ACCENT);
+        int age = days_since(ev["registration"]);
+        if (age >= 0) res->kv("Age", std::to_string(age / 365) + " years, " + std::to_string(age % 365) + " days", age < 180 ? WARN : TEXT);
+        res->kv("Updated", ev["last changed"]);
+        res->kv("Expires", ev["expiration"]);
+        if (rd.contains("entities") && rd["entities"].is_array())
+            for (auto& ent : rd["entities"]) {
+                std::string nm = vcard_name(ent);
+                if (!nm.empty()) {
+                    std::string role = roles_of(ent);
+                    res->kv(role.empty() ? "Entity" : role, nm);
+                }
+            }
+        std::vector<std::string> stt, ns;
+        if (rd.contains("status") && rd["status"].is_array())
+            for (auto& s : rd["status"]) if (s.is_string() && stt.size() < 4) stt.push_back(s.get<std::string>());
+        if (rd.contains("nameservers") && rd["nameservers"].is_array())
+            for (auto& n : rd["nameservers"]) ns.push_back(str::lower(n.value("ldhName", "")));
+        res->kv("Status", str::join(stt, ", "));
+        res->kv("Nameservers", str::join(ns, ", "));
+    } else
+        res->note("RDAP unavailable for this TLD — use the whois pivot below.");
+
+    res->section("DNS records");
+    for (const char* t : {"A", "AAAA", "CNAME", "MX", "NS", "CAA"})
+        for (size_t i = 0; i < R[t].size() && i < 6; i++) res->kv(t, R[t][i]);
+    auto unq = [](std::string s) { s.erase(std::remove(s.begin(), s.end(), '"'), s.end()); return s; };
+    for (size_t i = 0; i < R["TXT"].size() && i < 8; i++) res->kv("TXT", trunc(unq(R["TXT"][i]), 95));
+    res->kv("DMARC", R["dmarc"].empty() ? "missing" : trunc(unq(R["dmarc"][0]), 95), R["dmarc"].empty() ? WARN : TEXT);
+    if (R["A"].empty() && R["AAAA"].empty() && R["CNAME"].empty()) res->note("No address records — domain may be parked or unused.", WARN);
+
+    res->section("Website");
+    auto& hops = hc.first;
+    auto& r = hc.second;
+    if (r.status) {
+        if (hops.size() > 1) {
+            std::vector<std::string> s;
+            for (auto& h : hops) s.push_back(std::to_string(h.status));
+            res->kv("Redirects", str::join(s, " → "));
+        }
+        res->kv("Final URL", hops.back().url, TEXT, hops.back().url);
+        res->kv("Status", std::to_string(r.status), r.status < 400 ? OK : WARN);
+        res->kv("Title", trunc(tag_text(r.body, "title"), 100));
+        res->kv("Server", r.header("server"));
+        auto tech = fingerprint(r.headers, r.body);
+        res->kv("Technologies", tech.empty() ? "none detected" : str::join(tech, ", "), ACCENT);
+    } else
+        res->kv("HTTPS", "unreachable (" + r.error + ")", WARN);
+
+    res->section("Subdomains (certificate transparency)");
+    if (crt.is_array()) {
+        std::set<std::string> subs;
+        for (auto& row : crt)
+            for (auto& n : str::split(row.value("name_value", ""), '\n')) {
+                std::string s = str::lower(str::trim(n));
+                while (str::starts(s, "*.")) s = s.substr(2);
+                if (str::ends(s, dom)) subs.insert(s);
+            }
+        res->kv("Unique names", std::to_string(subs.size()), ACCENT, "", !subs.empty());
+        int k = 0;
+        for (auto& s : subs) {
+            if (k++ < 40) res->kv("sub", s);
+            else res->findings.push_back({res->sec, "sub", s, "", false});
+        }
+        if (subs.size() > 40) res->note("… " + std::to_string(subs.size() - 40) + " more — saved in report");
+    } else
+        res->note("crt.sh did not answer in time (it is often slow) — try theHarvester (A) for more sources.", WARN);
+
+    res->section("History");
+    if (wb.is_array() && wb.size() > 1 && wb[1].is_array() && wb[1].size() > 1) {
+        std::string ts = wb[1][0].get<std::string>();
+        res->kv("First archived", ts.substr(0, 4) + "-" + ts.substr(4, 2) + "-" + ts.substr(6, 2), ACCENT,
+                "https://web.archive.org/web/" + ts + "/" + wb[1][1].get<std::string>());
+    } else
+        res->note("No Wayback Machine snapshots found (or archive.org unreachable).");
+
+    res->pivots({{"VirusTotal", "https://www.virustotal.com/gui/domain/" + dom},
+                 {"urlscan.io", "https://urlscan.io/search/#domain:" + dom},
+                 {"Shodan", "https://www.shodan.io/search?query=hostname%3A" + dom},
+                 {"SecurityTrails", "https://securitytrails.com/domain/" + dom + "/dns"},
+                 {"DNSDumpster", "https://dnsdumpster.com/"},
+                 {"crt.sh", "https://crt.sh/?q=%25." + dom},
+                 {"Wayback Machine", "https://web.archive.org/web/*/" + dom + "/*"},
+                 {"whois (who.is)", "https://who.is/whois/" + dom},
+                 {"BuiltWith", "https://builtwith.com/" + dom},
+                 {"→ theHarvester", "omnisight://harvester/" + dom},
+                 {"→ Dark web exposure", "omnisight://darkweb/" + dom}});
+    return res;
+}
+
+// ── 5. IP ────────────────────────────────────────────────────────────────────
+static std::string reverse_pointer(const std::string& a) {
+    if (is_ipv4(a)) {
+        auto p = str::split(a, '.');
+        return p[3] + "." + p[2] + "." + p[1] + "." + p[0] + ".in-addr.arpa";
+    }
+    unsigned char b[16];
+    if (!is_ipv6(a, b)) return "";
+    static const char* hex = "0123456789abcdef";
+    std::string o;
+    for (int i = 15; i >= 0; i--) {
+        o += hex[b[i] & 15];
+        o += '.';
+        o += hex[b[i] >> 4];
+        o += '.';
+    }
+    return o + "ip6.arpa";
+}
+
+static std::string ip_scope(const std::string& a) {
+    if (is_ipv4(a)) {
+        auto p = str::split(a, '.');
+        int x = std::stoi(p[0]), y = std::stoi(p[1]);
+        if (x == 127) return "loopback";
+        if (x == 10 || (x == 172 && y >= 16 && y <= 31) || (x == 192 && y == 168) || (x == 169 && y == 254) || (x == 100 && y >= 64 && y <= 127)) return "private";
+        if (x == 0 || x >= 224) return "reserved";
+        return "public";
+    }
+    unsigned char b[16];
+    if (!is_ipv6(a, b)) return "invalid";
+    bool zero = true;
+    for (int i = 0; i < 15; i++) if (b[i]) zero = false;
+    if (zero && b[15] == 1) return "loopback";
+    if ((b[0] & 0xFE) == 0xFC || (b[0] == 0xFE && (b[1] & 0xC0) == 0x80)) return "private";
+    return "public";
+}
+
+ResultPtr ip(const std::string& in, const Opt&) {
+    std::string addr = str::trim(in);
+    auto res = std::make_shared<Result>("ip", addr);
+    banner("IP address intelligence", addr);
+    if (!is_ip(addr)) {
+        res->note("Not a valid IP address.", BAD);
+        return res;
+    }
+    res->section("Address");
+    res->kv("Version", is_ipv4(addr) ? "IPv4" : "IPv6");
+    std::string scope = ip_scope(addr);
+    res->kv("Scope", scope, scope == "public" ? OK : WARN);
+    if (scope != "public") {
+        res->note("Non-public address — nothing to look up on the internet.", WARN);
+        return res;
+    }
+    json g, rd;
+    std::vector<std::string> ptr;
+    {
+        Spinner sp("geolocation · ASN · reverse DNS · RDAP");
+        auto f1 = std::async(std::launch::async, [&] { return http::get_json("https://ipwho.is/" + addr); });
+        auto f2 = std::async(std::launch::async, [&] { return http::dns(reverse_pointer(addr), "PTR"); });
+        auto f3 = std::async(std::launch::async, [&] { return http::get_json("https://rdap.org/ip/" + addr, 15); });
+        g = f1.get(); ptr = f2.get(); rd = f3.get();
+    }
+    res->section("Network");
+    for (auto& p : ptr) while (!p.empty() && p.back() == '.') p.pop_back();
+    res->kv("Reverse DNS", ptr.empty() ? "none" : str::join(ptr, ", "));
+    bool gok = g.is_object() && g.value("success", true);
+    if (gok && g.contains("connection") && g["connection"].is_object()) {
+        auto& con = g["connection"];
+        if (con.contains("asn") && con["asn"].is_number()) res->kv("ASN", "AS" + std::to_string(con["asn"].get<long long>()), ACCENT);
+        res->kv("Organisation", con.value("org", ""));
+        res->kv("ISP", con.value("isp", ""));
+        res->kv("Domain", con.value("domain", ""));
+    }
+    if (rd.is_object()) {
+        res->kv("Net range", rd.value("startAddress", "") + " – " + rd.value("endAddress", ""));
+        res->kv("Net name", rd.value("name", ""));
+        if (rd.contains("entities") && rd["entities"].is_array()) {
+            int n = 0;
+            for (auto& ent : rd["entities"]) {
+                if (n++ >= 3) break;
+                std::string nm = vcard_name(ent);
+                std::string role = roles_of(ent);
+                if (!nm.empty()) res->kv(role.empty() ? "Entity" : role, nm);
+            }
+        }
+    }
+    res->section("Geolocation (approximate)");
+    if (gok) {
+        std::string flag = g.contains("flag") && g["flag"].is_object() ? g["flag"].value("emoji", "") : "";
+        res->kv("Country", g.value("country", "") + " " + flag, ACCENT);
+        res->kv("Region", g.value("region", ""));
+        res->kv("City", g.value("city", ""));
+        res->kv("Postal", g.value("postal", ""));
+        if (g.contains("latitude") && g["latitude"].is_number()) {
+            char b[64];
+            snprintf(b, sizeof b, "%.4f, %.4f", g["latitude"].get<double>(), g["longitude"].get<double>());
+            res->kv("Coordinates", b, TEXT, std::string("https://www.google.com/maps?q=") + str::replace_all(b, " ", ""), true);
+        }
+        if (g.contains("timezone") && g["timezone"].is_object()) res->kv("Time zone", g["timezone"].value("id", ""));
+    } else
+        res->note("Geolocation service unavailable.", WARN);
+    res->pivots({{"Shodan", "https://www.shodan.io/host/" + addr},
+                 {"Censys", "https://search.censys.io/hosts/" + addr},
+                 {"AbuseIPDB", "https://www.abuseipdb.com/check/" + addr},
+                 {"GreyNoise", "https://viz.greynoise.io/ip/" + addr},
+                 {"VirusTotal", "https://www.virustotal.com/gui/ip-address/" + addr},
+                 {"IPinfo", "https://ipinfo.io/" + addr},
+                 {"BGP.he.net", "https://bgp.he.net/ip/" + addr},
+                 {"→ Shodan module", "omnisight://shodan/" + addr}});
+    return res;
+}
+
+// ── 6. URL / WEBSITE ─────────────────────────────────────────────────────────
+static std::vector<std::string> tracking_ids(const std::string& body) {
+    std::set<std::string> out;
+    auto scan = [&](const std::string& pre, auto valid) {
+        for (size_t p = body.find(pre); p != std::string::npos; p = body.find(pre, p + 1)) {
+            if (p > 0 && isalnum((unsigned char)body[p - 1])) continue;
+            size_t e = p + pre.size();
+            while (e < body.size() && (isalnum((unsigned char)body[e]) || body[e] == '-')) e++;
+            std::string id = body.substr(p, e - p);
+            if (valid(id.substr(pre.size()))) out.insert(id);
+        }
+    };
+    auto up = [](const std::string& s, size_t a, size_t b) {
+        return s.size() >= a && s.size() <= b && std::all_of(s.begin(), s.end(), [](char c) { return isupper((unsigned char)c) || isdigit((unsigned char)c); });
+    };
+    scan("UA-", [](const std::string& s) {
+        size_t d = s.find('-');
+        return d != std::string::npos && d >= 4 && d <= 10 && str::is_digits(s.substr(0, d)) && str::is_digits(s.substr(d + 1)) && s.size() - d - 1 <= 4;
+    });
+    scan("G-", [&](const std::string& s) { return up(s, 6, 12) && std::any_of(s.begin(), s.end(), [](char c) { return isdigit((unsigned char)c); }); });
+    scan("GTM-", [&](const std::string& s) { return up(s, 4, 9); });
+    scan("ca-pub-", [](const std::string& s) { return s.size() >= 10 && s.size() <= 20 && str::is_digits(s); });
+    return {out.begin(), out.end()};
+}
+
+static const std::set<std::string> SOCIAL_HOSTS = {"twitter.com", "x.com", "facebook.com", "instagram.com", "linkedin.com", "youtube.com",
+                                                   "tiktok.com", "github.com", "t.me", "telegram.me", "discord.gg", "discord.com",
+                                                   "mastodon.social", "bsky.app", "threads.net", "reddit.com", "pinterest.com", "twitch.tv"};
+
+ResultPtr url(const std::string& in, const Opt&) {
+    std::string u = str::trim(in);
+    std::string lu = str::lower(u);
+    if (!str::starts(lu, "http://") && !str::starts(lu, "https://")) u = "https://" + u;
+    auto res = std::make_shared<Result>("url", u);
+    banner("Website analysis", u);
+    std::string host = str::host_of(u);
+    std::pair<std::vector<http::Hop>, http::Resp> hc;
+    http::Resp robots;
+    json wb;
+    std::string final_url, base;
+    {
+        Spinner sp("following redirects · fingerprinting · robots.txt");
+        hc = http::redirect_chain(u);
+        final_url = hc.first.back().url;
+        size_t s = final_url.find("://");
+        size_t e = final_url.find('/', s + 3);
+        base = e == std::string::npos ? final_url : final_url.substr(0, e);
+        auto f1 = std::async(std::launch::async, [&] { return http::get(base + "/robots.txt", 8); });
+        auto f2 = std::async(std::launch::async, [&] { return http::get_json("https://archive.org/wayback/available?url=" + q(final_url), 10); });
+        robots = f1.get();
+        wb = f2.get();
+    }
+    res->section("Redirect chain");
+    for (auto& h : hc.first) res->kv(h.status ? std::to_string(h.status) : "ERR", h.url, (h.status >= 300 && h.status < 400) ? WARN : TEXT);
+    auto& r = hc.second;
+    if (r.status == 0) {
+        res->note("Could not connect: " + r.error, BAD);
+        return res;
+    }
+    const std::string& body = r.body;
+    res->section("Page");
+    res->kv("Title", trunc(tag_text(body, "title"), 110));
+    res->kv("Description", trunc(meta_content(body, "description"), 110));
+    res->kv("Generator", meta_content(body, "generator"));
+    res->kv("Size", str::fmt_int(body.size()) + " bytes");
+    auto tech = fingerprint(r.headers, body);
+    res->kv("Technologies", tech.empty() ? "none detected" : str::join(tech, ", "), ACCENT);
+    res->section("Headers");
+    for (const char* k : {"Server", "X-Powered-By", "Content-Type", "Set-Cookie", "Via"}) res->kv(k, trunc(r.header(k), 90));
+    std::vector<std::string> missing;
+    for (auto& h : tables::SECURITY_HEADERS) if (!r.headers.count(h)) missing.push_back(h);
+    size_t total = tables::SECURITY_HEADERS.size();
+    res->kv("Security hdrs", std::to_string(total - missing.size()) + "/" + std::to_string(total) + " present", missing.size() <= 1 ? OK : WARN);
+    if (!missing.empty()) res->kv("Missing", str::join(missing, ", "), WARN);
+    res->section("Extracted from page");
+    std::string extra;
+    {
+        Spinner sp("crawling contact / about pages");
+        std::vector<http::Resp> pages(5);
+        const char* paths[] = {"/contact", "/contact-us", "/about", "/impressum", "/imprint"};
+        parallel_for(5, 5, [&](int i) { pages[i] = http::get(base + paths[i], 8, 400'000); });
+        for (int i = 0; i < 5; i++)
+            if (pages[i].ok() && str::host_of(pages[i].url) == str::host_of(base)) {
+                extra += pages[i].body;
+                res->findings.push_back({res->sec, "Crawled", base + paths[i], "", false});
+            }
+    }
+    std::string all = body + extra;
+    auto emails = find_emails(all, 15);
+    for (auto& e : emails) res->kv("Email", e, OK, "", true);
+    std::vector<std::string> socials;
+    for (auto& link : find_urls(all)) {
+        std::string h = str::host_of(link);
+        if (str::starts(h, "www.")) h = h.substr(4);
+        if (SOCIAL_HOSTS.count(h) && link.find('/', link.find(h) + h.size()) != std::string::npos && socials.size() < 20 &&
+            std::find(socials.begin(), socials.end(), link) == socials.end())
+            socials.push_back(link);
+    }
+    for (auto& s : socials) res->kv("Social", s, OK, s, true);
+    std::set<std::string> phones;
+    for (size_t p = all.find("tel:"); p != std::string::npos && phones.size() < 6; p = all.find("tel:", p + 4)) {
+        if (p < 6 || (all[p - 1] != '"' && all[p - 1] != '\'')) continue;
+        size_t e = all.find_first_of("\"'", p + 4);
+        if (e != std::string::npos && e - p < 30) phones.insert(all.substr(p + 4, e - p - 4));
+    }
+    for (auto& p : phones) res->kv("Phone", p, OK, "", true);
+    auto ga = tracking_ids(body);
+    for (auto& g : ga) res->kv("Tracking ID", g, WHITE, "", true);
+    if (!ga.empty()) res->note("Shared tracking IDs link sites run by the same owner — search them below.");
+    if (emails.empty() && socials.empty() && phones.empty() && ga.empty()) res->note("Nothing extracted.");
+    if (robots.status == 200 && str::icontains(robots.body, "user-agent")) {
+        res->section("robots.txt");
+        int n = 0;
+        for (auto& line : str::split(robots.body, '\n')) {
+            std::string l = str::trim(line), ll = str::lower(l);
+            if ((str::starts(ll, "disallow") || str::starts(ll, "sitemap")) && n++ < 12) {
+                size_t c = l.find(':');
+                if (c != std::string::npos) res->kv(l.substr(0, c), str::trim(l.substr(c + 1)));
+            }
+        }
+    }
+    if (wb.is_object() && wb.contains("archived_snapshots") && wb["archived_snapshots"].is_object() && wb["archived_snapshots"].contains("closest")) {
+        auto& cl = wb["archived_snapshots"]["closest"];
+        res->section("Archive");
+        res->kv("Wayback", cl.value("timestamp", "").substr(0, 8), TEXT, cl.value("url", ""));
+    }
+    std::vector<std::pair<std::string, std::string>> pv = {{"urlscan.io", "https://urlscan.io/search/#" + q(host)},
+                                                           {"VirusTotal", "https://www.virustotal.com/gui/search/" + q(final_url)},
+                                                           {"archive.today", "https://archive.ph/" + final_url},
+                                                           {"Wayback all", "https://web.archive.org/web/*/" + final_url},
+                                                           {"→ Domain module", "omnisight://domain/" + host}};
+    for (size_t i = 0; i < ga.size() && i < 3; i++) pv.push_back({"Sites sharing " + ga[i], "https://www.google.com/search?q=%22" + ga[i] + "%22"});
+    res->pivots(pv);
+    return res;
+}
+
+// ── 7. IMAGE / FILE ──────────────────────────────────────────────────────────
+std::vector<std::pair<std::string, std::string>> exif(const std::string& data) {
+    std::vector<std::pair<std::string, std::string>> out;
+    size_t i = data.find(std::string("Exif\0\0", 6));
+    std::string tiff;
+    if (i != std::string::npos) tiff = data.substr(i + 6, 4'000'000);
+    else if (data.compare(0, 4, std::string("II*\0", 4)) == 0 || data.compare(0, 4, std::string("MM\0*", 4)) == 0) tiff = data.substr(0, 4'000'000);
+    else return out;
+    if (tiff.size() < 8) return out;
+    bool le = tiff[0] == 'I';
+    auto u16 = [&](size_t o) -> unsigned { if (o + 2 > tiff.size()) return 0; unsigned char a = tiff[o], b = tiff[o + 1]; return le ? a | (b << 8) : (a << 8) | b; };
+    auto u32 = [&](size_t o) -> unsigned { if (o + 4 > tiff.size()) return 0; unsigned char a = tiff[o], b = tiff[o + 1], c = tiff[o + 2], d = tiff[o + 3]; return le ? a | (b << 8) | (c << 16) | ((unsigned)d << 24) : ((unsigned)a << 24) | (b << 16) | (c << 8) | d; };
+    struct Val { int type = 0; unsigned count = 0; size_t off = 0; };
+    auto ifd = [&](size_t off) {
+        std::map<unsigned, Val> m;
+        if (off + 2 > tiff.size()) return m;
+        unsigned n = std::min(u16(off), 300u);
+        static const int sz[] = {0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8};
+        for (unsigned k = 0; k < n; k++) {
+            size_t p = off + 2 + k * 12;
+            if (p + 12 > tiff.size()) break;
+            Val v;
+            v.type = (int)u16(p + 2);
+            v.count = u32(p + 4);
+            int s = v.type > 0 && v.type < 13 ? sz[v.type] : 1;
+            v.off = (unsigned long long)s * v.count <= 4 ? p + 8 : u32(p + 8);
+            m[u16(p)] = v;
+        }
+        return m;
+    };
+    auto as_str = [&](const Val& v) {
+        if (v.type != 2 || v.off >= tiff.size()) return std::string();
+        std::string s = tiff.substr(v.off, std::min<size_t>(v.count, 300));
+        s = s.substr(0, s.find('\0'));
+        return str::trim(s);
+    };
+    auto rat = [&](const Val& v, unsigned idx) -> double {
+        size_t o = v.off + idx * 8;
+        if (o + 8 > tiff.size()) return 0;
+        unsigned a = u32(o), b = u32(o + 4);
+        if (v.type == 10) return b ? double(int(a)) / double(int(b)) : 0;
+        return b ? double(a) / b : 0;
+    };
+    auto num = [&](const Val& v) -> double {
+        if (v.type == 3) return u16(v.off);
+        if (v.type == 4) return u32(v.off);
+        if (v.type == 5 || v.type == 10) return rat(v, 0);
+        return 0;
+    };
+    static const std::vector<std::pair<unsigned, const char*>> TAGS = {
+        {0x010F, "Make"}, {0x0110, "Model"}, {0x0131, "Software"}, {0x0132, "Modified"}, {0x013B, "Artist"}, {0x8298, "Copyright"},
+        {0x010E, "Description"}, {0x9003, "Taken"}, {0x9004, "Digitized"}, {0xA434, "Lens"}, {0xA430, "Owner"}, {0xA431, "Body serial"},
+        {0xA002, "Width"}, {0xA003, "Height"}, {0x8827, "ISO"}, {0x829A, "Exposure"}, {0x829D, "F-number"}, {0x920A, "Focal length"},
+        {0x9010, "UTC offset"}};
+    auto ifd0 = ifd(u32(4));
+    auto tags = ifd0;
+    if (ifd0.count(0x8769)) for (auto& kv : ifd(u32(ifd0[0x8769].off))) tags[kv.first] = kv.second;
+    for (auto& t : TAGS) {
+        if (!tags.count(t.first)) continue;
+        const Val& v = tags[t.first];
+        std::string s;
+        if (v.type == 2) s = as_str(v);
+        else {
+            double d = num(v);
+            if (std::string(t.second) == "Exposure" && d > 0 && d < 1) s = "1/" + std::to_string((int)std::lround(1 / d)) + " s";
+            else {
+                char b[32];
+                snprintf(b, sizeof b, d == std::floor(d) ? "%.0f" : "%.2f", d);
+                s = b;
+            }
+            if (d == 0) s.clear();
+        }
+        if (!s.empty()) out.push_back({t.second, s});
+    }
+    if (ifd0.count(0x8825)) {
+        auto gps = ifd(u32(ifd0[0x8825].off));
+        if (gps.count(2) && gps.count(4)) {
+            auto dms = [&](const Val& v) { return rat(v, 0) + rat(v, 1) / 60 + rat(v, 2) / 3600; };
+            double lat = dms(gps[2]), lon = dms(gps[4]);
+            std::string lr = gps.count(1) ? std::string(1, tiff[gps[1].off]) : "N";
+            std::string lo = gps.count(3) ? std::string(1, tiff[gps[3].off]) : "E";
+            if (lr == "S") lat = -lat;
+            if (lo == "W") lon = -lon;
+            if (lat != 0 || lon != 0) {
+                char b[64];
+                snprintf(b, sizeof b, "%.6f, %.6f", lat, lon);
+                out.push_back({"GPS", b});
+                if (gps.count(6)) {
+                    snprintf(b, sizeof b, "%.1f m", rat(gps[6], 0));
+                    out.push_back({"Altitude", b});
+                }
+            }
+        }
+    }
+    return out;
+}
+
+static std::string magic(const std::string& d) {
+    static const std::vector<std::pair<std::string, const char*>> M = {
+        {"\xff\xd8\xff", "JPEG image"}, {"\x89PNG", "PNG image"}, {"GIF8", "GIF image"}, {"%PDF", "PDF document"},
+        {std::string("PK\x03\x04", 4), "ZIP / Office (docx, xlsx…) / APK"}, {"RIFF", "RIFF (WEBP/WAV/AVI)"},
+        {std::string("II*\0", 4), "TIFF image"}, {std::string("MM\0*", 4), "TIFF image"}, {"MZ", "Windows executable"},
+        {"\x7f" "ELF", "ELF executable"}, {"ID3", "MP3 audio"}, {"7z\xbc\xaf", "7-Zip archive"}, {"Rar!", "RAR archive"},
+        {"\xd0\xcf\x11\xe0", "Legacy Office (doc/xls)"},
+        {std::string("\xd4\xc3\xb2\xa1", 4), "pcap capture"}, {std::string("\xa1\xb2\xc3\xd4", 4), "pcap capture"},
+        {std::string("\x0a\x0d\x0d\x0a", 4), "pcapng capture"}};
+    if (d.size() >= 12 && d.compare(4, 4, "ftyp") == 0) return "ISO media (" + str::trim(d.substr(8, 4)) + ")";
+    for (auto& m : M) if (d.compare(0, m.first.size(), m.first) == 0) return m.second;
+    size_t n = std::min<size_t>(d.size(), 4096), bin = 0;
+    for (size_t i = 0; i < n; i++) if ((unsigned char)d[i] < 9) bin++;
+    return bin ? "unknown binary" : "text / source";
+}
+
+ResultPtr image(const std::string& in, const Opt&) {
+    std::string target = str::trim(in);
+    if (target.size() > 1 && target.front() == '"' && target.back() == '"') target = target.substr(1, target.size() - 2);
+    auto res = std::make_shared<Result>("image", target);
+    banner("Image & file analysis", target);
+    std::string data, img_url;
+    std::string lt = str::lower(target);
+    if (str::starts(lt, "http://") || str::starts(lt, "https://")) {
+        img_url = target;
+        http::Resp r;
+        {
+            Spinner sp("downloading file for analysis");
+            r = http::get(target, 20, 25'000'000);
+        }
+        if (r.ok()) data = r.body;
+        else res->note("Download failed (" + (r.status ? std::to_string(r.status) : r.error) + ").", WARN);
+    } else if (fsx::is_file(target)) {
+        data = fsx::read(target, 60'000'000);
+        res->section("File");
+        res->kv("Name", fsx::basename(target));
+        res->kv("Size on disk", str::fmt_int(data.size()) + " bytes");
+    } else {
+        res->note("Give a local file path or an image URL.", BAD);
+        return res;
+    }
+    if (!data.empty()) {
+        res->section("Content");
+        res->kv("Type", magic(data), ACCENT);
+        res->kv("Size", str::fmt_int(data.size()) + " bytes");
+        res->kv("MD5", hashing::md5(data));
+        res->kv("SHA1", hashing::sha1(data));
+        std::string sha = hashing::sha256(data);
+        res->kv("SHA256", sha, TEXT, "https://www.virustotal.com/gui/file/" + sha);
+        auto ex = exif(data);
+        res->section("EXIF metadata");
+        if (!ex.empty()) {
+            for (auto& kv : ex) {
+                if (kv.first == "GPS")
+                    res->kv("GPS", kv.second, OK, "https://www.google.com/maps?q=" + str::replace_all(kv.second, " ", ""), true);
+                else {
+                    bool strong = kv.first == "Owner" || kv.first == "Body serial" || kv.first == "Artist";
+                    bool okc = strong || kv.first == "Make" || kv.first == "Model" || kv.first == "Taken";
+                    res->kv(kv.first, kv.second, okc ? OK : TEXT, "", strong);
+                }
+            }
+        } else
+            res->note("No EXIF found (stripped — common for social-media images).");
+        if (str::starts(data, "%PDF")) {
+            std::string head = data.substr(0, 2'000'000);
+            for (const char* k : {"Author", "Creator", "Producer", "Title", "CreationDate", "ModDate"}) {
+                size_t p = head.find(std::string("/") + k);
+                if (p == std::string::npos) continue;
+                p += strlen(k) + 1;
+                while (p < head.size() && head[p] == ' ') p++;
+                if (p >= head.size() || head[p] != '(') continue;
+                size_t e = head.find(')', p);
+                if (e == std::string::npos || e - p > 200) continue;
+                res->kv(k, head.substr(p + 1, e - p - 1), OK, "", std::string(k) == "Author");
+            }
+        }
+        if (str::starts(data, std::string("PK\x03\x04", 4)) && data.find("docProps/core.xml") != std::string::npos)
+            res->note("Office document — open docProps/core.xml for author/last-modified-by.");
+        auto m = magic(data);
+        if (m.find("pcap") != std::string::npos) res->note("Packet capture — open it with the Wireshark module (W).", ACCENT);
+    }
+    if (!img_url.empty()) {
+        std::string e = q(img_url);
+        res->pivots({{"Google Lens", "https://lens.google.com/uploadbyurl?url=" + e},
+                     {"Yandex Images", "https://yandex.com/images/search?rpt=imageview&url=" + e},
+                     {"Bing Visual", "https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:" + e},
+                     {"TinEye", "https://tineye.com/search?url=" + e},
+                     {"FotoForensics", "https://fotoforensics.com/?url=" + e},
+                     {"→ Geolocate (Netryx)", "omnisight://geolocate/" + img_url}});
+    } else
+        res->pivots({{"Google Lens (upload)", "https://lens.google.com/"}, {"Yandex (upload)", "https://yandex.com/images/"},
+                     {"TinEye (upload)", "https://tineye.com/"}, {"FotoForensics (ELA)", "https://fotoforensics.com/"},
+                     {"PimEyes (faces)", "https://pimeyes.com/en"}, {"→ Geolocate (Netryx)", "omnisight://geolocate/" + target}});
+    return res;
+}
+
+// ── 8. CRYPTO ────────────────────────────────────────────────────────────────
+ResultPtr crypto(const std::string& in, const Opt&) {
+    std::string addr = str::trim(in);
+    auto res = std::make_shared<Result>("crypto", addr);
+    banner("Crypto wallet lookup", addr);
+    std::string coin, unit;
+    int dec = 8;
+    if (rx(ETH, addr)) { coin = "eth"; unit = "ETH"; dec = 18; }
+    else if (rx(BTC, addr)) { coin = "btc"; unit = "BTC"; }
+    else if (rx(LTC, addr)) { coin = "ltc"; unit = "LTC"; }
+    else if (rx(DOGE, addr)) { coin = "doge"; unit = "DOGE"; }
+    res->section("Address");
+    res->kv("Chain", unit.empty() ? "unrecognised" : unit, unit.empty() ? BAD : ACCENT);
+    if (!coin.empty()) {
+        json j;
+        {
+            Spinner sp("querying blockchain");
+            j = http::get_json("https://api.blockcypher.com/v1/" + coin + "/main/addrs/" + (coin == "eth" ? str::lower(addr) : addr) + "/balance");
+        }
+        if (j.is_object() && !j.contains("error")) {
+            auto f = [&](const char* k) {
+                double v = j.contains(k) && j[k].is_number() ? j[k].get<double>() : 0;
+                char b[64];
+                snprintf(b, sizeof b, "%.8f", v / std::pow(10.0, dec));
+                std::string s = b;
+                while (s.back() == '0') s.pop_back();
+                if (s.back() == '.') s.pop_back();
+                return s + " " + unit;
+            };
+            res->section("Balance");
+            res->kv("Balance", f("final_balance"), OK);
+            res->kv("Total received", f("total_received"));
+            res->kv("Total sent", f("total_sent"));
+            long long ntx = j.value("final_n_tx", j.value("n_tx", 0LL));
+            res->kv("Transactions", std::to_string(ntx), ACCENT, "", ntx > 0);
+            if (j.value("unconfirmed_n_tx", 0) > 0) res->kv("Unconfirmed", std::to_string(j["unconfirmed_n_tx"].get<long long>()), WARN);
+        } else
+            res->note("Blockchain API unavailable or rate-limited — use the explorers below.", WARN);
+    }
+    std::string chain = coin == "eth" ? "ethereum" : coin == "ltc" ? "litecoin" : coin == "doge" ? "dogecoin" : "bitcoin";
+    std::vector<std::pair<std::string, std::string>> p = {{"Blockchair", "https://blockchair.com/" + chain + "/address/" + addr},
+                                                          {"Breadcrumbs (graph)", "https://www.breadcrumbs.app/reports/" + addr},
+                                                          {"Google search", "https://www.google.com/search?q=%22" + addr + "%22"}};
+    if (coin == "eth") p.insert(p.begin(), {"Etherscan", "https://etherscan.io/address/" + addr});
+    if (coin == "btc") {
+        p.insert(p.begin(), {"Mempool.space", "https://mempool.space/address/" + addr});
+        p.push_back({"Chainabuse", "https://www.chainabuse.com/address/" + addr});
+    }
+    res->pivots(p);
+    return res;
+}
+
+// ── 9. DORKS ─────────────────────────────────────────────────────────────────
+ResultPtr dorks(const std::string& in, const Opt&) {
+    std::string t = str::trim(in);
+    auto res = std::make_shared<Result>("dorks", t);
+    banner("Dork builder", t, "Google · GitHub · Shodan · paste sites");
+    bool isd = is_domain(t);
+    auto g = [](const std::string& qq) { return "https://www.google.com/search?q=" + http::q(qq); };
+    std::vector<std::pair<std::string, std::string>> sets;
+    std::string Q = "\"" + t + "\"";
+    if (isd) {
+        sets = {{"Indexed pages", "site:" + t}, {"Subdomains", "site:*." + t + " -www"},
+                {"Documents", "site:" + t + " ext:pdf OR ext:doc OR ext:docx OR ext:xls OR ext:xlsx OR ext:ppt"},
+                {"Config / env files", "site:" + t + " ext:env OR ext:ini OR ext:conf OR ext:cfg OR ext:yml"},
+                {"Logs / backups / SQL", "site:" + t + " ext:log OR ext:bak OR ext:sql OR ext:old"},
+                {"Login pages", "site:" + t + " inurl:login OR inurl:signin OR intitle:login"},
+                {"Open directories", "site:" + t + " intitle:\"index of\""},
+                {"Admin panels", "site:" + t + " inurl:admin OR inurl:dashboard OR inurl:cpanel"},
+                {"Exposed errors", "site:" + t + " \"sql syntax\" OR \"warning: mysql\" OR \"stack trace\""},
+                {"Mentions elsewhere", Q + " -site:" + t},
+                {"Paste sites", Q + " site:pastebin.com OR site:ghostbin.com OR site:justpaste.it"},
+                {"Code & docs", Q + " site:github.com OR site:gitlab.com OR site:trello.com"},
+                {"Employees (LinkedIn)", "site:linkedin.com/in \"" + t.substr(0, t.find('.')) + "\""},
+                {"Email addresses", "\"@" + t + "\""}};
+    } else {
+        sets = {{"Exact phrase", Q},
+                {"Social profiles", Q + " site:twitter.com OR site:x.com OR site:instagram.com OR site:facebook.com OR site:tiktok.com"},
+                {"LinkedIn", "site:linkedin.com " + Q}, {"Documents", Q + " ext:pdf OR ext:docx OR ext:xlsx"},
+                {"Forums", Q + " inurl:forum OR inurl:thread OR site:reddit.com"},
+                {"Paste sites", Q + " site:pastebin.com OR site:justpaste.it OR site:rentry.co"},
+                {"Images", Q + " filetype:jpg OR filetype:png"}, {"CV / resume", Q + " resume OR cv OR curriculum"},
+                {"Contact info", Q + " email OR phone OR contact"}, {"Code", Q + " site:github.com OR site:gitlab.com"}};
+    }
+    res->section("Google dorks");
+    for (auto& s : sets) res->link(s.first, g(s.second), s.second);
+    res->section("Other engines");
+    res->link("GitHub code search", "https://github.com/search?q=" + q(Q) + "&type=code");
+    res->link("Bing", "https://www.bing.com/search?q=" + q(Q));
+    res->link("DuckDuckGo", "https://duckduckgo.com/?q=" + q(Q));
+    res->link("Yandex", "https://yandex.com/search/?text=" + q(Q));
+    if (isd) {
+        res->link("Shodan", "https://www.shodan.io/search?query=" + q("hostname:" + t));
+        res->link("Censys", "https://search.censys.io/search?resource=hosts&q=" + q(t));
+        res->link("Grep.app (code)", "https://grep.app/search?q=" + q(t));
+        res->link("Public buckets", "https://buckets.grayhatwarfare.com/files?keywords=" + q(t.substr(0, t.find('.'))));
+    }
+    return res;
+}
+
+// ── 11. HITTA.SE (Swedish public directory) ──────────────────────────────────
+// hitta.se renders every page from a Next.js data blob, so the structured records are read
+// straight out of the page instead of scraping hashed CSS classes that change on every deploy.
+// One search can land on three different pages, and all three are handled:
+//   many matches  → /lista/person   props.pageProps.result.persons
+//   one match     → /detalj/person  props.pageProps.person   (hitta.se redirects straight to it)
+//   no match      → /nolltraff      no data at all
+static json next_data(const std::string& html) {
+    size_t a = html.find("id=\"__NEXT_DATA__\"");
+    if (a == std::string::npos) return json();
+    a = html.find('>', a);
+    size_t b = html.find("</script>", a);
+    if (a == std::string::npos || b == std::string::npos) return json();
+    return json::parse(html.substr(a + 1, b - a - 1), nullptr, false);
+}
+
+static std::string jstr(const json& j, const char* key) {
+    if (!j.is_object() || !j.contains(key)) return "";
+    const json& v = j[key];
+    if (v.is_string()) return v.get<std::string>();
+    if (v.is_boolean()) return v.get<bool>() ? "true" : "false";
+    if (v.is_number_integer()) return std::to_string(v.get<long long>());
+    if (v.is_number()) return std::to_string(v.get<double>());
+    return "";
+}
+
+// attributes come as an object on a detail page and as [{name,value}] in a result list
+static std::string hitta_attr(const json& p, const std::string& name) {
+    if (p.contains("attributes") && p["attributes"].is_object()) {
+        auto it = p["attributes"].find(name);
+        if (it != p["attributes"].end()) return it->is_string() ? it->get<std::string>() : it->dump();
+    }
+    for (const char* k : {"attribute", "attributes"})
+        if (p.contains(k) && p[k].is_array())
+            for (auto& a : p[k])
+                if (jstr(a, "name") == name) return jstr(a, "value");
+    return "";
+}
+
+// "Anna Svensson, Malmö" and "Anna Svensson Malmö" are the same query to hitta.se
+static std::string hitta_query(const std::string& in) {
+    return str::squash(str::replace_all(str::trim(in), ",", " "));
+}
+
+static std::string hitta_city(const json& p) {
+    std::string zc = jstr(p, "zipCity");
+    if (!zc.empty()) {
+        size_t sp = zc.find(' ');
+        return sp == std::string::npos ? zc : zc.substr(sp + 1);
+    }
+    for (const char* k : {"addresses", "address"})
+        if (p.contains(k) && p[k].is_array() && !p[k].empty()) return jstr(p[k][0], "city");
+    return "";
+}
+
+static std::string hitta_profile(const json& p, const std::string& city) {
+    std::string id = jstr(p, "id");
+    if (id.empty()) return "";
+    std::string slug;
+    for (char ch : str::lower(jstr(p, "displayName"))) slug += ch == ' ' ? '+' : ch;
+    std::string area = str::lower(city.empty() ? std::string("sverige") : city);
+    return "https://www.hitta.se/" + str::urlenc(slug, "-_.~+") + "/" + str::urlenc(area, "-_.~") + "/person/" + id;
+}
+
+static std::string hitta_phones(const json& p) {
+    std::vector<std::string> out;
+    for (const char* field : {"allPhones", "phone"}) {
+        if (!p.contains(field) || !p[field].is_array()) continue;
+        for (auto& ph : p[field]) {
+            std::string shown = jstr(ph, "displayAs"), e164 = jstr(ph, "callTo"), label = jstr(ph, "label");
+            if (shown.empty()) shown = e164;
+            if (shown.empty()) continue;
+            std::string s = shown;
+            if (!e164.empty() && e164 != shown) s += " (" + e164 + ")";
+            if (!label.empty()) s += " · " + label;
+            if (std::find(out.begin(), out.end(), s) == out.end()) out.push_back(s);
+        }
+        if (!out.empty()) break;   // allPhones is the fuller list; only fall back when it is absent
+    }
+    return str::join(out, "   ");
+}
+
+static std::string hitta_employers(const json& p) {
+    std::vector<std::string> out;
+    if (p.contains("employers") && p["employers"].is_array())
+        for (auto& e : p["employers"]) {
+            std::string n = jstr(e, "name");
+            if (!n.empty()) out.push_back(n);
+        }
+    return str::join(out, ", ");
+}
+
+// hitta.se is behind a CDN that occasionally throttles; retry briefly rather than giving up
+static http::Resp hitta_get(const std::string& url) {
+    http::Resp r;
+    for (int attempt = 0; attempt < 3; attempt++) {
+        r = http::get(url, 0, 2'000'000,
+                      {{"Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"},
+                       {"Accept-Language", "sv-SE,sv;q=0.9,en-US;q=0.8,en;q=0.7"},
+                       {"Referer", "https://www.hitta.se/"},
+                       {"Upgrade-Insecure-Requests", "1"},
+                       {"Sec-Fetch-Dest", "document"},
+                       {"Sec-Fetch-Mode", "navigate"},
+                       {"Sec-Fetch-Site", "same-origin"},
+                       {"Sec-Fetch-User", "?1"}});
+        bool retryable = r.status == 0 || r.status == 403 || r.status == 429 || r.status >= 500;
+        if (!retryable || ui::CANCEL) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(700 * (attempt + 1)));
+    }
+    return r;
+}
+
+// 1 234 567 kr, the way Swedish money is written
+static std::string kr(double v) {
+    if (v <= 0) return "";
+    char buf[32];
+    snprintf(buf, sizeof buf, "%.0f", v);
+    std::string d = buf, out;
+    for (size_t i = 0; i < d.size(); i++) {
+        if (i && (d.size() - i) % 3 == 0) out += ' ';
+        out += d[i];
+    }
+    return out + " kr";
+}
+
+static double jnum(const json& j, const char* key) {
+    if (!j.is_object() || !j.contains(key)) return 0;
+    const json& v = j[key];
+    if (v.is_number()) return v.get<double>();
+    if (v.is_string()) {   // hitta.se pre-formats some numbers as "2 100 000"
+        std::string s;
+        for (char ch : v.get<std::string>())
+            if (isdigit((unsigned char)ch) || ch == '.') s += ch;
+        return s.empty() ? 0 : atof(s.c_str());
+    }
+    return 0;
+}
+
+// walk a dotted path, e.g. dig(pp, "serviceAggregator.hemnet_statistics.values")
+static const json* dig(const json& root, const std::string& path) {
+    const json* cur = &root;
+    size_t pos = 0;
+    while (pos <= path.size()) {
+        size_t dot = path.find('.', pos);
+        std::string part = path.substr(pos, dot == std::string::npos ? std::string::npos : dot - pos);
+        if (!cur->is_object() || !cur->contains(part)) return nullptr;
+        cur = &(*cur)[part];
+        if (dot == std::string::npos) break;
+        pos = dot + 1;
+    }
+    return cur;
+}
+
+// who else is registered at the same address — hitta.se publishes these names on the page
+static void hitta_household(ResultPtr& res, const json* addr, const std::string& self_id) {
+    if (!addr || !addr->contains("apartmentResidents") || !(*addr)["apartmentResidents"].is_object()) return;
+    const json& ar = (*addr)["apartmentResidents"];
+    std::vector<std::string> people;
+    if (ar.contains("persons") && ar["persons"].is_array())
+        for (auto& p : ar["persons"]) {
+            if (jstr(p, "id") == self_id) continue;   // the person we looked up
+            std::string n = jstr(p, "displayName"), b = jstr(p, "birthday");
+            if (n.empty()) continue;
+            if (b.size() >= 4) {
+                int yr = atoi(b.substr(0, 4).c_str());
+                std::time_t now = std::time(nullptr);
+                std::tm tm{};
+                localtime_s(&tm, &now);
+                if (yr > 1900) n += ", " + std::to_string(tm.tm_year + 1900 - yr);
+            }
+            people.push_back(n);
+        }
+    std::vector<std::string> firms;
+    if (ar.contains("companies") && ar["companies"].is_array())
+        for (auto& c : ar["companies"]) {
+            std::string n = jstr(c, "displayName");
+            if (!n.empty() && std::find(firms.begin(), firms.end(), n) == firms.end()) firms.push_back(n);
+        }
+    if (people.empty() && firms.empty()) return;
+
+    res->section("Lives with");
+    if (people.empty()) res->note("Nobody else is registered at this address.", DIM);
+    for (size_t i = 0; i < people.size(); i++) res->kv(i ? "" : "Household", people[i], WHITE, "", true);
+    for (size_t i = 0; i < firms.size(); i++) res->kv(i ? "" : "Companies here", firms[i]);
+    res->note("Registered at the same address — housemates, family, or just the same stairwell.", DIM);
+}
+
+// what the home is and what it is worth (estimates: hitta.se publishes no purchase price)
+static void hitta_home(ResultPtr& res, const json& pp) {
+    const json* obj = dig(pp, "serviceAggregator.floor_area.values.object");
+    if (!obj) obj = dig(pp, "serviceAggregator.floorArea.object");
+    const json* hv = dig(pp, "serviceAggregator.hemnet_statistics.values.hemnetValuation");
+    const json* ra = dig(pp, "serviceAggregator.realai_evaluation.values");
+    const json* hs = dig(pp, "serviceAggregator.hemnet_statistics.values.hemnetStatistics");
+    if (!obj && !hv && !ra) return;
+
+    res->section("The home");
+    if (obj) {
+        std::string own = str::lower(jstr(*obj, "owning_type"));
+        std::string kind = own == "bostadsrätt"  ? "Condominium (bostadsrätt)"
+                           : own == "hyresrätt"  ? "Rental flat (hyresrätt)"
+                           : own == "äganderätt" ? "Owned house (äganderätt)"
+                                                 : own;
+        res->kv("Type", kind);
+        double size = jnum(*obj, "size");
+        int rooms = (int)jnum(*obj, "no_rooms");
+        std::string sz;
+        if (size > 0) sz = std::to_string((int)size) + " m²";
+        if (rooms > 0) sz += (sz.empty() ? "" : ", ") + std::to_string(rooms) + " room" + (rooms == 1 ? "" : "s");
+        res->kv("Size", sz);
+        res->kv("Built", jstr(*obj, "building_year"));
+    }
+    if (hv) {
+        double point = jnum(*hv, "output_point"), lo = jnum(*hv, "output_lower"), hi = jnum(*hv, "output_upper");
+        std::string conf = str::lower(jstr(*hv, "output_confidence"));
+        std::string v = kr(point);
+        if (!v.empty() && lo > 0 && hi > 0) v += "   (" + kr(lo) + " – " + kr(hi) + (conf.empty() ? "" : ", " + conf + " confidence") + ")";
+        res->kv("Valued at", v, OK, "", !v.empty());
+        if (!v.empty()) res->note("Hemnet's estimate of this home today — not what they paid for it.", DIM);
+    }
+    if (ra) {
+        double p = jnum(*ra, "predictedPrice"), sq = jnum(*ra, "sqmPrice");
+        std::string v = kr(p);
+        if (!v.empty() && sq > 0) v += "   (" + kr(sq) + "/m²)";
+        res->kv("Second estimate", v, TEXT);
+    }
+    if (hs) {
+        const json* dl = dig(*hs, "districtLevel");
+        if (dl) {
+            std::string area = jstr(*dl, "area");
+            const json* ap = dig(*dl, "apartments");
+            if (ap && jnum(*ap, "medianPrice") > 0)
+                res->kv("Area median", kr(jnum(*ap, "medianPrice")) + " for flats" + (area.empty() ? "" : " in " + area) + "   (" +
+                                           kr(jnum(*ap, "averagePricePerSqm")) + "/m²)");
+            const json* ho = dig(*dl, "houses");
+            if (ho && jnum(*ho, "medianPrice") > 0) res->kv("Houses nearby", kr(jnum(*ho, "medianPrice")) + " median");
+        }
+    }
+    const json* nb = dig(pp, "neighbourhood");
+    if (nb) res->kv("Neighbourhood", jstr(*nb, "ingress"));
+}
+
+// where they lived before
+static void hitta_history(ResultPtr& res, const json& pp) {
+    const json* ah = dig(pp, "addressHistory");
+    if (!ah || !ah->is_array() || ah->empty()) return;
+    res->section("Previous addresses");
+    size_t n = 0;
+    for (auto& a : *ah) {
+        std::string st = jstr(a, "streetname");
+        if (st.empty()) st = jstr(a, "street");
+        std::string no = jstr(a, "streetno");
+        if (no.empty()) no = jstr(a, "number");
+        std::string town = jstr(a, "postort");
+        if (st.empty()) continue;
+        std::string when;
+        if (a.contains("date") && a["date"].is_number()) {   // epoch milliseconds
+            std::time_t t = (std::time_t)(a["date"].get<double>() / 1000.0);
+            std::tm tm{};
+            localtime_s(&tm, &t);
+            char b[16];
+            strftime(b, sizeof b, "%b %Y", &tm);
+            when = b;
+        }
+        res->kv(when.empty() ? "Earlier" : when, str::trim(st + " " + no) + (town.empty() ? "" : ", " + town));
+        if (++n >= 8) break;
+    }
+    res->note("Registered addresses in date order, newest first.", DIM);
+}
+
+// one person, from either page shape: `det` is the detail record, `lst` the search-list record
+static std::string hitta_person(ResultPtr& res, const json& det, const json& lst, const json& pp) {
+    const json& best = det.is_object() && !det.empty() ? det : lst;
+    res->kv("Name", jstr(best, "displayName"), WHITE, "", true);
+
+    std::string age = jstr(best, "age");
+    if (age.empty() || age == "null") age = jstr(lst, "age");
+    if (!age.empty() && age != "null") res->kv("Age", age + " years");
+    std::string bday = hitta_attr(best, "birthday");
+    if (bday.empty()) bday = hitta_attr(lst, "birthday");
+    res->kv("Born", bday);
+    std::string g = hitta_attr(best, "gender");
+    if (g.empty()) g = hitta_attr(lst, "gender");
+    res->kv("Gender", g == "M" ? "Male" : g == "K" || g == "F" ? "Female" : "");
+
+    const json* addr = nullptr;
+    for (const json* src : {&best, &lst})
+        for (const char* k : {"addresses", "address"})
+            if (!addr && src->contains(k) && (*src)[k].is_array() && !(*src)[k].empty()) addr = &(*src)[k][0];
+
+    std::string street = jstr(best, "addressLine");
+    if (street.empty()) street = jstr(lst, "addressLine");
+    if (street.empty() && addr) street = str::trim(jstr(*addr, "street") + " " + jstr(*addr, "number"));
+    if (addr) {
+        std::string ent = jstr(*addr, "entrance"), apt = jstr(*addr, "apartmentNo");
+        if (!ent.empty() && !str::ends(street, " " + ent)) street += " " + ent;   // addressLine often has it already
+        if (!apt.empty() && apt != "0") street += ", apt " + apt;
+    }
+    res->kv("Street", street, ACCENT, "", !street.empty());
+
+    std::string zipcity = jstr(lst, "zipCity");
+    if (zipcity.empty() && addr) zipcity = str::trim(jstr(*addr, "formattedZipCode").empty() ? jstr(*addr, "zipcode") : jstr(*addr, "formattedZipCode")) +
+                                           " " + jstr(*addr, "city");
+    res->kv("Postal town", str::trim(zipcity), ACCENT);
+    if (addr) {
+        res->kv("Municipality", jstr(*addr, "community"));
+        res->kv("County", jstr(*addr, "county"));
+        res->kv("District", jstr(*addr, "district"));
+    }
+
+    std::string phones = hitta_phones(best);
+    if (phones.empty()) phones = hitta_phones(lst);
+    res->kv("Phone", phones, phones.empty() ? DIM : OK, "", !phones.empty());
+    if (phones.empty()) res->note("No number published (hitta.se lists only numbers that are public).", DIM);
+
+    std::string emp = hitta_employers(best);
+    if (emp.empty()) emp = hitta_employers(lst);
+    res->kv("Employer", emp);
+
+    // hitta.se links vehicle records for some people
+    std::string veh = hitta_attr(best, "biluppgifter.vehicles");
+    if (!veh.empty()) {
+        std::vector<std::string> cars;
+        for (auto& v : str::split(veh, ';')) if (!v.empty()) cars.push_back(v);
+        res->kv("Vehicle", str::join(cars, " "), TEXT, hitta_attr(best, "biluppgifter.link"));
+    }
+
+    std::string lat, lng;
+    for (const json* src : {&best, &lst})
+        if (lat.empty() && src->contains("coordinate") && (*src)["coordinate"].is_object())
+            { lat = jstr((*src)["coordinate"], "lat"); lng = jstr((*src)["coordinate"], "lng"); }
+    if (lat.empty() && addr && addr->contains("coordinate")) { lat = jstr((*addr)["coordinate"], "lat"); lng = jstr((*addr)["coordinate"], "lng"); }
+    if (!lat.empty() && !lng.empty()) res->kv("Coordinates", lat + ", " + lng);
+
+    if (addr && jstr(*addr, "isWorkAddress") == "true")
+        res->note("Registered as a work address, so it may not be where they live.", DIM);
+
+    std::string self_id = jstr(det, "id");
+    if (self_id.empty()) self_id = jstr(lst, "id");
+    hitta_household(res, addr, self_id);
+    hitta_home(res, pp);
+    hitta_history(res, pp);
+    return lat.empty() || lng.empty() ? "" : lat + "," + lng;
+}
+
+static void hitta_pivots(ResultPtr& res, const std::string& query, const std::string& url, const std::string& profile, const std::string& latlng) {
+    std::vector<std::pair<std::string, std::string>> pv = {{"This search on hitta.se", url}};
+    if (!profile.empty()) pv.push_back({"hitta.se profile", profile});
+    if (!latlng.empty()) pv.push_back({"Map", "https://www.google.com/maps/search/?api=1&query=" + q(latlng)});
+    pv.push_back({"Eniro", "https://www.eniro.se/" + q(query) + "/personer"});
+    pv.push_back({"Ratsit", "https://www.ratsit.se/sok/person?who=" + q(query)});
+    pv.push_back({"Merinfo", "https://www.merinfo.se/search?who=" + q(query)});
+    pv.push_back({"Birthday.se", "https://www.birthday.se/soek/?s=" + q(query)});
+    pv.push_back({"Google", "https://www.google.com/search?q=%22" + q(query) + "%22"});
+    res->pivots(pv);
+}
+
+static void hitta_notes(ResultPtr& res) {
+    res->section("Notes");
+    res->note("Swedish directory data: Sweden only, and it lags reality — people move and numbers change.", DIM);
+    res->note("This is personal data. Use it lawfully (GDPR) and only for a purpose you can justify.", WARN);
+}
+
+ResultPtr hitta(const std::string& in, const Opt& opt) {
+    std::string query = hitta_query(in);
+    auto res = std::make_shared<Result>("hitta", query);
+    banner("hitta.se person search", query, "Swedish public directory · name → address, phone, age");
+    if (query.size() < 2) {
+        res->note("Type a name, optionally with a town: \"Anna Svensson, Malmö\".", WARN);
+        return res;
+    }
+
+    std::string url = "https://www.hitta.se/s%C3%B6k?vad=" + q(query) + "&typ=person";
+    http::Resp r;
+    {
+        Spinner sp("hitta.se · searching " + query);
+        r = hitta_get(url);
+    }
+    if (!r.ok()) {
+        res->section("Search");
+        res->kv("Query", query, ACCENT);
+        res->kv("Status", r.status ? "HTTP " + std::to_string(r.status) : "no response: " + r.error, BAD);
+        res->note("hitta.se could not be reached after 3 tries. It serves Sweden only and blocks some VPN exits.", DIM);
+        hitta_pivots(res, query, url, "", "");
+        return res;
+    }
+
+    // no match at all: hitta.se redirects the search to its "zero hits" page
+    if (str::icontains(r.url, "nolltraff")) {
+        res->section("Search");
+        res->kv("Query", query, ACCENT);
+        res->kv("Matches", "none", WARN);
+        res->note("hitta.se has nobody by that name. Try the surname alone, or check the spelling.", DIM);
+        hitta_pivots(res, query, url, "", "");
+        return res;
+    }
+
+    json d = next_data(r.body);
+    const json* pp = nullptr;
+    if (d.is_object() && d.contains("props") && d["props"].is_object() && d["props"].contains("pageProps") && d["props"]["pageProps"].is_object())
+        pp = &d["props"]["pageProps"];
+
+    // exactly one match: hitta.se jumps straight to that person's own page
+    if (pp && pp->contains("person") && (*pp)["person"].is_object() && !(*pp)["person"].empty()) {
+        const json& person = (*pp)["person"];
+        res->section("Search");
+        res->kv("Query", query, ACCENT);
+        res->kv("Matches", "1 — hitta.se opened the person directly", OK, "", true);
+        res->section("Best match");
+        std::string latlng = hitta_person(res, person, json::object(), *pp);
+        hitta_pivots(res, query, url, r.url, latlng);
+        hitta_notes(res);
+        return res;
+    }
+
+    const json* result = pp && pp->contains("result") && (*pp)["result"].is_object() ? &(*pp)["result"] : nullptr;
+    if (!result || !result->contains("persons") || !(*result)["persons"].is_array()) {
+        res->section("Search");
+        res->kv("Query", query, ACCENT);
+        res->kv("Status", "hitta.se answered with a page this module does not recognise", WARN);
+        res->note("Open the link below — the search itself still works in a browser.", DIM);
+        hitta_pivots(res, query, url, "", "");
+        return res;
+    }
+    const json& persons = (*result)["persons"];
+
+    std::string total;
+    if (result->contains("personsAttributes") && (*result)["personsAttributes"].is_array())
+        for (auto& a : (*result)["personsAttributes"])
+            if (jstr(a, "name") == "result.totalhits") total = jstr(a, "value");
+
+    res->section("Search");
+    res->kv("Query", query, ACCENT);
+    res->kv("Matches", total.empty() ? std::to_string(persons.size()) : total + " total, " + std::to_string(persons.size()) + " on page 1",
+            persons.empty() ? WARN : OK, "", !persons.empty());
+    if (persons.empty()) {
+        res->note("No person by that name. Try a surname only, or add the town.", DIM);
+        hitta_pivots(res, query, url, "", "");
+        return res;
+    }
+
+    // best match, enriched from its own page (all numbers, county, household, vehicles)
+    const json& top = persons[0];
+    std::string profile = hitta_profile(top, hitta_city(top));
+    json det = json::object(), dpp = json::object();
+    if (!profile.empty()) {
+        Spinner sp("hitta.se · reading the top match");
+        http::Resp dr = hitta_get(profile);
+        if (dr.ok()) {
+            json dj = next_data(dr.body);
+            if (dj.is_object() && dj.contains("props") && dj["props"].is_object() && dj["props"].contains("pageProps") &&
+                dj["props"]["pageProps"].is_object()) {
+                dpp = dj["props"]["pageProps"];
+                if (dpp.contains("person")) det = dpp["person"];
+            }
+        }
+    }
+    res->section("Best match");
+    std::string latlng = hitta_person(res, det, top, dpp);
+
+    if (persons.size() > 1) {
+        res->section("Other matches");
+        size_t shown = std::min<size_t>(persons.size(), opt.interactive ? 12 : 6);
+        for (size_t i = 1; i < shown; i++) {
+            const json& p = persons[i];
+            std::string a = jstr(p, "age"), ph = hitta_phones(p);
+            std::string line = jstr(p, "displayName");   // the name goes in the wide column so it is never cut
+            if (!a.empty() && a != "null") line += ", " + a;
+            std::string addr2 = jstr(p, "addressLine");
+            if (!jstr(p, "zipCity").empty()) addr2 += (addr2.empty() ? "" : ", ") + jstr(p, "zipCity");
+            if (!addr2.empty()) line += "  ·  " + addr2;
+            if (!ph.empty()) line += "  ·  " + ph;
+            res->kv("#" + std::to_string(i + 1), line, TEXT, hitta_profile(p, hitta_city(p)));
+        }
+        if (persons.size() > shown) res->note("… and " + std::to_string(persons.size() - shown) + " more on page 1.", DIM);
+    }
+
+    hitta_pivots(res, query, url, profile, latlng);
+    hitta_notes(res);
+    return res;
+}
+
+// ── registry ─────────────────────────────────────────────────────────────────
+const std::vector<Module>& all() {
+    static const std::vector<Module> M = {
+        {"web", "Web search", "DuckDuckGo / Bing results", web, {"search engines", "universal search"}},
+        {"username", "Username", "Sherlock + Consensus checks", username, {"nicknames", "universal contact"}},
+        {"email", "Email", "MX, Gravatar, registrations", email, {"emails", "gravatar", "universal contact"}},
+        {"phone", "Phone", "Country, messengers", phone, {"phone numbers", "whatsapp", "telegram"}},
+        {"domain", "Domain", "WHOIS, DNS, subdomains", domain, {"domain/ip", "subdomains", "databases of domains"}},
+        {"ip", "IP address", "Geo, ASN, reverse DNS", ip, {"domain/ip", "iot"}},
+        {"url", "Website / URL", "Redirects, tech, leaks", url, {"website analyze", "website technology", "redirect", "url unshorteners"}},
+        {"image", "Image / File", "EXIF, GPS, hashes", image, {"exif", "image search", "image analyze", "face"}},
+        {"crypto", "Crypto wallet", "Balance & activity", crypto, {"cryptocurrencies"}},
+        {"dorks", "Dork builder", "Google/GitHub/Shodan", dorks, {"dorks", "tools for google"}},
+        {"hitta", "hitta.se", "Swedish name → address, phone", hitta, {"people search", "phone numbers", "universal contact"}},
+        {"harvester", "theHarvester", "Subdomains, hosts, emails", harvester, {"subdomains", "emails", "domain/ip"}},
+        {"spiderfoot", "SpiderFoot", "200+ module passive scan", spiderfoot, {"tools collections", "command line toolkits"}},
+        {"nmap", "Nmap", "Ports, services, OS", nmap, {"iot", "domain/ip"}},
+        {"wireshark", "Wireshark", "PCAP / live capture", wireshark, {"communications, internet"}},
+        {"shodan", "Shodan", "Exposed services & CVEs", shodan, {"iot", "domain/ip"}},
+        {"darkweb", "Dark web", "Stealer logs, leaks, ransom", darkweb, {"darknet", "tor technical", "passwords", "pastebin"}},
+        {"geolocate", "Geolocate", "Netryx · EXIF · AI pivots", geolocate, {"ai geolocation", "maps, geolocation", "exif"}},
+    };
+    return M;
+}
+
+const Module* get(const std::string& key) {
+    for (auto& m : all()) if (m.key == key) return &m;
+    return nullptr;
+}
+
+std::string title_of(const std::string& key) {
+    auto* m = get(key);
+    return m ? m->name : key;
+}
+
+}  // namespace mod

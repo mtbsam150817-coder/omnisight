@@ -1,0 +1,121 @@
+// OMNISIGHT v2 — result model, configuration and search modules.
+#pragma once
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "common.hpp"
+#include "http.hpp"
+
+// ── configuration (data\config.json) ─────────────────────────────────────────
+struct Config {
+    bool intro = true;
+    int timeout = 10;
+    int threads = 16;
+    std::string proxy;
+    bool mask_ip = true;
+    int bot_depth = 2;
+    int bot_max = 20;
+    bool bot_web = false;
+    std::string scope = "fast";
+    bool nsfw = false;
+    int lookup_threads = 64;
+    std::string reports;
+    // self-update: "owner/repo" for GitHub releases, or an https URL to a manifest
+    bool auto_update = true;
+    std::string update_url;
+    // external tools / keys (all optional)
+    std::string shodan_key;
+    std::string nmap_path, tshark_path, harvester_path, spiderfoot_path, voidaccess_path, netryx_path, python_path;
+    void load();
+    void save() const;
+    void apply() const;
+};
+extern Config CONF;
+
+// ── result model ─────────────────────────────────────────────────────────────
+struct Finding {
+    std::string section, key, value, url;
+    bool hit = false;
+};
+
+struct Result {
+    std::string kind, target, time;
+    std::vector<Finding> findings;
+    std::vector<std::pair<std::string, std::string>> links;   // numbered, openable
+    int hits = 0;
+    std::string sec;
+    std::string avatar, avatar_from;   // raw image bytes of the profile picture, for the HTML report
+
+    Result(std::string k, std::string t);
+    void section(const std::string& name);
+    void kv(const std::string& key, const std::string& value, ui::RGB color = ui::TEXT, const std::string& url = "", bool hit = false);
+    void link(const std::string& label, const std::string& url, const std::string& note = "");
+    void note(const std::string& text, ui::RGB color = ui::DIM);
+    void pivots(const std::vector<std::pair<std::string, std::string>>& items);
+    json to_json() const;
+};
+using ResultPtr = std::shared_ptr<Result>;
+
+namespace mod {
+
+struct Opt {
+    std::string scope;         // username scope override
+    bool interactive = true;   // false inside the bot: never prompt
+};
+
+struct Module {
+    std::string key, name, desc;
+    std::function<ResultPtr(const std::string&, const Opt&)> fn;
+    std::vector<std::string> related;   // library section keywords
+};
+
+const std::vector<Module>& all();
+const Module* get(const std::string& key);
+std::string title_of(const std::string& key);
+
+extern bool BULK;
+void banner(const std::string& title, const std::string& target, const std::string& subtitle = "");
+
+// detection helpers
+std::string detect(const std::string& s);   // email ip url file crypto phone domain username dorks | ""
+bool is_email(const std::string& s);
+bool is_ipv4(const std::string& s);
+bool is_ip(const std::string& s);
+bool is_domain(const std::string& s);
+std::string registrable(std::string host);
+std::vector<std::string> find_emails(const std::string& text, size_t max = 200);
+
+// core modules (modules.cpp)
+ResultPtr web(const std::string&, const Opt&);
+ResultPtr username(const std::string&, const Opt&);
+ResultPtr email(const std::string&, const Opt&);
+ResultPtr phone(const std::string&, const Opt&);
+ResultPtr domain(const std::string&, const Opt&);
+ResultPtr ip(const std::string&, const Opt&);
+ResultPtr url(const std::string&, const Opt&);
+ResultPtr image(const std::string&, const Opt&);
+ResultPtr crypto(const std::string&, const Opt&);
+ResultPtr dorks(const std::string&, const Opt&);
+ResultPtr hitta(const std::string&, const Opt&);   // hitta.se: Swedish public person directory
+
+// recon arsenal (tools.cpp)
+ResultPtr harvester(const std::string&, const Opt&);
+ResultPtr spiderfoot(const std::string&, const Opt&);
+ResultPtr nmap(const std::string&, const Opt&);
+ResultPtr wireshark(const std::string&, const Opt&);
+ResultPtr shodan(const std::string&, const Opt&);
+ResultPtr darkweb(const std::string&, const Opt&);
+ResultPtr geolocate(const std::string&, const Opt&);
+
+// EXIF reader shared by image + geolocate. GPS stored as "lat, lon" under key "GPS".
+std::vector<std::pair<std::string, std::string>> exif(const std::string& data);
+
+// External tool discovery (tools.cpp)
+struct ToolInfo {
+    std::string name, path, install, homepage;
+};
+std::vector<ToolInfo> tool_status();
+}  // namespace mod
