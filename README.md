@@ -98,6 +98,11 @@ That sets the version, builds, hashes the exe, and fills `release\` with `omnisi
 
 Installed copies pick it up on their own from there — nothing else to do.
 
+Always publish a **new** version rather than replacing the files on an existing release.
+GitHub caches release assets, so a re-upload to the same tag can keep serving the old binary
+for a while; the hash still matches, because the old `.sha256` is served with it, so nothing
+breaks — users simply stay on the previous build longer than you expect.
+
 The manifest is small enough to write by hand if you prefer:
 
 ```json
