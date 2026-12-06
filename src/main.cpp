@@ -378,7 +378,7 @@ struct App {
     }
 
     // ── home screen ──────────────────────────────────────────────────────────
-    std::vector<std::string> header(int w) {
+    std::vector<std::string> header(int w, bool paths = true) {
         auto eye = anim::eye_lines();
         auto cs = lookup::stats();
         int maxp = w - 34;
@@ -398,6 +398,7 @@ struct App {
             std::vector<std::string> rows;
             for (size_t i = 0; i < logo.size(); i++) rows.push_back(logo[i] + "  " + sep + info[i]);
             int half = (w - 26) / 2;
+            if (paths)
             rows.push_back(c("✿ ", ACCENT) + dim("Working ") + c(ltrunc(cwd, half), TEXT) + dim("   Reports ") + c(ltrunc(CONF.reports, half), TEXT) +
                            dim("   DB " + str::human_date(cs.built)));
             return box(rows, w);
@@ -417,6 +418,11 @@ struct App {
 
     std::string home() {
         int w = width();
+        // Fit the window: 34 rows shows everything spaced out; the standard 120x30 console gets
+        // the bot hint folded into the input box; shorter windows drop the paths and the reminder.
+        int tc, th;
+        term_size(tc, th);
+        bool roomy = th >= 34, reminder = th >= 30, paths = th >= 29;
         int col = (w - 2) / 3;
         struct Item { const char* k; const char* name; const char* desc; };
         static const std::vector<Item> c1 = {{"1", "Username", "Sherlock+Maigret+…"}, {"2", "Email", "MX, sites, leaks"},
@@ -443,7 +449,7 @@ struct App {
             int dw = col - 19;
             return " " + acc(it.k, true) + (it.k[1] ? " " : "  ") + wht(pad(it.name, 15)) + (dw > 4 ? dim(trunc(it.desc, dw)) : "");
         };
-        std::vector<std::string> lines = header(w);
+        std::vector<std::string> lines = header(w, paths);
         lines.push_back(pad(" " + acc("✿ ", true) + wht("Core search", true), col) + pad(" " + acc("✿ ", true) + wht("Recon arsenal", true), col) +
                         " " + acc("✿ ", true) + wht("More tools & session", true));
         int hits = 0;
@@ -456,13 +462,18 @@ struct App {
             std::string c = i < c3.size() ? item(c3[i]) : (i == c3.size() ? " " + res_line : "");
             lines.push_back(pad(trunc_ansi(a, col), col) + pad(trunc_ansi(b, col), col) + c);
         }
-        lines.push_back("");
-        auto botbox = box({wht("Type anything below", true) + dim(" → every source, every lead (depth " + std::to_string(CONF.bot_depth) +
-                                                                  "), one merged profile + link graph")},
-                          w, "✿ Search-everything bot", ACCENT, WHITE);
-        lines.insert(lines.end(), botbox.begin(), botbox.end());
-        lines.push_back(" " + c("Verify every finding.", WARN) + dim(" Lawful, ethical use only · scan only what you are authorised to test."));
-        auto inbox = box({acc("›", true) + " "}, w, "Username, email, phone, domain, IP, URL, wallet, file or full name · / commands", ACCENT, DIM);
+        std::string depth = std::to_string(CONF.bot_depth);
+        std::string inbox_title = "Username, email, phone, domain, IP, URL, wallet, file or full name · / commands";
+        if (roomy) {
+            lines.push_back("");
+            auto botbox = box({wht("Type anything below", true) + dim(" → every source, every lead (depth " + depth + "), one merged profile + link graph")},
+                              w, "✿ Search-everything bot", ACCENT, WHITE);
+            lines.insert(lines.end(), botbox.begin(), botbox.end());
+        } else
+            inbox_title = "✿ Search everything: username, email, phone, domain, IP, URL, wallet, file, name → every lead (depth " + depth + ") · / commands";
+        if (reminder)
+            lines.push_back(" " + c("Verify every finding.", WARN) + dim(" Lawful, ethical use only · scan only what you are authorised to test."));
+        auto inbox = box({acc("›", true) + " "}, w, trunc(inbox_title, w - 8), ACCENT, DIM);
         lines.insert(lines.end(), inbox.begin(), inbox.end());
         int up = (int)std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
         char sess[48];
