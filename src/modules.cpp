@@ -23,6 +23,8 @@
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
+#define STBI_ONLY_GIF
+#define STBI_ONLY_BMP
 #define STBI_NO_STDIO
 #define STBI_NO_FAILURE_STRINGS
 #include "vendor/stb_image.h"
@@ -45,7 +47,7 @@ void Config::load() {
     B("intro", intro); I("timeout", timeout); I("threads", threads); S("proxy", proxy); B("mask_ip_v2", mask_ip);   // new key: the old one defaulted to masked
     I("bot_depth", bot_depth); I("bot_max", bot_max); B("bot_web", bot_web); S("scope", scope); B("nsfw", nsfw);
     I("lookup_threads", lookup_threads); S("reports", reports); B("auto_update", auto_update); S("update_url", update_url); B("shortcuts", shortcuts); B("shortcuts_made", shortcuts_made); B("arsenal_offered", arsenal_offered); B("auto_install", auto_install); B("arsenal_auto_done", arsenal_auto_done);
-    S("shodan_key", shodan_key); S("censys_token", censys_token); S("mapillary_token", mapillary_token); S("hibp_key", hibp_key); S("nmap_path", nmap_path);
+    S("shodan_key", shodan_key); S("censys_token", censys_token); S("mapillary_token", mapillary_token); S("hibp_key", hibp_key); S("serpapi_key", serpapi_key); S("nmap_path", nmap_path);
     S("tshark_path", tshark_path); S("harvester_path", harvester_path); S("spiderfoot_path", spiderfoot_path);
     S("voidaccess_path", voidaccess_path); S("netryx_path", netryx_path); S("python_path", python_path);
     if (reports.empty()) reports = fsx::join(fsx::app_dir(), "reports");
@@ -55,7 +57,7 @@ void Config::save() const {
     json j = {{"intro", intro}, {"timeout", timeout}, {"threads", threads}, {"proxy", proxy}, {"mask_ip_v2", mask_ip},
               {"bot_depth", bot_depth}, {"bot_max", bot_max}, {"bot_web", bot_web}, {"scope", scope}, {"nsfw", nsfw},
               {"lookup_threads", lookup_threads}, {"reports", reports}, {"auto_update", auto_update}, {"update_url", update_url}, {"shortcuts", shortcuts}, {"shortcuts_made", shortcuts_made}, {"arsenal_offered", arsenal_offered}, {"auto_install", auto_install}, {"arsenal_auto_done", arsenal_auto_done},
-              {"shodan_key", shodan_key}, {"censys_token", censys_token}, {"mapillary_token", mapillary_token}, {"hibp_key", hibp_key}, {"nmap_path", nmap_path},
+              {"shodan_key", shodan_key}, {"censys_token", censys_token}, {"mapillary_token", mapillary_token}, {"hibp_key", hibp_key}, {"serpapi_key", serpapi_key}, {"nmap_path", nmap_path},
               {"tshark_path", tshark_path}, {"harvester_path", harvester_path}, {"spiderfoot_path", spiderfoot_path},
               {"voidaccess_path", voidaccess_path}, {"netryx_path", netryx_path}, {"python_path", python_path}};
     fsx::mkdirs(fsx::join(fsx::app_dir(), "data"));
@@ -118,6 +120,44 @@ void Result::note(const std::string& text, RGB color) {
 void Result::pivots(const std::vector<std::pair<std::string, std::string>>& items) {
     section("Pivot links");
     for (auto& p : items) link(p.first, p.second);
+}
+
+// RDAP (registration data). IANA's bootstrap file names the registry server for every TLD, so
+// lookups go straight to the source (rdap.org, a convenience redirector, only as a fallback).
+static json rdap_domain(const std::string& dom) {
+    static std::mutex m;
+    static json boot;
+    static bool tried = false;
+    {
+        std::lock_guard<std::mutex> g(m);
+        if (!tried) {
+            tried = true;
+            boot = http::get_json("https://data.iana.org/rdap/dns.json", 15);
+        }
+    }
+    std::string tld = str::lower(dom.substr(dom.find_last_of('.') + 1));
+    if (boot.is_object() && boot.contains("services") && boot["services"].is_array())
+        for (auto& sv : boot["services"]) {
+            if (!sv.is_array() || sv.size() < 2 || !sv[0].is_array() || !sv[1].is_array() || sv[1].empty()) continue;
+            bool match = false;
+            for (auto& t : sv[0])
+                if (t.is_string() && t.get<std::string>() == tld) match = true;
+            if (!match) continue;
+            for (auto& u : sv[1]) {
+                if (!u.is_string()) continue;
+                std::string base = u.get<std::string>();
+                if (!base.empty() && base.back() != '/') base += '/';
+                json j = http::get_json(base + "domain/" + dom, 15);
+                if (j.is_object() && !j.empty() && !j.contains("errorCode")) return j;
+            }
+        }
+    return http::get_json("https://rdap.org/domain/" + dom, 15);
+}
+// ARIN answers for its own space and redirects every other address to the right registry
+static json rdap_ip(const std::string& addr) {
+    json j = http::get_json("https://rdap.arin.net/registry/ip/" + addr, 15);
+    if (j.is_object() && !j.empty() && !j.contains("errorCode")) return j;
+    return http::get_json("https://rdap.org/ip/" + addr, 15);
 }
 
 json Result::to_json() const {
@@ -1153,7 +1193,7 @@ ResultPtr email(const std::string& in, const Opt&) {
         auto f2 = std::async(std::launch::async, [&] { return http::dns(dom, "TXT"); });
         auto f3 = std::async(std::launch::async, [&] { return http::dns("_dmarc." + dom, "TXT"); });
         auto f4 = std::async(std::launch::async, [&] { return http::get("https://en.gravatar.com/" + md5 + ".json", 8); });
-        auto f5 = std::async(std::launch::async, [&] { return tables::FREE_MAIL.count(dom) ? json() : http::get_json("https://rdap.org/domain/" + dom, 15); });
+        auto f5 = std::async(std::launch::async, [&] { return tables::FREE_MAIL.count(dom) ? json() : rdap_domain(dom); });
         mx = f1.get(); txt = f2.get(); dmarc = f3.get(); grav = f4.get(); rd = f5.get();
     }
     res->section("Mail infrastructure");
@@ -1237,7 +1277,9 @@ ResultPtr email(const std::string& in, const Opt&) {
 }
 
 // ── 3. PHONE ─────────────────────────────────────────────────────────────────
-ResultPtr phone(const std::string& in, const Opt&) {
+void hitta_number(ResultPtr& res, const std::string& n0, const Opt& opt);   // further down, with the hitta.se helpers
+
+ResultPtr phone(const std::string& in, const Opt& opt) {
     std::string raw = str::trim(in);
     std::string digits;
     for (char ch : raw) if (isdigit((unsigned char)ch)) digits += ch;
@@ -1262,7 +1304,46 @@ ResultPtr phone(const std::string& in, const Opt&) {
         bool ok = national.size() >= 6 && national.size() <= 12;
         res->kv("Length check", ok ? "plausible" : "unusual length", ok ? OK : WARN);
         // NANP: area code hints
-        if (cc == "1" && national.size() == 10) res->kv("Area code", national.substr(0, 3));
+        if (cc == "1" && national.size() == 10) {
+            res->kv("Area code", national.substr(0, 3));
+            res->kv("Format", "(" + national.substr(0, 3) + ") " + national.substr(3, 3) + "-" + national.substr(6));
+        }
+        if (cc == "44" && !national.empty()) {
+            char k = national[0];
+            res->kv("Type", k == '7' ? "mobile" : k == '1' || k == '2' ? "geographic landline" : k == '3' ? "non-geographic (03)" :
+                            k == '8' ? "freephone / special rate (08)" : k == '9' ? "premium rate (09)" : "other", k == '9' ? WARN : TEXT);
+        }
+        if (cc == "46" && national.size() >= 7) {   // Sweden: type, area and the directory owner
+            std::string n0 = "0" + national;
+            static const std::vector<std::pair<const char*, const char*>> AREA = {
+                {"0920", "Luleå"}, {"0980", "Kiruna"}, {"0910", "Skellefteå"}, {"0660", "Örnsköldsvik"}, {"0470", "Växjö"}, {"0480", "Kalmar"},
+                {"0455", "Karlskrona"}, {"0498", "Visby (Gotland)"}, {"0300", "Kungsbacka"}, {"0520", "Trollhättan"}, {"0522", "Uddevalla"},
+                {"0500", "Skövde"}, {"0510", "Lidköping"}, {"0150", "Katrineholm"}, {"0155", "Nyköping"}, {"0171", "Enköping"}, {"0240", "Ludvika"},
+                {"0250", "Mora"}, {"0270", "Söderhamn"}, {"0771", "nationwide service number"}, {"0900", "premium rate"}, {"0939", "premium rate"},
+                {"0944", "premium rate"}, {"020", "freephone"}, {"010", "nationwide (often companies and IP phones)"}, {"011", "Norrköping"},
+                {"013", "Linköping"}, {"016", "Eskilstuna"}, {"018", "Uppsala"}, {"019", "Örebro"}, {"021", "Västerås"}, {"023", "Falun"},
+                {"026", "Gävle"}, {"031", "Göteborg"}, {"033", "Borås"}, {"035", "Halmstad"}, {"036", "Jönköping"}, {"040", "Malmö"},
+                {"042", "Helsingborg"}, {"044", "Kristianstad"}, {"046", "Lund"}, {"054", "Karlstad"}, {"060", "Sundsvall"}, {"063", "Östersund"},
+                {"090", "Umeå"}, {"08", "Stockholm"}};
+            std::string area, where;
+            bool mobile = n0.size() >= 3 && n0[1] == '7' && std::string("02369").find(n0[2]) != std::string::npos;
+            if (mobile) { area = n0.substr(0, 3); where = "mobile"; }
+            else
+                for (auto& a : AREA)
+                    if (str::starts(n0, a.first)) { area = a.first; where = a.second; break; }
+            if (area.empty() && n0.size() > 3) area = n0.substr(0, 3);
+            std::string rest = n0.substr(area.size()), grouped;   // 08-405 10 00 style: odd lengths start with three digits
+            size_t p0 = rest.size() % 2 == 1 && rest.size() > 3 ? 3 : 2;
+            grouped = rest.substr(0, std::min(p0, rest.size()));
+            for (size_t i = p0; i < rest.size(); i += 2) grouped += " " + rest.substr(i, 2);
+            res->kv("Swedish format", area + "-" + grouped, ACCENT);
+            res->kv("Type", mobile ? "mobile (07x)" : where.empty() ? "landline" : str::contains(where, "premium") ? "premium rate — costs money to call" : where == "freephone" ? "freephone" :
+                                                                                   str::contains(where, "nationwide") ? where : "landline", mobile ? TEXT : str::contains(where, "premium") ? WARN : TEXT);
+            if (!mobile && !where.empty() && !str::contains(where, "premium") && where != "freephone" && !str::contains(where, "nationwide")) res->kv("Area", where + "  (area code " + area + ")");
+            if (mobile) res->note("Swedish mobile numbers keep their prefix when moved between operators, so 07x says nothing reliable about the operator.");
+            // who is listed with this number, or at least the operator and the reports (hitta.se)
+            hitta_number(res, n0, opt);
+        }
     }
     std::string iso = tables::ISO2.count(country) ? tables::ISO2.at(country) : "us";
     res->pivots({{"WhatsApp chat", "https://wa.me/" + digits},
@@ -1319,7 +1400,7 @@ ResultPtr domain(const std::string& in, const Opt&) {
         Spinner sp("WHOIS/RDAP · DNS · certificates · archive · HTTP");
         Pool p(12);
         std::mutex mx;
-        p.submit([&] { rd = http::get_json("https://rdap.org/domain/" + dom, 15); });
+        p.submit([&] { rd = rdap_domain(dom); });
         for (const char* t : {"A", "AAAA", "MX", "NS", "TXT", "CNAME", "CAA"})
             p.submit([&, t] { auto v = http::dns(dom, t); std::lock_guard<std::mutex> g(mx); R[t] = v; });
         p.submit([&] { auto v = http::dns("_dmarc." + dom, "TXT"); std::lock_guard<std::mutex> g(mx); R["dmarc"] = v; });
@@ -1482,7 +1563,7 @@ ResultPtr ip(const std::string& in, const Opt&) {
         Spinner sp("geolocation · ASN · reverse DNS · RDAP");
         auto f1 = std::async(std::launch::async, [&] { return http::get_json("https://ipwho.is/" + addr); });
         auto f2 = std::async(std::launch::async, [&] { return http::dns(reverse_pointer(addr), "PTR"); });
-        auto f3 = std::async(std::launch::async, [&] { return http::get_json("https://rdap.org/ip/" + addr, 15); });
+        auto f3 = std::async(std::launch::async, [&] { return rdap_ip(addr); });
         g = f1.get(); ptr = f2.get(); rd = f3.get();
     }
     res->section("Network");
@@ -1573,8 +1654,9 @@ ResultPtr url(const std::string& in, const Opt&) {
     std::string host = str::host_of(u);
     std::pair<std::vector<http::Hop>, http::Resp> hc;
     http::Resp robots;
-    json wb;
-    std::string final_url, base;
+    json wb, hostinfo;
+    std::string final_url, base, host_ip;
+    std::vector<std::pair<std::string, std::string>> exposed;
     {
         Spinner sp("following redirects · fingerprinting · robots.txt");
         hc = http::redirect_chain(u);
@@ -1584,8 +1666,26 @@ ResultPtr url(const std::string& in, const Opt&) {
         base = e == std::string::npos ? final_url : final_url.substr(0, e);
         auto f1 = std::async(std::launch::async, [&] { return http::get(base + "/robots.txt", 8); });
         auto f2 = std::async(std::launch::async, [&] { return http::get_json("https://archive.org/wayback/available?url=" + q(final_url), 10); });
+        auto f3 = std::async(std::launch::async, [&] {   // where it is hosted
+            auto a = http::dns(str::host_of(final_url), "A");
+            for (auto& x : a) if (is_ipv4(x)) { host_ip = x; return http::get_json("https://ipwho.is/" + x, 8); }
+            return json();
+        });
+        auto f4 = std::async(std::launch::async, [&] {   // files that should never be public
+            std::vector<std::pair<std::string, std::string>> found;
+            const char* probes[][2] = {{"/.git/HEAD", "ref:"}, {"/.env", "="}, {"/.well-known/security.txt", "contact:"}, {"/.DS_Store", "\x00\x00\x00\x01" "Bud1"}};
+            for (auto& pr : probes) {
+                auto rr = http::get(base + pr[0], 6, 200'000);
+                if (rr.status == 200 && str::host_of(rr.url) == str::host_of(base) && str::icontains(rr.body.substr(0, 4000), pr[1]) &&
+                    !str::icontains(rr.body.substr(0, 400), "<html"))
+                    found.push_back({pr[0], rr.body.substr(0, 120)});
+            }
+            return found;
+        });
         robots = f1.get();
         wb = f2.get();
+        hostinfo = f3.get();
+        exposed = f4.get();
     }
     res->section("Redirect chain");
     for (auto& h : hc.first) res->kv(h.status ? std::to_string(h.status) : "ERR", h.url, (h.status >= 300 && h.status < 400) ? WARN : TEXT);
@@ -1602,6 +1702,30 @@ ResultPtr url(const std::string& in, const Opt&) {
     res->kv("Size", str::fmt_int(body.size()) + " bytes");
     auto tech = fingerprint(r.headers, body);
     res->kv("Technologies", tech.empty() ? "none detected" : str::join(tech, ", "), ACCENT);
+    if (!host_ip.empty()) {
+        res->section("Hosting");
+        res->kv("Server IP", host_ip, TEXT, "omnisight://ip/" + host_ip);
+        if (hostinfo.is_object() && hostinfo.value("success", true)) {
+            if (hostinfo.contains("connection") && hostinfo["connection"].is_object()) {
+                auto& con = hostinfo["connection"];
+                std::string org = con.value("org", ""), isp = con.value("isp", "");
+                res->kv("Hosted by", org.empty() ? isp : org + (isp.empty() || isp == org ? "" : "  (" + isp + ")"), ACCENT);
+                if (con.contains("asn") && con["asn"].is_number()) res->kv("ASN", "AS" + std::to_string(con["asn"].get<long long>()));
+            }
+            res->kv("Server location", hostinfo.value("city", "") + (hostinfo.value("city", "").empty() ? "" : ", ") + hostinfo.value("country", ""));
+        }
+        std::string cdn = str::lower(r.header("Server") + " " + r.header("Via") + " " + r.header("CF-RAY") + " " + r.header("X-Served-By"));
+        if (str::contains(cdn, "cloudflare") || !r.header("CF-RAY").empty()) res->note("Behind Cloudflare: the IP above is Cloudflare's, not the real server's.", DIM);
+        else if (str::contains(cdn, "varnish") || str::contains(cdn, "fastly") || str::contains(cdn, "cloudfront") || str::contains(cdn, "akamai"))
+            res->note("Served through a CDN: the IP above belongs to the CDN.", DIM);
+    }
+    if (!exposed.empty()) {
+        res->section("Exposed files");
+        for (auto& e : exposed) {
+            bool bad = e.first != "/.well-known/security.txt";
+            res->kv(e.first, bad ? "publicly readable — should not be" : "present (how to report security issues)", bad ? BAD : OK, base + e.first, bad);
+        }
+    }
     res->section("Headers");
     for (const char* k : {"Server", "X-Powered-By", "Content-Type", "Set-Cookie", "Via"}) res->kv(k, trunc(r.header(k), 90));
     std::vector<std::string> missing;
@@ -1784,11 +1908,169 @@ static std::string magic(const std::string& d) {
     return bin ? "unknown binary" : "text / source";
 }
 
+// What was typed or dropped: Windows Terminal turns a drag-and-drop into paths, each quoted when
+// it holds a space, several separated by spaces. A folder means the pictures in it.
+static std::wstring wide(const std::string& s) {
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
+    std::wstring w(n > 0 ? n - 1 : 0, L'\0');
+    if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &w[0], n);
+    return w;
+}
+static std::vector<std::string> dropped_items(const std::string& in) {
+    std::string t = str::trim(in);
+    auto is_dir = [](const std::string& d) {
+        DWORD a = GetFileAttributesW(wide(d).c_str());
+        return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+    };
+    auto pictures_in = [](const std::string& dir) {
+        std::vector<std::string> out;
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW(wide(dir + "\\*").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) return out;
+        do {
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            int n = WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, nullptr, 0, nullptr, nullptr);
+            std::string name(n > 0 ? n - 1 : 0, '\0');
+            if (n > 1) WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, &name[0], n, nullptr, nullptr);
+            std::string l = str::lower(name);
+            for (const char* e : {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic"})
+                if (str::ends(l, e)) { out.push_back(dir + "\\" + name); break; }
+        } while (FindNextFileW(h, &fd) && out.size() < 25);
+        FindClose(h);
+        return out;
+    };
+    std::vector<std::string> items;
+    std::string whole = t.size() > 1 && t.front() == '"' && t.back() == '"' && t.find('"', 1) == t.size() - 1 ? t.substr(1, t.size() - 2) : t;
+    if (fsx::is_file(whole) || str::starts(str::lower(whole), "http")) return {whole};   // one path, spaces and all
+    if (is_dir(whole)) return pictures_in(whole);
+    std::string cur;
+    bool quoted = false;
+    auto flush = [&] {
+        if (cur.empty()) return;
+        if (is_dir(cur)) for (auto& f : pictures_in(cur)) items.push_back(f);
+        else items.push_back(cur);
+        cur.clear();
+    };
+    for (char ch : t) {
+        if (ch == '"') { quoted = !quoted; continue; }
+        if (!quoted && (ch == ' ' || ch == '\t')) { flush(); continue; }
+        cur += ch;
+    }
+    flush();
+    return items;
+}
+
+static void image_one(ResultPtr& res, const std::string& target, bool many);
+
+// A local picture needs a public address before Google Lens can look at it: Litterbox keeps an
+// upload for one hour and then deletes it. Only ever after the person says yes.
+static std::string temp_upload(const std::string& data, const std::string& name) {
+    std::string b = "----omnisight" + std::to_string(GetTickCount64());
+    auto field = [&](const std::string& k, const std::string& v) { return "--" + b + "\r\nContent-Disposition: form-data; name=\"" + k + "\"\r\n\r\n" + v + "\r\n"; };
+    std::string body = field("reqtype", "fileupload") + field("time", "1h");
+    body += "--" + b + "\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"" + (name.empty() ? "image.jpg" : name) +
+            "\"\r\nContent-Type: application/octet-stream\r\n\r\n" + data + "\r\n--" + b + "--\r\n";
+    http::Resp r = http::post("https://litterbox.catbox.moe/resources/internals/api.php", body, "multipart/form-data; boundary=" + b, 60);
+    std::string u = str::trim(r.body);
+    return r.ok() && str::starts(u, "https://") && u.size() < 200 ? u : "";
+}
+
+// Google Lens through SerpApi: what the picture shows, where it appears, and identical copies,
+// drawn right in the console at the best size the terminal allows.
+static void lens(ResultPtr& res, const std::string& url_in, const std::string& data, const std::string& name, bool many) {
+    res->section("Google Lens");
+    if (CONF.serpapi_key.empty()) {
+        res->note("Add a free SerpApi key to see Google Lens matches right here: Tool status (I) → g5 has a step-by-step guide.", ACCENT);
+        return;
+    }
+    std::string url = url_in;
+    if (url.empty()) {
+        if (QUIET || !console_input()) { res->note("Google Lens runs on local pictures when you open them yourself (7 on the home screen).", DIM); return; }
+        if (!confirm(wht("Search Google Lens for this picture?") + dim(" It is uploaded to litterbox.catbox.moe for 1 hour so Google can see it, then deleted.")))
+            return;
+        Spinner sp("uploading for 1 hour");
+        url = temp_upload(data, name);
+        if (url.empty()) { res->note("The temporary upload failed — try again, or use the Google Lens link below.", WARN); return; }
+    }
+    json all, exact;
+    {
+        Spinner sp("Google Lens is looking at the picture");
+        std::string base = "https://serpapi.com/search.json?engine=google_lens&hl=en&api_key=" + q(CONF.serpapi_key) + "&url=" + q(url);
+        auto fa = std::async(std::launch::async, [&] { return http::get_json(base + "&type=all", 60); });
+        auto fe = std::async(std::launch::async, [&] { return http::get_json(base + "&type=exact_matches", 60); });
+        all = fa.get();
+        exact = fe.get();
+    }
+    if (all.is_object() && all.contains("error") && all["error"].is_string()) {
+        res->note("SerpApi: " + all["error"].get<std::string>(), BAD);
+        return;
+    }
+    auto js = [](const json& o, const char* k) { return o.is_object() && o.contains(k) && o[k].is_string() ? o[k].get<std::string>() : std::string(); };
+    auto num = [](const json& o, const char* k) { return o.is_object() && o.contains(k) && o[k].is_number() ? o[k].get<long long>() : 0LL; };
+    if (all.contains("knowledge_graph") && all["knowledge_graph"].is_array() && !all["knowledge_graph"].empty()) {
+        auto& kg = all["knowledge_graph"][0];
+        res->kv("Looks like", js(kg, "title"), OK, js(kg, "link"), true);
+        res->kv("About", js(kg, "subtitle"));
+    }
+    // the picture itself and its full-size copies: download the original, fall back to the thumbnail
+    auto picture = [&](const json& m, int cols, int rows) {
+        if (QUIET) return;
+        for (const char* k : {"image", "original", "thumbnail"}) {
+            std::string u = js(m, k);
+            if (u.empty() || !str::starts(u, "http")) continue;
+            http::Resp r = http::get(u, 15, 25'000'000);
+            if (r.ok() && show_picture(r.body, cols, rows)) return;
+        }
+    };
+    const json* ex = exact.is_object() && exact.contains("exact_matches") && exact["exact_matches"].is_array() ? &exact["exact_matches"] : nullptr;
+    if (ex && !ex->empty()) {
+        res->section("Identical pictures (" + std::to_string(ex->size()) + ")");
+        size_t shown = 0;
+        for (auto& m : *ex) {
+            std::string size;
+            long long w = num(m, "actual_image_width") ? num(m, "actual_image_width") : num(m, "image_width");
+            long long h = num(m, "actual_image_height") ? num(m, "actual_image_height") : num(m, "image_height");
+            if (w && h) size = "  " + std::to_string(w) + "\xc3\x97" + std::to_string(h);
+            res->kv(trunc(js(m, "source").empty() ? "match" : js(m, "source"), 16), trunc(js(m, "title"), 70) + size, ACCENT, js(m, "link"), true);
+            if (shown++ < (many ? 2u : 6u)) picture(m, 48, 12);
+            if (shown >= 25) break;
+        }
+    } else
+        res->note("No identical copies found on the web.", DIM);
+    if (all.contains("visual_matches") && all["visual_matches"].is_array() && !all["visual_matches"].empty()) {
+        auto& vm = all["visual_matches"];
+        res->section("Similar pictures (" + std::to_string(vm.size()) + ")");
+        size_t i = 0;
+        for (auto& m : vm) {
+            long long w = num(m, "image_width"), h = num(m, "image_height");
+            res->kv(trunc(js(m, "source").empty() ? "match" : js(m, "source"), 16),
+                    trunc(js(m, "title"), 70) + (w && h ? "  " + std::to_string(w) + "\xc3\x97" + std::to_string(h) : ""), TEXT, js(m, "link"), i < 3);
+            if (i < (many ? 1u : 3u)) picture(m, 36, 9);
+            if (++i >= 20) break;
+        }
+    }
+    if (all.contains("related_content") && all["related_content"].is_array())
+        for (auto& r : all["related_content"]) res->kv("Related", js(r, "query"), DIM, js(r, "link"));
+    res->note("Google Lens results via SerpApi. Matches are leads, not proof: check each source.", FAINT);
+}
+
 ResultPtr image(const std::string& in, const Opt&) {
-    std::string target = str::trim(in);
-    if (target.size() > 1 && target.front() == '"' && target.back() == '"') target = target.substr(1, target.size() - 2);
-    auto res = std::make_shared<Result>("image", target);
-    banner("Image & file analysis", target);
+    auto items = dropped_items(in);
+    std::string label = items.size() == 1 ? items[0] : std::to_string(items.size()) + " files";
+    auto res = std::make_shared<Result>("image", items.empty() ? str::trim(in) : label);
+    banner("Image & file analysis", label);
+    if (items.empty()) {
+        res->note("Drag a picture or file onto this window, or give a path or image URL.", BAD);
+        return res;
+    }
+    for (size_t i = 0; i < items.size(); i++) {
+        if (items.size() > 1) res->section("File " + std::to_string(i + 1) + " of " + std::to_string(items.size()) + ": " + fsx::basename(items[i]));
+        image_one(res, items[i], items.size() > 1);
+    }
+    return res;
+}
+
+static void image_one(ResultPtr& res, const std::string& target, bool many) {
     std::string data, img_url;
     std::string lt = str::lower(target);
     if (str::starts(lt, "http://") || str::starts(lt, "https://")) {
@@ -1802,13 +2084,14 @@ ResultPtr image(const std::string& in, const Opt&) {
         else res->note("Download failed (" + (r.status ? std::to_string(r.status) : r.error) + ").", WARN);
     } else if (fsx::is_file(target)) {
         data = fsx::read(target, 60'000'000);
-        res->section("File");
+        if (!many) res->section("File");
         res->kv("Name", fsx::basename(target));
         res->kv("Size on disk", str::fmt_int(data.size()) + " bytes");
     } else {
-        res->note("Give a local file path or an image URL.", BAD);
-        return res;
+        res->note("Not a file or URL: " + target, BAD);
+        return;
     }
+    if (!data.empty() && !QUIET) show_picture(data, many ? 40 : 60, many ? 10 : 16);   // the picture itself, right here
     if (!data.empty()) {
         res->section("Content");
         res->kv("Type", magic(data), ACCENT);
@@ -1848,6 +2131,7 @@ ResultPtr image(const std::string& in, const Opt&) {
             res->note("Office document — open docProps/core.xml for author/last-modified-by.");
         auto m = magic(data);
         if (m.find("pcap") != std::string::npos) res->note("Packet capture — open it with the Wireshark module (W).", ACCENT);
+        if (str::lower(m).find("image") != std::string::npos) lens(res, img_url, data, fsx::basename(target), many);   // pictures: Google Lens
     }
     if (!img_url.empty()) {
         std::string e = q(img_url);
@@ -1861,7 +2145,6 @@ ResultPtr image(const std::string& in, const Opt&) {
         res->pivots({{"Google Lens (upload)", "https://lens.google.com/"}, {"Yandex (upload)", "https://yandex.com/images/"},
                      {"TinEye (upload)", "https://tineye.com/"}, {"FotoForensics (ELA)", "https://fotoforensics.com/"},
                      {"PimEyes (faces)", "https://pimeyes.com/en"}, {"→ Geolocate (Netryx)", "omnisight://geolocate/" + target}});
-    return res;
 }
 
 // ── 8. CRYPTO ────────────────────────────────────────────────────────────────
@@ -2334,6 +2617,81 @@ static void hitta_notes(ResultPtr& res) {
     res->section("Notes");
     res->note("Swedish directory data: Sweden only, and it lags reality — people move and numbers change.", DIM);
     res->note("This is personal data. Use it lawfully (GDPR) and only for a purpose you can justify.", WARN);
+}
+
+// A Swedish number on hitta.se: if someone public has it, their directory page; otherwise the "Vem ringde?"
+// page, which still knows the operator, how many people looked the number up, from where, and spam reports.
+// (That page also carries the visitor's own IP address; it is never shown.)
+void hitta_number(ResultPtr& res, const std::string& n0, const Opt& opt) {
+    http::Resp r;
+    {
+        Spinner sp("hitta.se · who has " + n0);
+        r = hitta_get("https://www.hitta.se/s%C3%B6k?vad=" + q(n0));
+    }
+    if (!r.ok()) { res->note("hitta.se could not be reached (" + (r.status ? "HTTP " + std::to_string(r.status) : r.error) + ").", DIM); return; }
+    if (!str::contains(r.url, "vem-ringde")) {   // listed: the person / company page
+        auto h = hitta(n0, opt);
+        if (h) {
+            for (auto& f : h->findings) res->findings.push_back(f);
+            res->hits += h->hits;
+            for (auto& pl : h->places) res->places.push_back(pl);
+        }
+        return;
+    }
+    // the page data comes as JavaScript string pieces: join them, then find the statistics object
+    std::string all;
+    for (size_t p = r.body.find("self.__next_f.push([1,\""); p != std::string::npos; p = r.body.find("self.__next_f.push([1,\"", p + 10)) {
+        size_t s = p + 23, e = s;   // just after the opening quote
+        while (e < r.body.size() && !(r.body[e] == '"' && r.body[e - 1] != '\\')) e++;
+        json piece = json::parse(r.body.substr(s - 1, e - s + 2), nullptr, false);
+        if (piece.is_string()) all += piece.get<std::string>();
+    }
+    json st;
+    size_t k = all.find("\"statistics\":{");
+    if (k != std::string::npos) {
+        size_t s = k + 13, depth = 0, e = s;
+        bool in_str = false;
+        for (; e < all.size(); e++) {
+            char ch = all[e];
+            if (in_str) { if (ch == '\\') e++; else if (ch == '"') in_str = false; continue; }
+            if (ch == '"') in_str = true;
+            else if (ch == '{') depth++;
+            else if (ch == '}' && --depth == 0) break;
+        }
+        st = json::parse(all.substr(s, e - s + 1), nullptr, false);
+    }
+    res->section("hitta.se · who has this number");
+    res->kv("Listed to", "nobody public — the number is not in the directory", DIM);
+    if (!st.is_object()) { res->link("Vem ringde? on hitta.se", r.url); return; }
+    std::string prov = jstr(st, "provider");
+    if (!prov.empty()) res->kv("Operator", prov, ACCENT, "", true);
+    if (st.contains("region") && st["region"].is_object()) {
+        std::string rn = jstr(st["region"], "name"), rr = jstr(st["region"], "region");
+        if (!rn.empty()) res->kv("Region", rn + (rr.empty() || rr == rn ? "" : "  (" + rr + ")"));
+    }
+    if (st.contains("searches") && st["searches"].is_number()) res->kv("Looked up", str::fmt_int(st["searches"].get<long long>()) + " times on hitta.se", TEXT);
+    if (st.contains("searchedInRegions") && st["searchedInRegions"].is_array() && !st["searchedInRegions"].empty()) {
+        std::vector<std::string> v;
+        for (auto& x : st["searchedInRegions"]) if (x.is_string()) v.push_back(x.get<std::string>());
+        res->kv("Searched from", str::join(v, ", "));
+    }
+    if (st.contains("spamReports") && st["spamReports"].is_object()) {
+        auto& sr = st["spamReports"];
+        int up = sr.value("upVotes", 0), down = sr.value("downVotes", 0);
+        bool spam = sr.value("isSpam", false);
+        res->kv("Spam reports", spam ? "marked as SPAM  (" + std::to_string(up) + " reports)" : up + down ? std::to_string(up) + " say spam · " + std::to_string(down) + " say not" : "none",
+                spam ? BAD : up > down ? WARN : OK, "", spam);
+    }
+    if (st.contains("lastSearched") && st["lastSearched"].is_number()) {
+        time_t t = (time_t)(st["lastSearched"].get<double>() / 1000);
+        tm lt{};
+        localtime_s(&lt, &t);
+        char b[32];
+        strftime(b, sizeof b, "%Y-%m-%d", &lt);
+        res->kv("Last looked up", b);
+    }
+    res->link("Comments and reports on hitta.se", r.url);
+    (void)opt;
 }
 
 ResultPtr hitta(const std::string& in, const Opt& opt) {

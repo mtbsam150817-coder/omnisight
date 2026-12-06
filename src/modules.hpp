@@ -1,5 +1,6 @@
 // OMNISIGHT v2 — result model, configuration and search modules.
 #pragma once
+#include <array>
 #include <functional>
 #include <memory>
 #include <string>
@@ -37,6 +38,7 @@ struct Config {
     std::string censys_token;   // Censys Platform personal access token
     std::string mapillary_token;   // Mapillary client token, for walking street-level photos
     std::string hibp_key;       // Have I Been Pwned API key (email searches)
+    std::string serpapi_key;    // SerpApi key: Google Lens results for pictures, inside the console
     std::string nmap_path, tshark_path, harvester_path, spiderfoot_path, voidaccess_path, netryx_path, python_path;
     void load();
     void save() const;
@@ -133,6 +135,12 @@ ResultPtr godseye(const std::string&, const Opt&);     // God's Eye View launche
 ResultPtr livemap(const std::string&, const Opt&);     // live world map in the console (livemap.cpp)
 ResultPtr satview(const std::string&, const Opt&);     // real satellite imagery in the console (satview.cpp)
 bool satview_run(double lat, double lon, const std::string& label, int zoom, bool own_screen);
+bool wire_view(const std::string& tshark, const std::string& file, const std::string& iface, const std::string& iface_label);   // Wireshark in the console (wireview.cpp)
+std::string tshark_path();    // tshark.exe, if Wireshark is installed
+std::string capture_path();   // a fresh .pcapng path for a live capture
+int show_picture(const std::string& bytes, int max_cols, int max_rows);   // a real picture in the console (sixel); rows used
+bool sixel_cells(int& cw, int& ch);                                        // sixel works here; cell size in pixels
+std::string sixel_rgb(std::vector<unsigned char>&& rgb, int w, int h, int colors, int vscale, const std::vector<std::array<int, 3>>& keep);
 ResultPtr darkweb(const std::string&, const Opt&);
 ResultPtr geolocate(const std::string&, const Opt&);
 

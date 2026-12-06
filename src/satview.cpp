@@ -8,6 +8,7 @@
 // layers for roads and place names. Keyless, attribution shown on screen. Google Earth itself
 // cannot be embedded in a console; g opens it in the browser at the same spot.
 #include <windows.h>
+#include <wincodec.h>
 
 #include <algorithm>
 #include <array>
@@ -51,10 +52,43 @@ struct Img {
     const unsigned char* at(int x, int y) const { return px.data() + ((size_t)y * w + x) * ch; }
 };
 
+// WebP, TIFF, HEIC and anything else Windows can open: its own imaging component (WIC)
+std::shared_ptr<Img> decode_wic(const std::string& data, int want) {
+    HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    std::shared_ptr<Img> im;
+    IWICImagingFactory* f = nullptr;
+    IWICStream* st = nullptr;
+    IWICBitmapDecoder* dec = nullptr;
+    IWICBitmapFrameDecode* fr = nullptr;
+    IWICFormatConverter* cv = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f))) &&
+        SUCCEEDED(f->CreateStream(&st)) &&
+        SUCCEEDED(st->InitializeFromMemory((BYTE*)data.data(), (DWORD)data.size())) &&
+        SUCCEEDED(f->CreateDecoderFromStream(st, nullptr, WICDecodeMetadataCacheOnDemand, &dec)) && SUCCEEDED(dec->GetFrame(0, &fr)) &&
+        SUCCEEDED(f->CreateFormatConverter(&cv)) &&
+        SUCCEEDED(cv->Initialize(fr, want == 4 ? GUID_WICPixelFormat32bppRGBA : GUID_WICPixelFormat24bppRGB, WICBitmapDitherTypeNone, nullptr, 0,
+                                 WICBitmapPaletteTypeCustom))) {
+        UINT w = 0, h = 0;
+        cv->GetSize(&w, &h);
+        if (w && h && (size_t)w * h < 200'000'000) {
+            im = std::make_shared<Img>();
+            im->w = (int)w;
+            im->h = (int)h;
+            im->ch = want;
+            im->px.resize((size_t)w * h * want);
+            if (FAILED(cv->CopyPixels(nullptr, w * want, (UINT)im->px.size(), im->px.data()))) im.reset();
+        }
+    }
+    for (IUnknown* u : std::initializer_list<IUnknown*>{cv, fr, dec, st, f})
+        if (u) u->Release();
+    if (SUCCEEDED(co)) CoUninitialize();
+    return im;
+}
+
 std::shared_ptr<Img> decode(const std::string& data, int want) {
     int w = 0, h = 0, comp = 0;
     unsigned char* raw = stbi_load_from_memory((const unsigned char*)data.data(), (int)data.size(), &w, &h, &comp, want);
-    if (!raw) return nullptr;
+    if (!raw) return data.size() > 16 ? decode_wic(data, want) : nullptr;
     auto im = std::make_shared<Img>();
     im->w = w;
     im->h = h;
@@ -1121,6 +1155,68 @@ void walk_run(Tiles& T, double& lat, double& lon, int cw, int ch, HANDLE hin, DW
 
 // The interactive viewer. own_screen: switch to the alternate screen here (false when another
 // full-screen view, like the live map, already did and will redraw itself afterwards).
+// A picture inside the console, sized to fit max_cols × max_rows cells and never enlarged.
+// Returns the rows it used (0 when the terminal cannot draw images or the bytes are no picture).
+int show_picture(const std::string& bytes, int max_cols, int max_rows) {
+    const Gfx& g = gfx();
+    if (!g.sixel || bytes.empty()) return 0;
+    auto src = decode(bytes, 3);
+    if (!src || !src->ok()) return 0;
+    double k = std::min({1.0, (double)max_cols * g.cw / src->w, (double)max_rows * g.ch / src->h});
+    int w = std::max(1, (int)(src->w * k)), h = std::max(1, (int)(src->h * k));
+    Img out;   // box filter when shrinking: every source pixel counts, so text and faces stay readable
+    out.w = w;
+    out.h = h;
+    out.px.assign((size_t)w * h * 3, 0);
+    for (int y = 0; y < h; y++) {
+        int y0 = (int)(y / k), y1 = std::max(y0 + 1, std::min(src->h, (int)((y + 1) / k)));
+        for (int x = 0; x < w; x++) {
+            int x0 = (int)(x / k), x1 = std::max(x0 + 1, std::min(src->w, (int)((x + 1) / k)));
+            long s[3] = {0, 0, 0}, n = 0;
+            for (int yy = y0; yy < y1; yy += std::max(1, (y1 - y0) / 4))
+                for (int xx = x0; xx < x1; xx += std::max(1, (x1 - x0) / 4), n++) {
+                    const unsigned char* q = src->at(xx, yy);
+                    s[0] += q[0]; s[1] += q[1]; s[2] += q[2];
+                }
+            unsigned char* o = out.at(x, y);
+            for (int c3 = 0; c3 < 3; c3++) o[c3] = (unsigned char)(s[c3] / std::max(1L, n));
+        }
+    }
+    int rows = (h + g.ch - 1) / g.ch;
+    std::string six = sixel(out, SixelOpt{});
+    std::lock_guard<std::mutex> lk(OUT_MX);
+    std::string pre(rows, '\n');   // make room first, so a picture at the bottom scrolls the text up, not itself
+    fputs(pre.c_str(), stdout);
+    fprintf(stdout, "\x1b[%dA\r    ", rows);
+    fwrite(six.data(), 1, six.size(), stdout);
+    fputs("\r\n", stdout);   // the terminal leaves the cursor on the picture's last row
+    fflush(stdout);
+    return rows;
+}
+
+// For the live map: can this terminal draw pictures, and how big is one cell in pixels.
+bool sixel_cells(int& cw, int& ch) {
+    const Gfx& g = gfx();
+    if (!g.sixel) return false;
+    cw = g.cw;
+    ch = g.ch;
+    query_cell(cw, ch);
+    return true;
+}
+
+// An RGB frame as sixel. `keep` colours always get an exact palette entry (icons stay true to colour).
+std::string sixel_rgb(std::vector<unsigned char>&& rgb, int w, int h, int colors, int vscale, const std::vector<std::array<int, 3>>& keep) {
+    Img p;
+    p.w = w;
+    p.h = h;
+    p.px = std::move(rgb);
+    Palette pal;
+    pal.build(p, std::max(2, std::min(256, colors) - (int)keep.size()));
+    for (auto& k : keep)
+        if (pal.rgb.size() < 256) pal.rgb.push_back(k);
+    return sixel(p, SixelOpt{256, false, vscale}, &pal);
+}
+
 bool satview_run(double lat, double lon, const std::string& label, int zoom, bool own_screen) {
     if (!console_input()) return false;
     View V;

@@ -891,6 +891,9 @@ static std::string human_bytes(long long b) {
     return s;
 }
 
+std::string tshark_path() { return find_tshark(); }
+std::string capture_path() { return fsx::join(temp_dir(), "capture_" + str::now_stamp() + ".pcapng"); }
+
 ResultPtr wireshark(const std::string& in, const Opt& opt) {
     std::string target = str::trim(in);
     if (target.size() > 1 && target.front() == '"' && target.back() == '"') target = target.substr(1, target.size() - 2);
@@ -909,9 +912,31 @@ ResultPtr wireshark(const std::string& in, const Opt& opt) {
         std::string out;
         fsx::run(quote(ts) + " -D", out, 30);
         res->section("Interfaces");
-        for (auto& l : str::split(out, '\n')) if (!str::trim(l).empty()) res->note(str::trim(l), TEXT);
-        std::string iface = ask(dim("Interface number:"));
+        std::map<std::string, std::string> labels;   // number → friendly name
+        for (auto& l : str::split(out, '\n')) {
+            std::string t = str::trim(l);
+            if (t.empty()) continue;
+            size_t dot = t.find(". "), par = t.rfind('(');
+            std::string num = dot != std::string::npos ? t.substr(0, dot) : "";
+            std::string name = par != std::string::npos && t.back() == ')' ? t.substr(par + 1, t.size() - par - 2) : t;
+            if (str::is_digits(num)) labels[num] = name;
+            bool remote = str::contains(name, "remote capture");
+            res->note(acc(pad(num, 3), true) + " " + (remote ? dim(name) : wht(name)), TEXT);
+        }
+        std::string iface = ask(dim("Interface number (Wi-Fi or Ethernet is usually the one you want):"));
         if (!str::is_digits(iface)) return res;
+        if (opt.interactive && console_input()) {   // Wireshark's three panes, live, in this console
+            target = fsx::join(temp_dir(), "capture_" + str::now_stamp() + ".pcapng");
+            if (wire_view(ts, target, iface, labels.count(iface) ? labels[iface] : "interface " + iface)) {
+                if (!fsx::is_file(target)) {
+                    res->note("Nothing was captured (Npcap missing or not allowed — try running as administrator).", BAD);
+                    return res;
+                }
+                res->target = target;
+                res->kv("Saved capture", target, OK);
+                goto analyse;
+            }
+        }
         std::string secs = ask(dim("Seconds to capture (default 20, max 600):"));
         int s = str::is_digits(secs) ? std::max(1, std::min(600, std::stoi(secs))) : 20;
         target = fsx::join(temp_dir(), "capture_" + str::now_stamp() + ".pcapng");
@@ -931,6 +956,8 @@ ResultPtr wireshark(const std::string& in, const Opt& opt) {
         res->note("Give a .pcap / .pcapng file path, or type  live  for a live capture.", BAD);
         return res;
     }
+    if (!ts.empty() && opt.interactive && console_input() && !QUIET) wire_view(ts, target, "", "");   // browse it like Wireshark first
+analyse:
     std::string data;
     PcapStats S;
     {
@@ -1343,7 +1370,7 @@ ResultPtr censys(const std::string& in, const Opt&) {
 
 // ── People & accounts: HIBP, holehe, Eyes, Phunter, GhostTrack, Mr.Holmes, Osintgram ──
 // holehe, Eyes and Phunter run as the real tools and their output becomes findings here.
-// Mr.Holmes and Osintgram are interactive programs, so they open in their own window.
+// Mr.Holmes runs right here in this console; Osintgram's server runs hidden in the background.
 // GhostTrack and Have I Been Pwned are built in.
 
 static std::wstring wide(const std::string& s) {
@@ -1401,11 +1428,79 @@ static ResultPtr need_install(ResultPtr res, const std::string& name, const std:
     return res;
 }
 
-// open a program in its own console window; the window stays open when it ends
+// Run an interactive program right here, in this console: it shares the screen and keyboard,
+// asks its own questions, and OMNISIGHT carries on when it ends (Ctrl+C stops it).
+static int run_here(const std::string& title, const std::string& cmd, const std::string& cwd) {
+    HANDLE hin = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode = 0;
+    bool got = GetConsoleMode(hin, &mode);
+    if (got) SetConsoleMode(hin, ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT | ENABLE_INSERT_MODE | ENABLE_QUICK_EDIT_MODE |
+                                     ENABLE_EXTENDED_FLAGS | 0x0200 /*VT input*/);
+    int w = width();
+    out("");
+    out("  " + acc("✿ " + title, true) + dim(" is running here — answer its questions below. Ctrl+C stops it; you come back to OMNISIGHT when it ends."));
+    out("  " + faint(std::string((size_t)std::max(10, w - 4), '-')));
+    std::wstring cl = wide("cmd.exe /d /s /c \"" + cmd + "\"");
+    std::wstring wd = wide(cwd);
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    DWORD code = (DWORD)-1;
+    if (CreateProcessW(nullptr, &cl[0], nullptr, nullptr, FALSE, 0, nullptr, wd.empty() ? nullptr : wd.c_str(), &si, &pi)) {
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    if (got) SetConsoleMode(hin, mode);
+    ui::CANCEL = false;
+    flush_keys();
+    out("\x1b[0m");
+    out("  " + faint(std::string((size_t)std::max(10, w - 4), '-')));
+    out("  " + acc("✿ ", true) + dim("Back in OMNISIGHT from ") + wht(title) + dim("."));
+    return (int)code;
+}
+
+// Servers (web apps) run hidden in the background and stop when OMNISIGHT closes: every one is
+// placed in a job object that ends its whole process tree with ours. Output goes to a log.
+static HANDLE server_job() {
+    static HANDLE j = [] {
+        HANDLE h = CreateJobObjectW(nullptr, nullptr);
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION li{};
+        li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (h) SetInformationJobObject(h, JobObjectExtendedLimitInformation, &li, sizeof li);
+        return h;
+    }();
+    return j;
+}
 static bool launch_window(const std::string& title, const std::string& cmd, const std::string& cwd) {
-    std::string args = "/k \"title " + title + " & " + cmd + "\"";
-    HINSTANCE h = ShellExecuteW(nullptr, L"open", L"cmd.exe", wide(args).c_str(), wide(cwd).c_str(), SW_SHOWNORMAL);
-    return (INT_PTR)h > 32;
+    std::string logdir = fsx::join(fsx::app_dir(), "data\\logs");
+    fsx::mkdirs(logdir);
+    std::string name = title;
+    for (auto& ch : name) if (!isalnum((unsigned char)ch)) ch = '_';
+    SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
+    HANDLE log = CreateFileW(wide(fsx::join(logdir, name + ".log")).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS,
+                             FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE nul = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = nul;
+    si.hStdOutput = si.hStdError = log;
+    PROCESS_INFORMATION pi{};
+    std::wstring cl = wide("cmd.exe /d /s /c \"" + cmd + "\"");
+    std::wstring wd = wide(cwd);
+    bool ok = CreateProcessW(nullptr, &cl[0], nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, wd.empty() ? nullptr : wd.c_str(),
+                             &si, &pi);
+    if (ok) {
+        if (server_job()) AssignProcessToJobObject(server_job(), pi.hProcess);
+        ResumeThread(pi.hThread);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    if (log != INVALID_HANDLE_VALUE) CloseHandle(log);
+    if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+    return ok;
 }
 static std::string dir_of(const std::string& f) { return f.substr(0, f.find_last_of("\\/")); }
 
@@ -1802,15 +1897,12 @@ ResultPtr phunter(const std::string& in, const Opt& opt) {
         show_tail(*res, out);
     }
     if (!file && opt.interactive && !QUIET) {
-        // these two drive a real browser and ask which one, so they run in their own window
+        // these two drive a real browser and ask which one: Phunter asks right here
         std::string v = str::lower(ask(dim(std::string("a check if it is linked to Amazon") +
                                            (str::starts(num, "+33") ? " · p owner in Pages Blanches (France)" : "") + " · Enter skip:")));
         std::string flag = v == "a" ? " -a " : v == "p" && str::starts(num, "+33") ? " -p " : "";
         if (!flag.empty()) {
-            if (launch_window("Phunter", py + " " + quote(ph) + flag + quote(num), dir_of(ph)))
-                res->note("Phunter opened in its own window — answer its browser question (c = Chrome, f = Firefox) there.", OK);
-            else
-                res->note("Windows would not open the Phunter window.", BAD);
+            if (run_here("Phunter", py + " " + quote(ph) + flag + quote(num), dir_of(ph)) == -1) res->note("Could not start Phunter.", BAD);
         }
     }
     res->pivots({{"Phunter on GitHub", "https://github.com/N0rz3/Phunter"},
@@ -1918,7 +2010,7 @@ ResultPtr ghosttrack(const std::string& in, const Opt& opt) {
     return res;
 }
 
-// ── Mr.Holmes (own window) ───────────────────────────────────────────────────
+// ── Mr.Holmes (runs here) ────────────────────────────────────────────────────
 ResultPtr holmes(const std::string& in, const Opt& opt) {
     std::string t = str::trim(in);
     auto res = std::make_shared<Result>("holmes", t.empty() ? "Mr.Holmes" : t);
@@ -1938,18 +2030,16 @@ ResultPtr holmes(const std::string& in, const Opt& opt) {
         res->note("Mr.Holmes is menu-driven: open it from the home screen (MH).", DIM);
         return res;
     }
-    if (confirm(wht("Open Mr.Holmes") + dim(" in its own window? It is menu-driven — pick the search there" +
-                                           std::string(t.empty() ? "." : " and enter: " + t)))) {
-        if (launch_window("Mr.Holmes", venv_python("venv-mrholmes") + " MrHolmes.py", dir_of(mh)))
-            res->note("Mr.Holmes is running in its own window. It saves its reports inside its own folder: " + dir_of(mh), OK);
-        else
-            res->note("Windows would not open the Mr.Holmes window.", BAD);
+    if (confirm(wht("Start Mr.Holmes") + dim(" here? It is menu-driven — pick the search in its menu" +
+                                            std::string(t.empty() ? "." : " and enter: " + t)))) {
+        if (run_here("Mr.Holmes", venv_python("venv-mrholmes") + " MrHolmes.py", dir_of(mh)) == -1) res->note("Could not start Mr.Holmes.", BAD);
+        else res->note("Mr.Holmes saves its reports inside its own folder: " + dir_of(mh), OK);
     }
     res->pivots({{"Mr.Holmes on GitHub", "https://github.com/Lucksi/Mr.Holmes"}, {"Mr.Holmes wiki", "https://github.com/Lucksi/Mr.Holmes/wiki"}});
     return res;
 }
 
-// ── Osintgram (own window + browser) ─────────────────────────────────────────
+// ── Osintgram (background server + browser) ─────────────────────────────────────────
 ResultPtr osintgram(const std::string& in, const Opt& opt) {
     std::string t = str::trim(in);
     if (!t.empty() && t[0] == '@') t = t.substr(1);
@@ -1973,9 +2063,9 @@ ResultPtr osintgram(const std::string& in, const Opt& opt) {
     }
     auto up = [&] { return http::get(url, 2, 20'000).status > 0; };
     bool running = up(), started = false;
-    if (!running && (started = confirm(wht("Start Osintgram") + dim(" (its server opens in a small window; close that window to stop it)?")))) {
+    if (!running && (started = confirm(wht("Start Osintgram") + dim(" (its server runs in the background until you close OMNISIGHT)?")))) {
         if (!launch_window("Osintgram server", venv_python("venv-osintgram") + " -m uvicorn src.web.app:app --host 127.0.0.1 --port 8000", root)) {
-            res->note("Windows would not open the Osintgram window.", BAD);
+            res->note("Could not start the Osintgram server.", BAD);
             return res;
         }
         Spinner sp("waiting for Osintgram to start");
@@ -1989,7 +2079,7 @@ ResultPtr osintgram(const std::string& in, const Opt& opt) {
         res->link("Osintgram", url, "open in your browser" + (t.empty() ? std::string() : " — search @" + t + " there"));
         res->note("Osintgram is open in your browser.", OK);
     } else if (started)
-        res->note("Osintgram did not answer on " + url + " — check its window for an error.", WARN);
+        res->note("Osintgram did not answer on " + url + " — its log: " + fsx::join(fsx::app_dir(), "data\\logs\\Osintgram_server.log"), WARN);
     std::vector<std::pair<std::string, std::string>> pv = {{"Osintgram on GitHub", "https://github.com/Datalux/Osintgram"}, {"HikerAPI", "https://hikerapi.com/"}};
     if (!t.empty()) pv.insert(pv.begin(), {"Instagram profile", "https://www.instagram.com/" + q(t) + "/"});
     res->pivots(pv);
@@ -2204,11 +2294,11 @@ ResultPtr reconng(const std::string& in, const Opt& opt) {
         if (!dom.empty()) res->note("Give a domain for the automatic run, or leave it blank to open recon-ng.", WARN);
         if (opt.interactive && !QUIET) {
             std::string v = str::lower(ask(dim("c open the recon-ng console · w open recon-web in your browser · Enter back:")));
-            if (v == "c" && launch_window("recon-ng", py + " recon-ng --no-analytics", root)) res->note("recon-ng is open in its own window.", OK);
+            if (v == "c") run_here("recon-ng", py + " recon-ng --no-analytics", root);
             if (v == "w" && launch_window("recon-web", py + " recon-web", root)) {
                 for (int i = 0; i < 30 && !tcp_open(5000); i++) std::this_thread::sleep_for(std::chrono::milliseconds(500));
                 fsx::open_url("http://127.0.0.1:5000");
-                res->note("recon-web is running; close its window to stop it.", OK);
+                res->note("recon-web runs in the background until you close OMNISIGHT.", OK);
             }
         }
         res->pivots({{"recon-ng wiki", "https://github.com/lanmaster53/recon-ng/wiki"}});
@@ -2291,11 +2381,11 @@ ResultPtr reconng(const std::string& in, const Opt& opt) {
     res->note("Workspace " + ws + " keeps these results; open it in the recon-ng console to go further (90+ modules, many need API keys).", FAINT);
     if (opt.interactive && !QUIET) {
         std::string v = str::lower(ask(dim("c continue in the recon-ng console (this workspace) · w recon-web · Enter done:")));
-        if (v == "c" && launch_window("recon-ng", py + " recon-ng --no-analytics -w " + ws, root)) res->note("recon-ng is open in its own window, in workspace " + ws + ".", OK);
+        if (v == "c") run_here("recon-ng (workspace " + ws + ")", py + " recon-ng --no-analytics -w " + ws, root);
         if (v == "w" && launch_window("recon-web", py + " recon-web", root)) {
             for (int i = 0; i < 30 && !tcp_open(5000); i++) std::this_thread::sleep_for(std::chrono::milliseconds(500));
             fsx::open_url("http://127.0.0.1:5000");
-            res->note("recon-web is running; close its window to stop it.", OK);
+            res->note("recon-web runs in the background until you close OMNISIGHT.", OK);
         }
     }
     res->pivots({{"recon-ng wiki", "https://github.com/lanmaster53/recon-ng/wiki"}});
@@ -2319,7 +2409,7 @@ bool godseye_start(std::string& err) {
         return false;
     }
     if (!launch_window("God's Eye View", "npm run dev", root)) {
-        err = "Windows would not open the God's Eye View window";
+        err = "Could not start God's Eye View";
         return false;
     }
     std::thread([url] {   // open the browser once the dev server answers
@@ -2340,7 +2430,7 @@ ResultPtr godseye(const std::string& in, const Opt& opt) {
         std::string v = str::lower(ask(dim("Enter open the console live map · 3 start the full 3D God's Eye View · q back:")));
         if (v == "3") {
             std::string err;
-            if (godseye_start(err)) res->note("God's Eye View is starting in its own window and opens in your browser (" "http://localhost:4173).", OK);
+            if (godseye_start(err)) res->note("God's Eye View is starting in the background and opens in your browser (" "http://localhost:4173).", OK);
             else res->note(err, WARN);
         } else
             return livemap(str::trim(in), opt);

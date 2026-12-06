@@ -324,7 +324,7 @@ static void first_run() {
               c("  theHarvester · SpiderFoot · VoidAccess · holehe · Eyes · Phunter", TEXT) + dim("   into tools\\"),
               c("  Mr.Holmes · Osintgram · Amass · recon-ng · God's Eye View · Netryx", TEXT) + dim("   next to OMNISIGHT"),
               "",
-              dim("It runs in its own window, so you can keep using OMNISIGHT meanwhile. Windows asks"),
+              dim("It runs in the background, so you can keep using OMNISIGHT meanwhile. Windows asks"),
               dim("for permission (UAC) for each system app: click Yes. In the Nmap installer keep Npcap"),
               dim("ticked. Takes 10–40 minutes; Netryx downloads several GB of AI models."),
               dim("Every module works without these — you can install later from Tool status (I)."),
@@ -335,7 +335,7 @@ static void first_run() {
         return;
     }
     std::string err;
-    if (run_installer(err)) out("  " + c("The installer is running in its own window.", OK) + dim(" Press I later to see what OMNISIGHT detected."));
+    if (start_background_install(err)) out("  " + c("Installing in the background.", OK) + dim(" Progress shows on the home screen's status line."));
     else out("  " + c("Could not start the installer: ", BAD) + c(err, TEXT));
 }
 }  // namespace setup
@@ -355,6 +355,7 @@ struct App {
             lib.load();
         }
         apply();
+        start_clock();
         std::thread([this] {
             auto r = http::get("https://api.ipify.org", 8);
             std::lock_guard<std::mutex> g(ip_mx);
@@ -384,8 +385,83 @@ struct App {
                " checks · " + str::fmt_int(lib.tools.size()) + " tools · " + std::to_string(mod::all().size()) + " modules";
     }
 
+    // ── Swedish time ─────────────────────────────────────────────────────────
+    // Stockholm: CET (UTC+1), summer time CEST (UTC+2) from the last Sunday of March to the last
+    // Sunday of October, switching at 01:00 UTC (the EU rule).
+    static SYSTEMTIME stockholm_now() {
+        FILETIME ft;
+        GetSystemTimeAsFileTime(&ft);
+        ULARGE_INTEGER u{{ft.dwLowDateTime, ft.dwHighDateTime}};
+        SYSTEMTIME st;
+        FileTimeToSystemTime(&ft, &st);
+        auto last_sunday = [](int year, int month) {   // day of month
+            int last = month == 3 ? 31 : 31;           // March and October both have 31 days
+            std::tm t{};
+            t.tm_year = year - 1900; t.tm_mon = month - 1; t.tm_mday = last; t.tm_hour = 12;
+            _mkgmtime(&t);
+            return last - t.tm_wday;
+        };
+        auto key = [](int mo, int d, int h) { return (mo * 100 + d) * 100 + h; };
+        int now = key(st.wMonth, st.wDay, st.wHour);
+        bool summer = now >= key(3, last_sunday(st.wYear, 3), 1) && now < key(10, last_sunday(st.wYear, 10), 1);
+        u.QuadPart += (ULONGLONG)(summer ? 2 : 1) * 3600ULL * 10000000ULL;
+        ft.dwLowDateTime = u.LowPart;
+        ft.dwHighDateTime = u.HighPart;
+        FileTimeToSystemTime(&ft, &st);
+        return st;
+    }
+    // HH:MM:SS in three-row block digits (25 columns), then a line with the day and date
+    static std::vector<std::string> clock_lines() {
+        static const char* D[10][3] = {{"█▀█", "█ █", "▀▀▀"}, {"▀█ ", " █ ", "▀▀▀"}, {"▀▀█", "█▀▀", "▀▀▀"}, {"▀▀█", " ▀█", "▀▀▀"},
+                                       {"█ █", "▀▀█", "  ▀"}, {"█▀▀", "▀▀█", "▀▀▀"}, {"█▀▀", "█▀█", "▀▀▀"}, {"▀▀█", "  █", "  ▀"},
+                                       {"█▀█", "█▀█", "▀▀▀"}, {"█▀█", "▀▀█", "▀▀▀"}};
+        static const char* COLON[3] = {"  ", "▀ ", "▀ "};
+        static const char* DAY[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+        static const char* MON[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+        SYSTEMTIME t = stockholm_now();
+        int v[6] = {t.wHour / 10, t.wHour % 10, t.wMinute / 10, t.wMinute % 10, t.wSecond / 10, t.wSecond % 10};
+        std::vector<std::string> rows(3);
+        for (int r = 0; r < 3; r++) {
+            std::string s;
+            for (int i = 0; i < 6; i++) {
+                s += D[v[i]][r];
+                if (i % 2 == 0) s += " ";
+                else if (i < 5) s += std::string(" ") + COLON[r];
+            }
+            rows[r] = gradient(s, ACCENT, WHITE, true);
+        }
+        char date[48];
+        snprintf(date, sizeof date, "%s %d %s %d", DAY[t.wDayOfWeek], t.wDay, MON[t.wMonth - 1], t.wYear);
+        rows.push_back(dim("Sweden  ") + c(date, TEXT));
+        return rows;
+    }
+    // where the clock sits on the home screen (1-based); 0 = not shown. A thread repaints it
+    // every second while the home prompt waits for input.
+    std::atomic<int> clock_row{0}, clock_col{0};
+    std::atomic<bool> at_home{false};
+    void start_clock() {
+        std::thread([this] {
+            for (;;) {
+                SYSTEMTIME st;
+                GetSystemTime(&st);
+                Sleep(1000 - st.wMilliseconds + 5);   // on the second
+                if (!at_home || !clock_row) continue;
+                auto rows = clock_lines();
+                std::string s = "\x1b" "7";
+                for (size_t i = 0; i < rows.size(); i++)
+                    s += "\x1b[" + std::to_string(clock_row + (int)i) + ";" + std::to_string(clock_col) + "H" + rows[i] + RESET;
+                s += "\x1b" "8";
+                std::lock_guard<std::mutex> g(OUT_MX);
+                if (!at_home) continue;
+                fputs(s.c_str(), stdout);
+                fflush(stdout);
+            }
+        }).detach();
+    }
+
     // ── home screen ──────────────────────────────────────────────────────────
     std::vector<std::string> header(int w, bool paths = true) {
+        clock_row = 0;
         auto eye = anim::eye_lines();
         auto cs = lookup::stats();
         int maxp = w - 34;
@@ -394,14 +470,11 @@ struct App {
         if (w >= anim::LOGO_W + 30) {   // wide: blossom-eye + block wordmark, facts alongside
             auto logo = anim::logo_lines();
             std::string sep = c("│ ", FAINT);
-            std::vector<std::string> info = {
-                acc("v" + std::string(VERSION), true) + dim("  OSINT console"),
-                wht(anim::TAGLINE),
-                dim("Sherlock  ") + c(std::to_string(cs.sherlock), TEXT),
-                dim("Maigret   ") + c(str::fmt_int(cs.maigret), TEXT),
-                dim("Consensus ") + c(str::fmt_int(cs.consensus + cs.user_rules + cs.email_rules), TEXT),
-                dim("Library   ") + c(str::fmt_int(lib.tools.size()) + " tools", TEXT),
-            };
+            auto clk = clock_lines();   // the database counts live on the status line now
+            std::vector<std::string> info = {acc("v" + std::string(VERSION), true) + dim("  OSINT console"), wht(anim::TAGLINE),
+                                             clk[0], clk[1], clk[2], clk[3]};
+            clock_row = 4;                        // box top on row 1, logo rows from 2: the digits are logo rows 2–4
+            clock_col = 4 + anim::LOGO_W + 4;     // " │ " + logo + "  │ "
             std::vector<std::string> rows;
             for (size_t i = 0; i < logo.size(); i++) rows.push_back(logo[i] + "  " + sep + info[i]);
             int half = (w - 26) / 2;
@@ -429,7 +502,7 @@ struct App {
         // the bot hint folded into the input box; shorter windows drop the paths and the reminder.
         int tc, th;
         term_size(tc, th);
-        bool roomy = th >= 34, reminder = th >= 30, paths = th >= 29;
+        bool roomy = th >= 32, paths = th >= 29;
         int col = (w - 2) / 3;
         struct Item { const char* k; const char* name; const char* desc; };
         static const std::vector<Item> c1 = {{"1", "Username", "Sherlock+Maigret+…"}, {"2", "Email", "MX, sites, leaks"},
@@ -454,7 +527,7 @@ struct App {
                                              {"U", "Update data", "Refresh databases"}, {"0", "Exit", "End session"}};
         auto item = [&](const Item& it) {
             int dw = col - 19;
-            return " " + acc(it.k, true) + (it.k[1] ? " " : "  ") + wht(pad(it.name, 15)) + (dw > 4 ? dim(trunc(it.desc, dw)) : "");
+            return " " + acc(it.k, true) + (it.k[1] ? " " : "  ") + wht(pad(it.name, 15)) + (dw > 4 ? faint(trunc(it.desc, dw)) : "");
         };
         std::vector<std::string> lines = header(w, paths);
         lines.push_back(pad(" " + acc("✿ ", true) + wht("Core search", true), col) + pad(" " + acc("✿ ", true) + wht("Recon arsenal", true), col) +
@@ -469,47 +542,39 @@ struct App {
             std::string c = i < c3.size() ? item(c3[i]) : (i == c3.size() ? " " + res_line : "");
             lines.push_back(pad(trunc_ansi(a, col), col) + pad(trunc_ansi(b, col), col) + c);
         }
-        std::string depth = std::to_string(CONF.bot_depth);
-        std::string inbox_title = "Username, email, phone, domain, IP, URL, wallet, file or full name · / commands";
-        if (roomy) {
-            lines.push_back("");
-            auto botbox = box({wht("Type anything below", true) + dim(" → every source, every lead (depth " + depth + "), one merged profile + link graph")},
-                              w, "✿ Search-everything bot", ACCENT, WHITE);
-            lines.insert(lines.end(), botbox.begin(), botbox.end());
-        } else
-            inbox_title = "✿ Search everything: username, email, phone, domain, IP, URL, wallet, file, name → every lead (depth " + depth + ") · / commands";
-        if (reminder)
-            lines.push_back(" " + c("Verify every finding.", WARN) + dim(" Lawful, ethical use only · scan only what you are authorised to test."));
-        auto inbox = box({acc("›", true) + " "}, w, trunc(inbox_title, w - 8), ACCENT, DIM);
+        // one prompt, one status line
+        if (roomy) lines.push_back("");
+        std::string inbox_title = "Type anything to search everything  \xc2\xb7  or a key above  \xc2\xb7  / for commands";
+        auto inbox = box({acc("›", true) + " "}, w, inbox_title, ACCENT, DIM);
         lines.insert(lines.end(), inbox.begin(), inbox.end());
         int up = (int)std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-        char sess[48];
-        snprintf(sess, sizeof sess, "Session %02d:%02d:%02d", up / 3600, up % 3600 / 60, up % 60);
-        std::string s1l = " " + acc("[●]") + acc(" Status: ") + c(trunc(status, w / 2), TEXT);
+        char sess[32];
+        snprintf(sess, sizeof sess, "%02d:%02d:%02d", up / 3600, up % 3600 / 60, up % 60);
+        std::string dot = dim("  \xc2\xb7  ");
+        std::string left = " " + acc("\xe2\x97\x8f ", true) + c(trunc(status, w / 3), TEXT) + dot + dim("Session ") + c(sess, TEXT) + dot + dim("IP ") +
+                           c(shown_ip(), TEXT) + dot + dim("Shodan ") + (CONF.shodan_key.empty() ? dim("\xe2\x80\x94") : c("\xe2\x9c\x93", OK)) + dot +
+                           dim("Proxy ") + (CONF.proxy.empty() ? dim("off") : c("on", OK));
         std::string pending = upd::ready();
         std::string inst = setup::install_progress();
-        std::string s1r = !pending.empty() ? c("v" + pending + " ready — restart", OK)
-                          : !inst.empty()  ? c(trunc(inst, std::max(20, w / 2 - 22)), setup::bg_running() ? WARN : OK) + dim("  v" + std::string(VERSION))
-                                           : dim("v" + std::string(VERSION));
-        std::string mid = dim(sess);
-        std::string s2l = " " + acc("Public IP: ") + c(shown_ip(), TEXT) + dim("   Shodan key: ") + (CONF.shodan_key.empty() ? dim("none") : c("set", OK));
-        std::string s2r = acc("Proxy: ") + (CONF.proxy.empty() ? dim("off") : c("on", OK));
-        int gap1 = w - (int)vlen(s1l) - (int)vlen(s1r);
-        int lpad = std::max(1, (gap1 - (int)vlen(mid)) / 2);
-        lines.push_back(s1l + std::string(lpad, ' ') + mid + std::string(std::max(1, gap1 - lpad - (int)vlen(mid)), ' ') + s1r);
-        lines.push_back(s2l + std::string(std::max(1, w - (int)vlen(s2l) - (int)vlen(s2r)), ' ') + s2r);
+        std::string right = !pending.empty() ? c("v" + pending + " ready \xe2\x80\x94 restart", OK)
+                            : !inst.empty()  ? c(trunc(inst, std::max(20, w / 3)), setup::bg_running() ? WARN : OK)
+                                             : faint("lawful use only \xc2\xb7 ") + dim("v" + std::string(VERSION));
+        if ((int)vlen(left) + (int)vlen(right) + 2 > w) left = trunc_ansi(left, std::max(10, w - (int)vlen(right) - 2));
+        lines.push_back(left + std::string(std::max(1, w - (int)vlen(left) - (int)vlen(right)), ' ') + right);
         clear();
         {
             std::lock_guard<std::mutex> g(OUT_MX);
             std::string all = str::join(lines, "\n");
             fputs(all.c_str(), stdout);
-            if (console_input()) fputs("\x1b[3A\x1b[6G", stdout);
+            if (console_input()) fputs("\x1b[2A\x1b[6G", stdout);   // into the prompt box
             else fputs("\n", stdout);
             fputs(SHOW, stdout);
             fputs(fg(WHITE).c_str(), stdout);
             fflush(stdout);
         }
+        at_home = console_input();   // the clock ticks while the prompt waits
         std::string v = str::trim(read_line());
+        at_home = false;
         if (input_eof() && v.empty()) v = "0";
         out(RESET);
         return v;
@@ -525,11 +590,11 @@ struct App {
     void run(const std::string& kind, std::string target = "") {
         const mod::Module* m = mod::get(kind);
         if (!m) return;
-        if (target.empty() && kind != "holmes" && kind != "osintgram" && kind != "godseye") {   // those two take their target in their own window
+        if (target.empty() && kind != "holmes" && kind != "osintgram" && kind != "godseye") {   // those ask for their target themselves
             clear();
             outl(box({acc(m->name, true) + dim("  ·  " + m->desc)}, width()));
             static const std::map<std::string, std::string> hint = {
-                {"image", "local file path or image URL"}, {"dorks", "domain, name or keyword"}, {"url", "URL or hostname"},
+                {"image", "drag pictures or files here, or a path / image URL"}, {"dorks", "domain, name or keyword"}, {"url", "URL or hostname"},
                 {"harvester", "domain"}, {"spiderfoot", "target: domain, IP, email, username or name"},
                 {"nmap", "host or IP you are authorised to scan"}, {"wireshark", ".pcap/.pcapng path, or  live"},
                 {"shodan", "IP address or domain"}, {"censys", "IP address, domain or certificate SHA-256"}, {"darkweb", "email, domain, username, IP or keyword"},
@@ -538,7 +603,7 @@ struct App {
                 {"hibp", "email address, domain, latest — or p to check a password"}, {"holehe", "email address"},
                 {"eyes", "email address"}, {"phunter", "phone number with +country code, or a .txt of numbers"},
                 {"ghosttrack", "IP address, phone number, username — or me for your own IP"},
-                {"holmes", "target to search (optional — Mr.Holmes asks again in its window)"},
+                {"holmes", "target to search (optional — Mr.Holmes asks again in its menu)"},
                 {"osintgram", "Instagram username (optional)"}, {"amass", "domain"},
                 {"reconng", "domain (blank = open the recon-ng console)"}, {"livemap", "place or  lat, lon  to fly to (blank = whole world)"}, {"satview", "place, address or  lat, lon"}};
             auto it = hint.find(kind);
@@ -903,12 +968,97 @@ struct App {
         if (str::lower(ask(dim("Open the export folder? [Y/n]"))) != "n") fsx::open_url(files[2]);
     }
 
+    // ── API keys: what each unlocks, what it costs, and how to get it, step by step ──
+    static constexpr const char* KEY_VIDEO = "https://youtu.be/IufY6PKsZSw";   // the video tutorial (5 min, all five keys)
+    struct KeyGuide {
+        const char* name;
+        std::string* value;
+        const char* unlocks;
+        const char* cost;
+        const char* url;
+        std::vector<const char*> steps;
+    };
+    std::vector<KeyGuide> key_guides() {
+        return {
+            {"Shodan API key", &CONF.shodan_key, "Shodan module (X): open ports, services, CVEs for an IP or domain",
+             "Free account works for host lookups; full search needs the one-time Membership (often discounted around Black Friday)",
+             "https://account.shodan.io/register",
+             {"Open account.shodan.io/register (o opens it) and make an account with your email.",
+              "Click the confirmation link Shodan emails you, then log in.",
+              "You land on account.shodan.io: your API Key is at the top of the Overview page. Click Show.",
+              "Copy the key (Ctrl+C), come back here and press p to paste it."}},
+            {"Censys access token", &CONF.censys_token, "Censys module (Y): hosts, services and certificates",
+             "Free tier with a monthly credit allowance; paid plans for more",
+             "https://accounts.censys.io/register",
+             {"Open accounts.censys.io/register (o opens it), sign up and confirm your email.",
+              "Log in at platform.censys.io.",
+              "Click your account (top right) \xe2\x86\x92 Personal Access Tokens \xe2\x86\x92 Create new token. Give it any name.",
+              "Copy the token right away (Censys shows it only once), then press p here to paste it."}},
+            {"Have I Been Pwned key", &CONF.hibp_key, "HaveIBeenPwned module (J): which breaches an email address is in",
+             "Paid: a monthly subscription (the cheapest plan is enough). Password checks need no key and stay free",
+             "https://haveibeenpwned.com/API/Key",
+             {"Open haveibeenpwned.com/API/Key (o opens it) and enter your email address.",
+              "Click the verification link HIBP emails you.",
+              "Pick the smallest subscription and pay with a card on their checkout page.",
+              "Your key shows on the API dashboard. Copy it and press p here."}},
+            {"Mapillary token", &CONF.mapillary_token, "Satellite view (SV): Space walks the streets in real street-level photos",
+             "Free", "https://www.mapillary.com/dashboard/developers",
+             {"Open mapillary.com/dashboard/developers (o opens it) and log in, or sign up for free.",
+              "Click Register application. Name: OMNISIGHT. Description, company and website: anything.",
+              "Redirect URL: http://localhost. Allow: turn on READ only. Click Register.",
+              "In the app list, click View under Access Token. Copy the value (it starts with MLY|) and press p here."}},
+            {"SerpApi key (Google Lens)", &CONF.serpapi_key, "Image / File (7): Google Lens matches and identical pictures, shown right in the console",
+             "Free plan with a monthly number of searches; paid plans for more", "https://serpapi.com/users/sign_up",
+             {"Open serpapi.com/users/sign_up (o opens it) and sign up with email or Google.",
+              "Verify your email (and phone, if SerpApi asks).",
+              "Open serpapi.com/manage-api-key: your Private API Key is shown there.",
+              "Copy it and press p here."}},
+        };
+    }
+    void key_guide(KeyGuide& g) {
+        for (;;) {
+            clear();
+            int w = width();
+            std::vector<std::string> rows = {
+                dim("Unlocks  ") + c(g.unlocks, TEXT),
+                dim("Cost     ") + c(g.cost, TEXT),
+                dim("Status   ") + (g.value->empty() ? c("not set", WARN) : c("set \xe2\x9c\x93", OK)),
+                "",
+            };
+            for (size_t i = 0; i < g.steps.size(); i++) rows.push_back(acc(" " + std::to_string(i + 1) + " ", true) + " " + wht(g.steps[i]));
+            rows.push_back("");
+            rows.push_back(acc("\xe2\x96\xb6", true) + " " + wht("Video tutorial") + dim("  press v  \xc2\xb7  ") + href(KEY_VIDEO, c(KEY_VIDEO, {140, 200, 255})));
+            rows.push_back(dim("OMNISIGHT keeps the key in its own settings file on this PC and sends it only to that service."));
+            outl(box(rows, w, std::string("How to get your ") + g.name));
+            std::string v = str::lower(ask(dim("o open the page · v watch the video · p paste the key · x remove it · Enter back:")));
+            if (v.empty() || v == "q") return;
+            if (v == "o") fsx::open_url(g.url);
+            else if (v == "v") fsx::open_url(KEY_VIDEO);
+            else if (v == "p") {
+                std::string k = ask_secret(dim(std::string("Paste your ") + g.name + " (Ctrl+V or right-click, then Enter):"));
+                if (!k.empty()) {
+                    *g.value = k;
+                    CONF.save();
+                    out("  " + c("Saved.", OK));
+                    pause();
+                }
+            } else if (v == "x") {
+                g.value->clear();
+                CONF.save();
+            }
+        }
+    }
+
     // ── tools status ─────────────────────────────────────────────────────────
     void tool_status() {
         for (;;) {
             clear();
             int w = width();
-            auto ts = mod::tool_status();
+            auto all_ts = mod::tool_status();
+            std::vector<mod::ToolInfo> ts;   // programs here; API keys get their own section with guides
+            for (auto& t : all_ts)
+                if (t.install.rfind("Settings", 0) != 0) ts.push_back(t);
+            auto guides = key_guides();
             std::vector<std::string> rows;
             for (size_t i = 0; i < ts.size(); i++) {
                 auto& t = ts[i];
@@ -917,16 +1067,29 @@ struct App {
                 if (!ok) rows.push_back("     " + dim(trunc(t.install, w - 10)));
             }
             rows.push_back("");
+            rows.push_back(wht("API keys", true) + dim("  \xc2\xb7  type g and the number for a step-by-step guide (g1 \xe2\x80\xa6 g" + std::to_string(guides.size()) + ")"));
+            for (size_t i = 0; i < guides.size(); i++)
+                rows.push_back(acc("g" + std::to_string(i + 1), true) + " " + wht(pad(guides[i].name, 26)) +
+                               (guides[i].value->empty() ? c("\xe2\x9c\x97 not set", WARN) : c("\xe2\x9c\x93 set", OK)) + dim("   " + trunc(guides[i].unlocks, w - 50)));
+            rows.push_back(acc("v ", true) + " " + wht(pad("\xe2\x96\xb6 Video tutorial", 26)) + dim("how to get every key, step by step (5 min)  ") + href(KEY_VIDEO, c("youtu.be", {140, 200, 255})));
+            rows.push_back("");
             rows.push_back(dim("Every module still works without these — OMNISIGHT falls back to its built-in engines."));
-            rows.push_back(wht("Install everything at once: ") + acc("type i") + dim(" (runs the installer in its own window; safe to repeat)."));
+            rows.push_back(wht("Install everything at once: ") + acc("type i") + dim(" (installs in the background; safe to repeat)."));
             outl(box(rows, w, "Recon arsenal · external tools"));
-            std::string v = str::lower(ask(dim("i install everything · c# copy install command · o# open project page · Enter back · q menu:")));
+            std::string v = str::lower(ask(dim("i install everything · g# key guide · v video tutorial · c# copy install command · o# open project page · Enter back · q menu:")));
             if (v.empty()) return;
+            if (v == "v") { fsx::open_url(KEY_VIDEO); continue; }
+            if (v.size() > 1 && v[0] == 'g' && str::is_digits(v.substr(1))) {
+                int i = std::stoi(v.substr(1)) - 1;
+                if (i >= 0 && i < (int)guides.size()) key_guide(guides[i]);
+                continue;
+            }
             if (v == "i") {
                 std::string err;
                 if (setup::bg_running()) out("  " + c("The installer is already running in the background: ", WARN) + c(setup::install_progress(), TEXT) +
                                              dim("  (log: data\\install.log)"));
-                else if (setup::run_installer(err)) out("  " + c("The installer is running in its own window.", OK) + dim(" Come back here when it finishes."));
+                else if (setup::start_background_install(err))   // hidden, like the first-start install; progress on the status line
+                    out("  " + c("Installing in the background.", OK) + dim(" Progress shows on the home screen's status line (log: data\\install.log)."));
                 else out("  " + c("Could not start the installer: ", BAD) + c(err, TEXT));
                 pause();
                 continue;
@@ -968,6 +1131,7 @@ struct App {
                 row("H", "Have I Been Pwned key", CONF.hibp_key.empty() ? dim("none  (needed for email searches: haveibeenpwned.com/API/Key)") : c("set", OK)),
                 row("Y", "Censys access token", CONF.censys_token.empty() ? dim("none  (free token: accounts.censys.io)") : c("set", OK)),
                 row("W", "Mapillary token", CONF.mapillary_token.empty() ? dim("none  (free, for walking street photos: mapillary.com/dashboard/developers)") : c("set", OK)),
+                row("G", "Google Lens (SerpApi) key", CONF.serpapi_key.empty() ? dim("none  (free plan: serpapi.com â guide in Tool status, g5)") : c("set", OK)),
                 row("T", "External tool paths", dim("Nmap, tshark, theHarvester, SpiderFoot, VoidAccess, Netryx, Python")),
                 row("A", "Automatic updates", on(CONF.auto_update)),
                 row("B", "Update source", CONF.update_url.empty() ? dim("not set") : wht(trunc(CONF.update_url, 54))),
@@ -996,17 +1160,20 @@ struct App {
             else if (v == "n") CONF.nsfw = !CONF.nsfw;
             else if (v == "p") num("Parallel lookups (8-128):", 8, 128, CONF.lookup_threads);
             else if (v == "k") {
-                std::string x = ask(dim("Paste your Shodan API key (blank = remove):"), false);
+                std::string x = ask_secret(dim("Paste your Shodan API key (blank = remove):"));
                 CONF.shodan_key = str::trim(x);
             } else if (v == "h") {
-                std::string x = ask(dim("Paste your Have I Been Pwned API key (blank = remove):"), false);
+                std::string x = ask_secret(dim("Paste your Have I Been Pwned API key (blank = remove):"));
                 CONF.hibp_key = str::trim(x);
             } else if (v == "y") {
-                std::string x = ask(dim("Paste your Censys personal access token (blank = remove):"), false);
+                std::string x = ask_secret(dim("Paste your Censys personal access token (blank = remove):"));
                 CONF.censys_token = str::trim(x);
             } else if (v == "w") {
                 std::string x = ask_secret(dim("Paste your Mapillary access token (Ctrl+V or right-click; blank = remove):"));
                 CONF.mapillary_token = str::trim(x);
+            } else if (v == "g") {
+                std::string x = ask_secret(dim("Paste your SerpApi key, for Google Lens results (blank = remove):"));
+                CONF.serpapi_key = str::trim(x);
             } else if (v == "t") tool_paths();
             else if (v == "a") CONF.auto_update = !CONF.auto_update;
             else if (v == "i") CONF.auto_install = !CONF.auto_install;
@@ -1058,7 +1225,7 @@ struct App {
             {"/shodan <ip|domain>", "Shodan exposure & CVEs"}, {"/censys <ip|domain|sha256>", "Censys hosts, services, certificates"},
             {"/hibp <email|domain|p>", "Have I Been Pwned breaches, pastes, password check"}, {"/holehe <email>", "holehe: sites with an account on the email"},
             {"/eyes <email>", "Eyes: accounts and profile details"}, {"/phunter <+number>", "Phunter phone intelligence"},
-            {"/ghosttrack <ip|user|me>", "GhostTrack IP / phone / username tracker"}, {"/holmes", "open Mr.Holmes in its own window"},
+            {"/ghosttrack <ip|user|me>", "GhostTrack IP / phone / username tracker"}, {"/holmes", "run Mr.Holmes here"},
             {"/osintgram [user]", "open the Osintgram web app"}, {"/amass <domain>", "OWASP Amass attack-surface mapping"},
             {"/recon <domain>", "recon-ng modules on a domain, or its console"}, {"/map [place]", "live map: flights, ships, satellites, quakes"}, {"/sat <place>", "real satellite imagery of a place, in the console"},
             {"/godseye", "God's Eye View: console map or full 3D"}, {"/darkweb <target>", "Stealer logs, leaks, ransomware"},
@@ -1285,16 +1452,99 @@ static bool hop_to_windows_terminal(int argc, char** argv) {
 
 int gui_main();   // gui.cpp: the optional windowed front end (omnisight.exe --window)
 
+// omnisight.exe --selftest <report.txt>: every module against public test targets, silently;
+// the report lists time, findings and the module's own notes, never the findings themselves.
+static int selftest(const std::string& path) {
+    struct Case { const char* kind; const char* target; };
+    static const Case cases[] = {
+        {"web", "OpenStreetMap"}, {"username", "torvalds"}, {"email", "noreply@github.com"}, {"phone", "+46 8 405 10 00"},
+        {"domain", "example.com"}, {"ip", "1.1.1.1"}, {"url", "https://example.com"},
+        {"image", "https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.jpg"}, {"crypto", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"},
+        {"dorks", "example.com"}, {"hitta", "Anna Svensson, Malmo"}, {"hibp", "latest"}, {"holehe", "noreply@github.com"},
+        {"eyes", "noreply@github.com"}, {"phunter", "+46 8 405 10 00"}, {"ghosttrack", "1.1.1.1"}, {"harvester", "example.com"},
+        {"nmap", "scanme.nmap.org"}, {"wireshark", "test.pcap"}, {"shodan", "1.1.1.1"}, {"censys", "1.1.1.1"}, {"amass", "example.com"},
+        {"darkweb", "example.com"}, {"geolocate", "59.3293, 18.0686"}, {"satview", "Stockholm"}};
+    FILE* f = fopen(path.c_str(), "w");
+    if (!f) return 1;
+    QUIET = true;
+    mod::Opt opt;
+    opt.interactive = false;
+    for (auto& cs : cases) {
+        const mod::Module* m = mod::get(cs.kind);
+        if (!m) { fprintf(f, "%-11s MISSING module\n", cs.kind); continue; }
+        auto t0 = std::chrono::steady_clock::now();
+        std::string state = "ok", err;
+        size_t findings = 0, hits = 0;
+        std::vector<std::string> notes;
+        auto res = std::make_shared<ResultPtr>();
+        auto done = std::make_shared<std::atomic<bool>>(false);
+        auto ex = std::make_shared<std::string>();
+        std::thread th([m, cs, opt, res, done, ex] {
+            try { *res = m->fn(cs.target, opt); } catch (std::exception& e) { *ex = e.what(); } catch (...) { *ex = "unknown exception"; }
+            *done = true;
+        });
+        while (!*done && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(240)) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        if (!*done) { th.detach(); state = "TIMEOUT"; }
+        else {
+            th.join();
+            if (!ex->empty()) { state = "EXCEPTION"; err = *ex; }
+            else if (*res) {
+                findings = (*res)->findings.size();
+                hits = (*res)->hits;
+                for (auto& n : (*res)->notes) notes.push_back(n.second);
+                if (findings == 0) state = "EMPTY";
+            } else state = "NULL";
+        }
+        fprintf(f, "%-11s %-9s %6.1fs  findings %3zu  hits %3zu  %s\n", cs.kind, state.c_str(), secs, findings, hits, err.c_str());
+        for (size_t i = 0; i < notes.size() && i < 6; i++) fprintf(f, "              note: %s\n", strip_ansi(notes[i]).substr(0, 160).c_str());
+        fflush(f);
+    }
+    fclose(f);
+    QUIET = false;
+    return 0;
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; i++)
         if (std::string(argv[i]) == "--window") {
             FreeConsole();   // the window needs no console behind it
             return gui_main();
         }
+    for (int i = 1; i + 1 < argc; i++)
+        if (std::string(argv[i]) == "--selftest") {
+            CONF.load();
+            return selftest(argv[i + 1]);
+        }
     if (hop_to_windows_terminal(argc, argv)) return 0;
     enable_vt();
     ui::gfx();   // ask the terminal what it can draw now, while the screen is still empty
     CONF.load();
+    for (int i = 1; i + 1 < argc; i++)   // omnisight.exe --wire capture.pcapng | --wire live [interface#]: Wireshark in the console
+        if (std::string(argv[i]) == "--wire") {
+            CONF.apply();
+            std::string what = argv[i + 1];
+            if (str::lower(what) == "live" && i + 2 < argc && str::is_digits(argv[i + 2])) {
+                std::string ts = mod::tshark_path();
+                std::string file = mod::capture_path();
+                if (ts.empty() || !mod::wire_view(ts, file, argv[i + 2], "interface " + std::string(argv[i + 2]))) out("  tshark/sharkd not found — install Wireshark.");
+            } else {
+                mod::Opt o;
+                o.interactive = true;
+                auto r = mod::wireshark(what, o);
+            }
+            out(std::string(RESET) + SHOW);
+            return 0;
+        }
+    for (int i = 1; i < argc; i++)   // omnisight.exe --map ["place"]: straight into the live map
+        if (std::string(argv[i]) == "--map") {
+            CONF.apply();
+            mod::Opt o;
+            o.interactive = true;
+            mod::livemap(i + 1 < argc ? argv[i + 1] : "", o);
+            out(std::string(RESET) + SHOW);
+            return 0;
+        }
     for (int i = 1; i + 1 < argc; i++)   // omnisight.exe --sat "place": straight into the satellite view
         if (std::string(argv[i]) == "--sat") {
             CONF.apply();

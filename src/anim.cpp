@@ -1059,10 +1059,11 @@ void play(const std::function<std::string()>& stats) {
         Frame prev(W, H);
         bool first = true;
         auto start = clk::now();
+        const double SPEED = 1.5;   // the film plays at 1.5x: film time runs ahead of the clock
         double last = 0, t;
-        while ((t = secs(start)) < FILM_END) {
+        while ((t = secs(start) * SPEED) < FILM_END) {
             auto t0 = clk::now();
-            double dt = std::min(0.05, t - last);
+            double dt = std::min(0.05 * SPEED, t - last);
             last = t;
             Frame f(W, H);
             film_frame(cv, film, t, dt, f, 0, 0);
@@ -1077,7 +1078,8 @@ void play(const std::function<std::string()>& stats) {
     }
     if (const char* p = getenv("OMNISIGHT_FPS")) {   // optional measurement: OMNISIGHT_FPS=<file>
         if (FILE* fp = fopen(p, "w")) {
-            fprintf(fp, "%ld frames in %.2fs = %.1f fps (%dx%d)\n", frames, ran, ran > 0 ? frames / ran : 0.0, W, H);
+            double real = ran / 1.5;   // ran is film time
+            fprintf(fp, "%ld frames in %.2fs = %.1f fps (%dx%d)\n", frames, real, real > 0 ? frames / real : 0.0, W, H);
             fclose(fp);
         }
     }

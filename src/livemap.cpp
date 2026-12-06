@@ -451,6 +451,127 @@ const char* arrow(double hdg) {
     return A[((int)std::lround(hdg / 45.0)) & 7];
 }
 
+// ── icons: small pictures drawn over the pixel map (sixel terminals) ─────────
+// Each shape is a test on unit coordinates (x right, y down, nose towards y = -1). A sprite is
+// that shape rendered once per size and heading (4×4 supersampled), plus a 1-pixel dark outline
+// so it stands out on any ground.
+enum Shape { S_PLANE, S_SHIP, S_SAT, S_RING, S_FLAME, S_VOLCANO, S_STORM, S_ICE, S_EVENT, S_PIN, S_HALO };
+
+bool inside(Shape s, double x, double y) {
+    double ax = std::fabs(x), r = std::sqrt(x * x + y * y);
+    switch (s) {
+        case S_PLANE: {
+            bool body = y > -0.98 && y < 0.88 && ax < (y < -0.68 ? 0.13 * std::sqrt(std::max(0.0, (y + 0.98) / 0.3)) : 0.13);
+            bool wing = ax < 0.96 && y > -0.22 + 0.42 * ax && y < 0.06 + 0.28 * ax;
+            bool tail = ax < 0.42 && y > 0.58 + 0.38 * ax && y < 0.82 + 0.1 * ax;
+            return body || wing || tail;
+        }
+        case S_SHIP: {
+            if (y < -0.95 || y > 0.9) return false;
+            double w = y < -0.25 ? 0.4 * std::sqrt((y + 0.95) / 0.7) : 0.4;
+            return ax < w;
+        }
+        case S_SAT: {   // drawn turned 30°
+            double c = std::cos(0.52), si = std::sin(0.52), u = x * c + y * si, v = -x * si + y * c, au = std::fabs(u), av = std::fabs(v);
+            return (au < 0.22 && av < 0.22) || (au > 0.34 && au < 0.98 && av < 0.17) || (au < 0.98 && av < 0.04);
+        }
+        case S_RING: return (r > 0.8 && r < 1.0) || (r > 0.42 && r < 0.58) || r < 0.18;
+        case S_FLAME: {
+            bool bulb = x * x + (y - 0.35) * (y - 0.35) < 0.5 * 0.5;
+            bool tip = y > -0.98 && y < 0.35 && ax < 0.5 * (y + 0.98) / 1.33 + 0.04 * std::sin((y + 1) * 9);
+            return bulb || tip;
+        }
+        case S_VOLCANO: {
+            bool cone = y > -0.45 && y < 0.85 && ax < 0.18 + (y + 0.45) * 0.68;
+            bool plume = (x - 0.05) * (x - 0.05) + (y + 0.7) * (y + 0.7) < 0.22 * 0.22;
+            return cone || plume;
+        }
+        case S_STORM: {
+            if (r > 0.3 && r < 0.55) return true;
+            double a = std::atan2(y, x);
+            return r >= 0.55 && r < 1.0 && ((a > -1.6 && a < -0.2 && r < 0.55 + (a + 1.6) * 0.32) || (a > 1.55 && a < 2.95 && r < 0.55 + (a - 1.55) * 0.32));
+        }
+        case S_ICE: {
+            for (int k = 0; k < 3; k++) {
+                double a = k * PI / 3, u = x * std::cos(a) + y * std::sin(a), v = -x * std::sin(a) + y * std::cos(a);
+                if (std::fabs(u) < 0.95 && std::fabs(v) < 0.11) return true;
+            }
+            return r < 0.2;
+        }
+        case S_EVENT: return y > -0.9 && y < 0.8 && ax < (y + 0.9) * 0.58;
+        case S_PIN: return (r > 0.62 && r < 0.86) || r < 0.2 || (ax < 0.07 && r < 1.0);   // a crosshair
+        case S_HALO: return r > 0.82 && r < 1.0;
+    }
+    return false;
+}
+
+struct Sprite {
+    int s = 0;
+    std::vector<uint8_t> a, edge;   // coverage of the shape and of its outline, 0..255
+};
+
+const Sprite& sprite(Shape shape, int size, double heading) {
+    static std::map<long, Sprite> cache;
+    int step = heading < 0 ? 0 : ((int)std::lround(heading / 10.0) % 36 + 36) % 36;
+    long key = ((long)shape * 512 + size) * 64 + step;
+    auto it = cache.find(key);
+    if (it != cache.end()) return it->second;
+    if (cache.size() > 4000) cache.clear();
+    Sprite& sp = cache[key];
+    sp.s = size;
+    sp.a.assign((size_t)size * size, 0);
+    double th = step * 10.0 * D2R, c = std::cos(th), si = std::sin(th), half = size / 2.0;
+    for (int py = 0; py < size; py++)
+        for (int px = 0; px < size; px++) {
+            int n = 0;
+            for (int sy = 0; sy < 4; sy++)
+                for (int sx = 0; sx < 4; sx++) {
+                    double u = (px + (sx + 0.5) / 4 - half) / half, v = (py + (sy + 0.5) / 4 - half) / half;
+                    n += inside(shape, u * c + v * si, -u * si + v * c);
+                }
+            sp.a[(size_t)py * size + px] = (uint8_t)(n * 255 / 16);
+        }
+    sp.edge.assign(sp.a.size(), 0);
+    for (int py = 0; py < size; py++)
+        for (int px = 0; px < size; px++) {
+            int m = 0;
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    int qx = px + dx, qy = py + dy;
+                    if (qx >= 0 && qy >= 0 && qx < size && qy < size) m = std::max(m, (int)sp.a[(size_t)qy * size + qx]);
+                }
+            sp.edge[(size_t)py * size + px] = (uint8_t)m;
+        }
+    return sp;
+}
+
+// an RGB canvas the size of the map, in pixels
+struct Canvas {
+    int w = 0, h = 0;
+    std::vector<unsigned char> px;
+    void blend(int x, int y, RGB c, int a) {
+        if (a <= 0 || x < 0 || y < 0 || x >= w || y >= h) return;
+        unsigned char* p = &px[((size_t)y * w + x) * 3];
+        p[0] = (unsigned char)((p[0] * (255 - a) + c.r * a) / 255);
+        p[1] = (unsigned char)((p[1] * (255 - a) + c.g * a) / 255);
+        p[2] = (unsigned char)((p[2] * (255 - a) + c.b * a) / 255);
+    }
+    void icon(const Sprite& sp, int cx, int cy, RGB col, RGB outline = {8, 12, 18}) {
+        int x0 = cx - sp.s / 2, y0 = cy - sp.s / 2;
+        for (int y = 0; y < sp.s; y++)
+            for (int x = 0; x < sp.s; x++) {
+                size_t i = (size_t)y * sp.s + x;
+                blend(x0 + x, y0 + y, outline, sp.edge[i] * 3 / 4);
+                blend(x0 + x, y0 + y, col, sp.a[i]);
+            }
+    }
+    void dot(int cx, int cy, int r, RGB col) {
+        for (int y = -r; y <= r; y++)
+            for (int x = -r; x <= r; x++)
+                if (x * x + y * y <= r * r + r) blend(cx + x, cy + y, col, 255);
+    }
+};
+
 // ── the interactive view ─────────────────────────────────────────────────────
 struct Link { std::string label, url; };
 
@@ -468,6 +589,9 @@ struct View {
     std::vector<std::pair<int, Obj>> placed;   // cell index → object drawn there
     std::string message;
     double message_until = 0;
+    // pictures: the map stays pixels, the markers become real icons (sixel terminals)
+    bool use_sixel = false, moving = false, drew_fast = false;
+    int cw = 10, chh = 20, last_mapw = -1;
 
     double dpp() const { return 360.0 / (mapw * zoom); }
     void sync_feed_view() {
@@ -549,6 +673,28 @@ struct View {
         }
     }
 
+    // the picture for a marker: shape, colour, size in cells
+    void icon_style(const Obj& o, Shape& sh, RGB& col, double& k, bool zoomed) const {
+        std::string ch;
+        style(o, ch, col, zoomed);
+        switch (o.kind) {
+            case FLIGHT: sh = S_PLANE; k = zoomed ? 2.1 : 1.0; break;
+            case MIL: sh = S_PLANE; k = zoomed ? 2.3 : 1.3; break;
+            case SAT: sh = S_SAT; k = str::starts(o.label, "ISS") ? 2.6 : zoomed ? 1.9 : 1.4; break;
+            case QUAKE: sh = S_RING; k = std::max(0.9, std::min(3.6, 0.9 + (o.size - 2.5) * 0.55)); break;
+            case EVENT: {
+                std::string c = str::lower(o.sub);
+                sh = str::contains(c, "wildfire") ? S_FLAME : str::contains(c, "volcano") ? S_VOLCANO : str::contains(c, "storm") ? S_STORM
+                   : str::contains(c, "ice") ? S_ICE : S_EVENT;
+                if (sh == S_ICE) col = {200, 220, 255};
+                k = 1.6;
+                break;
+            }
+            case SHIP: sh = S_SHIP; k = zoomed ? 1.5 : 1.0; break;
+            default: sh = S_PIN; k = 2.0;
+        }
+    }
+
     void draw() {
         layout();
         clamp();
@@ -573,8 +719,35 @@ struct View {
                 ce.fg = px[0];
                 ce.bg = px[1];
             }
+        // with pictures the map is painted from these cells, before any marker changes them
+        Canvas cv;
+        if (use_sixel) {
+            cv.w = mapw * cw;
+            cv.h = maph * chh;
+            cv.px.resize((size_t)cv.w * cv.h * 3);
+            int top = chh / 2;
+            for (int y = 0; y < maph; y++)
+                for (int py = 0; py < chh; py++) {
+                    unsigned char* row = &cv.px[((size_t)(y * chh + py) * cv.w) * 3];
+                    for (int x = 0; x < mapw; x++) {
+                        const Cell& ce = cells[(size_t)y * mapw + x];
+                        RGB c = py < top ? ce.fg : ce.bg;
+                        for (int k = 0; k < cw; k++, row += 3) { row[0] = (unsigned char)c.r; row[1] = (unsigned char)c.g; row[2] = (unsigned char)c.b; }
+                    }
+                }
+        }
+        auto to_px = [&](double lat, double lon, int& x, int& y) {
+            x = (int)std::lround((wrap180(lon - clon) / d + mapw / 2.0) * cw);
+            y = (int)std::lround(((clat - lat) / d + maph) * chh / 2.0);
+            return x >= -40 && y >= -40 && x < cv.w + 40 && y < cv.h + 40;
+        };
         // trails and ground tracks under the markers
         auto put = [&](double lat, double lon, const std::string& ch, RGB col) {
+            if (use_sixel) {
+                int x, y;
+                if (to_px(lat, lon, x, y)) cv.dot(x, y, std::max(1, cw / 6), col);
+                return;
+            }
             int cx, cy;
             if (!ll_to_cell(lat, lon, cx, cy)) return;
             Cell& ce = cells[(size_t)(cy - 1) * mapw + cx];
@@ -618,6 +791,16 @@ struct View {
         }
         for (size_t idx = 0; idx < owner.size(); idx++)
             if (owner[idx] >= 0) placed.push_back({(int)idx, objs[(size_t)owner[idx]]});
+        if (use_sixel)
+            for (auto& ob : objs) {
+                int x, y;
+                if (!to_px(ob.lat, ob.lon, x, y)) continue;
+                Shape sh;
+                RGB col;
+                double k;
+                icon_style(ob, sh, col, k, zoomed);
+                cv.icon(sprite(sh, std::max(6, (int)std::lround(k * cw)), sh == S_PLANE || sh == S_SHIP ? ob.heading : -1), x, y, col);
+            }
         if (has_sel) {   // keep the selection current and mark it
             for (auto& o : objs)
                 if (o.kind == sel.kind && o.id == sel.id) { sel.lat = o.lat; sel.lon = o.lon; sel.heading = o.heading; if (sel.kind == SAT) sel.info = o.info; break; }
@@ -632,11 +815,25 @@ struct View {
                 ce.fg = {0, 0, 0};
                 ce.bg = {255, 230, 120};
             }
+            int x, y;
+            if (use_sixel && to_px(sel.lat, sel.lon, x, y)) {
+                if (sel.kind == PLACE) cv.icon(sprite(S_PIN, std::max(10, cw * 2), -1), x, y, {255, 230, 120});
+                else {
+                    Shape sh;
+                    RGB col;
+                    double k;
+                    icon_style(sel, sh, col, k, true);
+                    cv.icon(sprite(S_HALO, std::max(12, (int)std::lround(k * cw * 1.7) + 6), -1), x, y, {255, 230, 120}, {0, 0, 0});
+                    cv.icon(sprite(sh, std::max(8, (int)std::lround(k * cw)), sh == S_PLANE || sh == S_SHIP ? sel.heading : -1), x, y, col);
+                }
+            }
         }
 
         // compose the frame
         std::string o;
         o.reserve((size_t)cols * rows * 30);
+        if (use_sixel && last_mapw != mapw) o += "\x1b[2J";   // the old picture may reach under the panel
+        last_mapw = mapw;
         o += "\x1b[H";
         // top bar
         size_t nf, nm, nq, ne, ns, nsat;
@@ -666,6 +863,9 @@ struct View {
         RGB lf{-1, -1, -1}, lb{-1, -1, -1};
         for (int y = 0; y < maph; y++) {
             lf = lb = {-1, -1, -1};
+            if (use_sixel) {   // the picture goes here afterwards
+                if (panel) o += "\x1b[" + std::to_string(mapw) + "C";
+            } else
             for (int x = 0; x < mapw; x++) {
                 Cell& ce = cells[(size_t)y * mapw + x];
                 if (ce.fg.r != lf.r || ce.fg.g != lf.g || ce.fg.b != lf.b) { o += fg(ce.fg); lf = ce.fg; }
@@ -690,6 +890,15 @@ struct View {
         std::string pos = dim(fmtd(clat, 2) + ", " + fmtd(clon, 2) + "  \xc3\x97" + fmtd(zoom, zoom < 10 ? 1 : 0) + " ");
         int room = cols - (int)vlen(pos);
         o += "\x1b[48;2;4;10;20m" + pad(trunc_ansi_(help, (size_t)std::max(10, room)), (size_t)std::max(10, room)) + pos + RESET;
+        if (use_sixel) {
+            static const std::vector<std::array<int, 3>> keep = {
+                {255, 214, 92}, {255, 84, 84}, {120, 220, 255}, {255, 255, 255}, {80, 230, 200}, {255, 40, 80}, {255, 120, 40},
+                {255, 190, 90}, {255, 110, 30}, {255, 50, 50}, {180, 160, 255}, {200, 220, 255}, {255, 230, 120}, {8, 12, 18},
+                {0, 0, 0}, {200, 170, 80}, {60, 110, 140}};
+            o += "\x1b[2;1H";
+            o += sixel_rgb(std::move(cv.px), cv.w, cv.h, moving ? 64 : 160, moving ? 2 : 1, keep);
+            drew_fast = moving;
+        }
         fwrite(o.data(), 1, o.size(), stdout);
         fflush(stdout);
     }
@@ -1026,17 +1235,21 @@ ResultPtr livemap(const std::string& in, const Opt& opt) {
     V.say("Loading live feeds…  click anything on the map");
     bool drag = false;
     int dx0 = 0, dy0 = 0;
-    double dlat0 = 0, dlon0 = 0, last_draw = 0;
+    double dlat0 = 0, dlon0 = 0, last_draw = 0, last_input = 0;
     bool need = true, quit = false;
+    V.use_sixel = getenv("OMNISIGHT_NOSIXEL") == nullptr && sixel_cells(V.cw, V.chh);
     while (!quit) {
         double t = now_unix();
+        V.moving = t - last_input < 0.15;
+        if (V.drew_fast && !V.moving) need = true;   // the sharp frame once the map stops moving
         if (need || V.F.dirty || t - last_draw > 1.0) {
             V.F.dirty = false;
             V.draw();
             last_draw = now_unix();
             need = false;
         }
-        if (WaitForSingleObject(hin, 120) != WAIT_OBJECT_0) continue;
+        if (WaitForSingleObject(hin, V.drew_fast ? 30 : 120) != WAIT_OBJECT_0) continue;
+        last_input = now_unix();
         INPUT_RECORD recs[64];
         DWORD got = 0;
         if (!ReadConsoleInputW(hin, recs, 64, &got)) break;
@@ -1047,7 +1260,7 @@ ResultPtr livemap(const std::string& in, const Opt& opt) {
                 auto& m = r.Event.MouseEvent;
                 int mx = m.dwMousePosition.X, my = m.dwMousePosition.Y;
                 if (m.dwEventFlags == MOUSE_WHEELED) {
-                    V.zoom_at((short)HIWORD(m.dwButtonState) > 0 ? 1.4 : 1 / 1.4, mx, my);
+                    { short wd = (short)HIWORD(m.dwButtonState); int notches = std::max(1, std::min(8, std::abs((int)wd) / 120)); V.zoom_at(std::pow(wd > 0 ? 1.4 : 1 / 1.4, notches), mx, my); }
                     need = true;
                 } else if (m.dwEventFlags == MOUSE_MOVED && drag && (m.dwButtonState & FROM_LEFT_1ST_BUTTON_PRESSED)) {
                     double d = V.dpp();
