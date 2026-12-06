@@ -122,6 +122,12 @@ std::string strip_ansi(const std::string& s) {
     std::string o;
     o.reserve(s.size());
     for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] == '\x1b' && i + 1 < s.size() && s[i + 1] == ']') {   // OSC … BEL or ESC \\ (hyperlinks, titles)
+            size_t j = i + 2;
+            while (j < s.size() && s[j] != '\x07' && !(s[j] == '\x1b' && j + 1 < s.size() && s[j + 1] == '\\')) j++;
+            i = j < s.size() && s[j] == '\x1b' ? j + 1 : j;
+            continue;
+        }
         if (s[i] == '\x1b' && i + 1 < s.size() && s[i + 1] == '[') {
             size_t j = i + 2;
             while (j < s.size() && !((s[j] >= 'A' && s[j] <= 'Z') || (s[j] >= 'a' && s[j] <= 'z'))) j++;
@@ -432,6 +438,29 @@ std::string ask(const std::string& prompt, bool allow_q) {
 }
 
 void pause(const std::string& msg) { ask(dim(msg)); }
+
+std::string href(const std::string& url, const std::string& text) {
+    if (url.empty() || url.find_first_of("\x1b\x07\r\n") != std::string::npos) return text;
+    return "\x1b]8;;" + url + "\x1b\\" + text + "\x1b]8;;\x1b\\";
+}
+
+std::string ask_secret(const std::string& prompt) {
+    if (ASKER || !g_console_in) return ask(prompt, false);
+    HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD old = 0;
+    bool got = GetConsoleMode(h, &old);
+    if (got) SetConsoleMode(h, old & ~(DWORD)ENABLE_ECHO_INPUT);
+    std::string v;
+    try {
+        v = ask(prompt, false);
+    } catch (...) {
+        if (got) SetConsoleMode(h, old);
+        throw;
+    }
+    if (got) SetConsoleMode(h, old);
+    fputs("\n", stdout);
+    return v;
+}
 
 bool confirm(const std::string& question) {
     std::string v = str::lower(ask(question + dim(" [y/N]")));

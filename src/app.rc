@@ -2,6 +2,7 @@
 #include <winver.h>
 1 ICON "app.ico"
 1 24 "app.manifest"
+3 RCDATA "worldmap.bin"     // Natural Earth land, lakes and borders for the live map
 2 RCDATA "../install.bat"   // the recon-arsenal installer, so a lone exe can run it
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION 2,0,0,0

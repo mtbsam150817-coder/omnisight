@@ -38,7 +38,12 @@ Settings → **L** removes the Start menu and desktop icons, or puts them back.
 | 7 | Image / File | EXIF and GPS, hashes |
 | 8 | Crypto | BTC/ETH balance and activity |
 | 9 | Dorks | Google, GitHub and Shodan dork builder |
-| P | **hitta.se** | Swedish public directory. A name (optionally `Name, Town`) → street address with apartment number, postal town, municipality, county, phone numbers, age and date of birth, employer, registered vehicle and coordinates. Also who else is registered at the address, what the home is (type, size, rooms, year built) with Hemnet and Real AI value estimates plus area medians, and their previous addresses. Sweden only |
+| P | **hitta.se** | Swedish public directory. A name (optionally `Name, Town`) → street address with apartment number, postal town, municipality, county, phone numbers, age and date of birth, employer, registered vehicle and coordinates, with clickable Google Earth, Google Maps and Street View links to where they live. Also who else is registered at the address, what the home is (type, size, rooms, year built) with Hemnet and Real AI value estimates plus area medians, and their previous addresses. Sweden only |
+| J | **Have I Been Pwned** | An email address → every breach it appears in (date, size, what was exposed, description) and pastes, with a summary of all exposed data types. Needs your own API key from [haveibeenpwned.com/API/Key](https://haveibeenpwned.com/API/Key), pasted in Settings → H. Free without a key: a domain → breaches of that site, `latest` → the newest breach added, and `p` → check a password against Pwned Passwords (typing hidden; only the first 5 characters of its SHA-1 hash are sent) |
+| K | **holehe** | An email address → which of 120+ sites have an account registered on it, with the masked recovery email or phone number some sites reveal. Runs [holehe](https://github.com/megadose/holehe) |
+| O | **Eyes** | An email address → accounts and profile details on Bitmoji, Duolingo, GitHub, Gravatar, Imgur, Mail.ru, Pastebin, Proton, Instagram and X. Runs [Eyes](https://github.com/N0rz3/Eyes) (archived by its author) |
+| T | **Phunter** | A phone number (with country code) → validity, operator, location, reputation and spam reports; or a `.txt` of numbers. Then optionally the Amazon link check, or the Pages Blanches owner lookup for French numbers, in their own window. Runs [Phunter](https://github.com/N0rz3/Phunter) |
+| Z | **GhostTrack** | The trackers from [GhostTrack](https://github.com/HunxByts/GhostTrack), built in: an IP → full ipwho.is details (location, network, time zone) with Google Earth and Maps links; `me` → your own public IP; a phone number → the phone module; a username → the username search |
 | A | **theHarvester** | Hosts, IPs and emails from 7 passive sources (CertSpotter, HackerTarget, RapidDNS, urlscan, Wayback, crt.sh, site crawl). Also runs and merges theHarvester itself if it is installed |
 | D | **SpiderFoot** | Runs a SpiderFoot CLI scan (`sf.py`) and groups the events by type |
 | N | **Nmap** | Asks you to confirm authorisation, then runs Nmap profiles and parses the XML. Without Nmap, uses a built-in TCP connect scan with banner grabbing |
@@ -47,6 +52,11 @@ Settings → **L** removes the Start menu and desktop icons, or puts them back.
 | Y | **Censys** | Host lookups from the Censys Platform API: open services with software and versions, TLS certificate names, HTTP page titles, ASN and BGP prefix, whois network, location, host names, labels, and CVEs or threats when Censys reports them. Give an IP, a domain (its first three addresses are looked up) or a certificate SHA-256. Needs a free personal access token from [accounts.censys.io](https://accounts.censys.io/settings/personal-access-tokens), pasted in Settings → Y. Each lookup spends one credit from the account's monthly allowance; search-everything runs only use Censys when a token is set |
 | V | **Dark web** | Hudson Rock infostealer exposure, ransomware.live victim posts, AlienVault OTX, Tor exit check. Also runs VoidAccess if installed |
 | G | **Geolocate** | EXIF GPS or `lat, lon` → reverse geocode, maps, SunCalc, Sentinel, AI geolocators. Launches Netryx Astra V2 if installed |
+| MH | **Mr.Holmes** | Opens [Mr.Holmes](https://github.com/Lucksi/Mr.Holmes) in its own window: usernames, phone numbers, domains and IPs, dorks, people and email searches, with its own reports |
+| OG | **Osintgram** | Starts the [Osintgram](https://github.com/Datalux/Osintgram) web app and opens it in your browser: Instagram profile, posts, captions, comments, likes, hashtags, tagged users and tagged places on a map. You enter a HikerAPI key or an Instagram login in its page; use a separate account, not your own |
+| AM | **Amass** | [OWASP Amass](https://github.com/owasp-amass/amass) maps a domain's attack surface: subdomains with their addresses from 50+ passive sources, in a 3, 10 or 30 minute run. Passive by default; DNS brute force and active mode (zone transfers, certificate grabs) are opt-in, and active mode asks you to confirm you are authorised. Also shows what changed since the last run and links an interactive D3 graph. Results stay in Amass's own database, so later runs add to them |
+| RN | **recon-ng** | Runs [recon-ng](https://github.com/lanmaster53/recon-ng) modules on a domain in its own workspace (HackerTarget, certificate transparency, mail servers and SPF ranges, ThreatMiner, PGP key servers, DNS resolve) and shows the hosts, contacts and other tables it collected. Afterwards, press `c` to keep going in the recon-ng console in that workspace, or `w` for recon-web. With no domain it opens the console |
+| GV | **Live map** | A live world map drawn in the console, inspired by God's Eye View: flights (OpenSky worldwide, adsb.lol when zoomed in), military aircraft, satellites (CelesTrak), earthquakes (USGS), natural events (NASA EONET), Baltic ships (Digitraffic AIS) and the day/night line. Drag to pan, scroll to zoom, click any object for its details and clickable links; `/` searches for a place, `g` opens Google Earth. Press `w` (or run `/godseye` and type 3) to start the full 3D [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view) app in your browser |
 | M | **Maltego export** | Writes `.mtgx` (File → Open), GraphML and per-entity-type CSVs (Import → Graph from Table) |
 | L / F | Tool library | 1,900+ tools from cipher387/osint_stuff_tool_collection, with similar tools combined |
 | S | Save report | Self-contained HTML (overview, interactive force-directed link graph, filterable findings) plus JSON |
@@ -59,7 +69,7 @@ Every module works without these, using OMNISIGHT's built-in engines. Install th
 
 **First start:** a copy downloaded on its own from GitHub (just `omnisight.exe`) downloads the search databases it needs (about 40 MB) the first time it runs. Then it lists the recon tools that are missing and asks whether to install them all. Answer yes, and the installer runs in its own window while you keep using OMNISIGHT. It only asks once; after that, press **I** (Tool status) and type `i` to install or update everything.
 
-**By hand:** double-click `install.bat` (OMNISIGHT writes it next to itself the first time it runs the installer). It installs Git, Python 3.12 and 3.14, Nmap with Npcap, Wireshark and Maltego with winget. It puts theHarvester, SpiderFoot, VoidAccess and Netryx into a `tools\` folder next to the app, each in its own Python environment, and OMNISIGHT finds them there automatically. Run it again any time to update. Click Yes on the UAC prompts. When the Nmap installer opens, keep Npcap ticked.
+**By hand:** double-click `install.bat` (OMNISIGHT writes it next to itself the first time it runs the installer). It installs Git, Python 3.12 and 3.14, Nmap with Npcap, Wireshark and Maltego with winget. It puts theHarvester, SpiderFoot, VoidAccess, holehe, Eyes, Phunter, Mr.Holmes, Osintgram, recon-ng and Netryx into a `tools\` folder next to the app, each in its own Python environment, downloads the latest Amass release (checksum verified), and installs Node.js LTS and God's Eye View, and OMNISIGHT finds them there automatically. Run it again any time to update. Click Yes on the UAC prompts. When the Nmap installer opens, keep Npcap ticked.
 
 Press **I** in the app to see what it has detected. To install by hand instead:
 
@@ -69,6 +79,14 @@ winget install -e --id WiresharkFoundation.Wireshark
 pip install git+https://github.com/laramies/theHarvester.git
 git clone https://github.com/smicallef/spiderfoot   (then: pip install -r requirements.txt)
 pip install voidaccess
+pip install holehe
+git clone https://github.com/N0rz3/Eyes        (then: pip install -r requirements.txt)
+git clone https://github.com/N0rz3/Phunter     (then: pip install -r requirements.txt)
+git clone https://github.com/Lucksi/Mr.Holmes  (then: pip install -r requirements.txt)
+git clone https://github.com/Datalux/Osintgram (then: pip install -r requirements.txt)
+git clone https://github.com/lanmaster53/recon-ng   (then: pip install -r REQUIREMENTS)
+git clone https://github.com/bilawalsidhu/gods-eye-view   (then: npm ci; needs Node.js)
+Amass: unzip amass_windows_amd64.zip from https://github.com/owasp-amass/amass/releases into tools\amass
 git clone https://github.com/sparkyniner/Netryx-Astra-V2-Geolocation-Tool   (then run setup.bat)
 ```
 
@@ -146,7 +164,14 @@ OMNISIGHT is GPL-3.0 (see `LICENSE`). It builds on, bundles data from, or drives
 - [Wireshark](https://github.com/wireshark/wireshark): GPL-2.0
 - [VoidAccess](https://github.com/katrielmoses/voidaccess): MIT
 - [Netryx Astra V2](https://github.com/sparkyniner/Netryx-Astra-V2-Geolocation-Tool): see its repository
-- Censys Platform API (your own token), Shodan InternetDB, Hudson Rock, ransomware.live, AlienVault OTX, BigDataCloud, Photon and crt.sh: public APIs, subject to their own terms
+- [holehe](https://github.com/megadose/holehe), [Eyes](https://github.com/N0rz3/Eyes), [Phunter](https://github.com/N0rz3/Phunter), [Mr.Holmes](https://github.com/Lucksi/Mr.Holmes), [Osintgram](https://github.com/Datalux/Osintgram): GPL-3.0
+- [OWASP Amass](https://github.com/owasp-amass/amass): Apache-2.0
+- [recon-ng](https://github.com/lanmaster53/recon-ng): GPL-3.0. On Windows, OMNISIGHT changes two lines of its local copy (marked `OMNISIGHT-win`) so marketplace modules install; the installer undoes this before updating
+- [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view): MIT; the name is the author's trademark. OMNISIGHT launches it as a separate app; the console Live map is OMNISIGHT's own
+- Live map data: [Natural Earth](https://www.naturalearthdata.com/) (public domain, bundled as `src/worldmap.bin`), OpenSky Network, adsb.lol (ODbL), adsbdb, CelesTrak, USGS, NASA EONET and Fintraffic Digitraffic (CC BY 4.0): public feeds, subject to their own terms
+- [GhostTrack](https://github.com/HunxByts/GhostTrack): its features are re-implemented in OMNISIGHT; no code is copied
+- [Have I Been Pwned](https://haveibeenpwned.com/): breach data under CC BY 4.0; email searches use your own API key
+- Censys Platform API (your own token), ipwho.is, ipify, Shodan InternetDB, Hudson Rock, ransomware.live, AlienVault OTX, BigDataCloud, Photon and crt.sh: public APIs, subject to their own terms
 - [Maltego](https://www.maltego.com/): OMNISIGHT exports files for it and does not bundle it
 
 The external tools are launched as separate programs and are not shipped with OMNISIGHT.

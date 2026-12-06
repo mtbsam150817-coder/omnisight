@@ -192,7 +192,8 @@ static void first_run() {
               "",
               dim("OMNISIGHT can drive these tools. ") + c(std::to_string(miss), WARN) + dim(" of them are not installed yet:"),
               c("  Nmap + Npcap · Wireshark (tshark) · Maltego · Git · Python 3.12 + 3.14", TEXT) + dim("   via winget"),
-              c("  theHarvester · SpiderFoot · VoidAccess · Netryx Astra V2", TEXT) + dim("   into tools\\ next to OMNISIGHT"),
+              c("  theHarvester · SpiderFoot · VoidAccess · holehe · Eyes · Phunter", TEXT) + dim("   into tools\\"),
+              c("  Mr.Holmes · Osintgram · Amass · recon-ng · God's Eye View · Netryx", TEXT) + dim("   next to OMNISIGHT"),
               "",
               dim("It runs in its own window, so you can keep using OMNISIGHT meanwhile. Windows asks"),
               dim("for permission (UAC) for each system app: click Yes. In the Nmap installer keep Npcap"),
@@ -299,32 +300,36 @@ struct App {
                                              {"5", "IP address", "Geo, ASN, rDNS"}, {"6", "Website / URL", "Tech, trackers"},
                                              {"7", "Image / File", "EXIF, GPS, hashes"}, {"8", "Crypto wallet", "Balance, activity"},
                                              {"9", "Dork builder", "Google, GitHub"}, {"B", "Bulk search", "Many at once"},
-                                             {"P", "hitta.se", "Swedish directory"}};
+                                             {"P", "hitta.se", "Swedish directory"}, {"J", "HaveIBeenPwned", "Breaches, passwords"},
+                                             {"K", "holehe", "Email → 120+ sites"}};
         static const std::vector<Item> c2 = {{"A", "theHarvester", "Hosts, IPs, emails"}, {"D", "SpiderFoot", "200+ module scan"},
                                              {"N", "Nmap", "Ports & services"}, {"W", "Wireshark", "PCAP, live capture"},
                                              {"X", "Shodan", "Exposure & CVEs"}, {"V", "Dark web", "Stealers, ransom"},
                                              {"G", "Geolocate", "Netryx, EXIF, AI"}, {"M", "Maltego export", "MTGX, CSV, GraphML"},
                                              {"I", "Tool status", "Install helpers"}, {"E", "Examples", "Try a search"},
-                                             {"Y", "Censys", "Hosts, services, certs"}};
-        static const std::vector<Item> c3 = {{"L", "Tool library", "1,900+ tools"}, {"F", "Find a tool", "Search the library"},
+                                             {"Y", "Censys", "Hosts, services, certs"}, {"MH", "Mr.Holmes", "OSINT console"},
+                                             {"OG", "Osintgram", "Instagram web app"}, {"AM", "Amass", "Attack surface map"}};
+        static const std::vector<Item> c3 = {{"O", "Eyes", "Email → profiles"}, {"T", "Phunter", "Phone intel"},
+                                             {"Z", "GhostTrack", "IP, phone, user"}, {"GV", "Live map", "God's Eye View"},
+                                             {"RN", "recon-ng", "Recon framework"}, {"L", "Tool library", "1,900+ tools"}, {"F", "Find a tool", "Search the library"},
                                              {"R", "Results", "This session"}, {"S", "Save report", "HTML graph + JSON"},
                                              {"C", "Settings", "Keys, proxy, tools"}, {"H", "Help", "All commands"},
                                              {"U", "Update data", "Refresh databases"}, {"0", "Exit", "End session"}};
         auto item = [&](const Item& it) {
             int dw = col - 19;
-            return " " + acc(it.k, true) + "  " + wht(pad(it.name, 15)) + (dw > 4 ? dim(trunc(it.desc, dw)) : "");
+            return " " + acc(it.k, true) + (it.k[1] ? " " : "  ") + wht(pad(it.name, 15)) + (dw > 4 ? dim(trunc(it.desc, dw)) : "");
         };
         std::vector<std::string> lines = header(w);
         lines.push_back(pad(" " + acc("✿ ", true) + wht("Core search", true), col) + pad(" " + acc("✿ ", true) + wht("Recon arsenal", true), col) +
-                        " " + acc("✿ ", true) + wht("Library & session", true));
+                        " " + acc("✿ ", true) + wht("More tools & session", true));
         int hits = 0;
         for (auto& r : results) hits += r->hits;
         std::string res_line = results.empty() ? dim("Results: none yet")
                                                : dim("Results: ") + acc(std::to_string(results.size()) + " searches · " + std::to_string(hits) + " hits");
-        for (size_t i = 0; i < 11; i++) {
+        for (size_t i = 0; i < 14; i++) {
             std::string a = i < c1.size() ? item(c1[i]) : "";
             std::string b = i < c2.size() ? item(c2[i]) : "";
-            std::string c = i < c3.size() ? item(c3[i]) : (i == 9 ? " " + res_line : "");
+            std::string c = i < c3.size() ? item(c3[i]) : (i == c3.size() ? " " + res_line : "");
             lines.push_back(pad(trunc_ansi(a, col), col) + pad(trunc_ansi(b, col), col) + c);
         }
         lines.push_back("");
@@ -376,7 +381,7 @@ struct App {
     void run(const std::string& kind, std::string target = "") {
         const mod::Module* m = mod::get(kind);
         if (!m) return;
-        if (target.empty()) {
+        if (target.empty() && kind != "holmes" && kind != "osintgram" && kind != "godseye") {   // those two take their target in their own window
             clear();
             outl(box({acc(m->name, true) + dim("  ·  " + m->desc)}, width()));
             static const std::map<std::string, std::string> hint = {
@@ -385,10 +390,16 @@ struct App {
                 {"nmap", "host or IP you are authorised to scan"}, {"wireshark", ".pcap/.pcapng path, or  live"},
                 {"shodan", "IP address or domain"}, {"censys", "IP address, domain or certificate SHA-256"}, {"darkweb", "email, domain, username, IP or keyword"},
                 {"geolocate", "image path / URL, or  lat, lon"}, {"web", "search query"},
-                {"hitta", "Swedish full name, optionally  Name, Town"}};
+                {"hitta", "Swedish full name, optionally  Name, Town"},
+                {"hibp", "email address, domain, latest — or p to check a password"}, {"holehe", "email address"},
+                {"eyes", "email address"}, {"phunter", "phone number with +country code, or a .txt of numbers"},
+                {"ghosttrack", "IP address, phone number, username — or me for your own IP"},
+                {"holmes", "target to search (optional — Mr.Holmes asks again in its window)"},
+                {"osintgram", "Instagram username (optional)"}, {"amass", "domain"},
+                {"reconng", "domain (blank = open the recon-ng console)"}, {"livemap", "place or  lat, lon  to fly to (blank = whole world)"}};
             auto it = hint.find(kind);
             target = ask(dim("Enter " + (it != hint.end() ? it->second : str::lower(m->name)) + " (blank = back · q menu):"));
-            if (target.empty()) return;
+            if (target.empty() && kind != "livemap" && kind != "reconng") return;
         }
         status = "Searching " + str::lower(m->name);
         ui::CANCEL = false;
@@ -779,6 +790,7 @@ struct App {
                 row("N", "Include NSFW sites", on(CONF.nsfw)),
                 row("P", "Lookup parallelism", wht(std::to_string(CONF.lookup_threads))),
                 row("K", "Shodan API key", key),
+                row("H", "Have I Been Pwned key", CONF.hibp_key.empty() ? dim("none  (needed for email searches: haveibeenpwned.com/API/Key)") : c("set", OK)),
                 row("Y", "Censys access token", CONF.censys_token.empty() ? dim("none  (free token: accounts.censys.io)") : c("set", OK)),
                 row("T", "External tool paths", dim("Nmap, tshark, theHarvester, SpiderFoot, VoidAccess, Netryx, Python")),
                 row("A", "Automatic updates", on(CONF.auto_update)),
@@ -809,6 +821,9 @@ struct App {
             else if (v == "k") {
                 std::string x = ask(dim("Paste your Shodan API key (blank = remove):"), false);
                 CONF.shodan_key = str::trim(x);
+            } else if (v == "h") {
+                std::string x = ask(dim("Paste your Have I Been Pwned API key (blank = remove):"), false);
+                CONF.hibp_key = str::trim(x);
             } else if (v == "y") {
                 std::string x = ask(dim("Paste your Censys personal access token (blank = remove):"), false);
                 CONF.censys_token = str::trim(x);
@@ -859,7 +874,13 @@ struct App {
             {"/image /crypto /dork", "File & EXIF · wallet · dork builder"}, {"/web <query>", "Web search only"},
             {"/harvester <domain>", "theHarvester (hosts, IPs, emails)"}, {"/spiderfoot <target>", "SpiderFoot scan"},
             {"/nmap <host>", "Port scan (authorised targets only)"}, {"/pcap <file> · /pcap live", "Wireshark analysis / capture"},
-            {"/shodan <ip|domain>", "Shodan exposure & CVEs"}, {"/censys <ip|domain|sha256>", "Censys hosts, services, certificates"}, {"/darkweb <target>", "Stealer logs, leaks, ransomware"},
+            {"/shodan <ip|domain>", "Shodan exposure & CVEs"}, {"/censys <ip|domain|sha256>", "Censys hosts, services, certificates"},
+            {"/hibp <email|domain|p>", "Have I Been Pwned breaches, pastes, password check"}, {"/holehe <email>", "holehe: sites with an account on the email"},
+            {"/eyes <email>", "Eyes: accounts and profile details"}, {"/phunter <+number>", "Phunter phone intelligence"},
+            {"/ghosttrack <ip|user|me>", "GhostTrack IP / phone / username tracker"}, {"/holmes", "open Mr.Holmes in its own window"},
+            {"/osintgram [user]", "open the Osintgram web app"}, {"/amass <domain>", "OWASP Amass attack-surface mapping"},
+            {"/recon <domain>", "recon-ng modules on a domain, or its console"}, {"/map [place]", "live map: flights, ships, satellites, quakes"},
+            {"/godseye", "God's Eye View: console map or full 3D"}, {"/darkweb <target>", "Stealer logs, leaks, ransomware"},
             {"/geo <image|lat,lon>", "Netryx / EXIF geolocation"}, {"/maltego", "Export session to Maltego"},
             {"/hitta <name[, town]>", "hitta.se: Swedish address, phone, age"},
             {"/bulk <file|a,b,c>", "Bulk search"}, {"/tools · /find <kw>", "Tool library · search it"},
@@ -960,7 +981,9 @@ struct App {
                                                                {"5", "ip"}, {"6", "url"}, {"7", "image"}, {"8", "crypto"}, {"9", "dorks"},
                                                                {"a", "harvester"}, {"d", "spiderfoot"}, {"n", "nmap"}, {"w", "wireshark"},
                                                                {"x", "shodan"}, {"y", "censys"}, {"v", "darkweb"}, {"g", "geolocate"},
-                                                               {"p", "hitta"}};
+                                                               {"p", "hitta"}, {"j", "hibp"}, {"k", "holehe"}, {"o", "eyes"},
+                                                               {"t", "phunter"}, {"z", "ghosttrack"}, {"mh", "holmes"}, {"og", "osintgram"},
+                                                               {"am", "amass"}, {"rn", "reconng"}, {"gv", "godseye"}};
         static const std::map<std::string, std::string> CMDS = {
             {"user", "username"}, {"username", "username"}, {"email", "email"}, {"mail", "email"}, {"phone", "phone"},
             {"domain", "domain"}, {"ip", "ip"}, {"url", "url"}, {"site", "url"}, {"image", "image"}, {"file", "image"},
@@ -969,7 +992,12 @@ struct App {
             {"nmap", "nmap"}, {"scan", "nmap"}, {"wireshark", "wireshark"}, {"pcap", "wireshark"}, {"tshark", "wireshark"},
             {"shodan", "shodan"}, {"censys", "censys"}, {"darkweb", "darkweb"}, {"dark", "darkweb"}, {"leaks", "darkweb"}, {"voidaccess", "darkweb"},
             {"geo", "geolocate"}, {"geolocate", "geolocate"}, {"netryx", "geolocate"},
-            {"hitta", "hitta"}, {"hitta.se", "hitta"}, {"person", "hitta"}, {"people", "hitta"}, {"sweden", "hitta"}};
+            {"hitta", "hitta"}, {"hitta.se", "hitta"}, {"person", "hitta"}, {"people", "hitta"}, {"sweden", "hitta"},
+            {"hibp", "hibp"}, {"pwned", "hibp"}, {"haveibeenpwned", "hibp"}, {"breach", "hibp"}, {"holehe", "holehe"},
+            {"eyes", "eyes"}, {"phunter", "phunter"}, {"ghosttrack", "ghosttrack"}, {"ghost", "ghosttrack"}, {"track", "ghosttrack"},
+            {"holmes", "holmes"}, {"mrholmes", "holmes"}, {"mr.holmes", "holmes"}, {"osintgram", "osintgram"}, {"instagram", "osintgram"},
+            {"amass", "amass"}, {"reconng", "reconng"}, {"recon-ng", "reconng"}, {"recon", "reconng"}, {"livemap", "livemap"}, {"map", "livemap"},
+            {"globe", "livemap"}, {"godseye", "godseye"}, {"gev", "godseye"}, {"3d", "godseye"}};
         std::string lv = str::lower(v);
         auto mit = MENU.find(lv);
         if (mit != MENU.end()) { run(mit->second); return true; }

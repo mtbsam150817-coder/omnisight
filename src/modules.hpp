@@ -33,6 +33,7 @@ struct Config {
     // external tools / keys (all optional)
     std::string shodan_key;
     std::string censys_token;   // Censys Platform personal access token
+    std::string hibp_key;       // Have I Been Pwned API key (email searches)
     std::string nmap_path, tshark_path, harvester_path, spiderfoot_path, voidaccess_path, netryx_path, python_path;
     void load();
     void save() const;
@@ -114,6 +115,18 @@ ResultPtr nmap(const std::string&, const Opt&);
 ResultPtr wireshark(const std::string&, const Opt&);
 ResultPtr shodan(const std::string&, const Opt&);
 ResultPtr censys(const std::string&, const Opt&);
+ResultPtr hibp(const std::string&, const Opt&);         // Have I Been Pwned: breaches, pastes, passwords
+ResultPtr holehe(const std::string&, const Opt&);       // megadose/holehe
+ResultPtr eyes(const std::string&, const Opt&);         // N0rz3/Eyes
+ResultPtr phunter(const std::string&, const Opt&);      // N0rz3/Phunter
+ResultPtr ghosttrack(const std::string&, const Opt&);   // GhostTrack features, built in
+ResultPtr holmes(const std::string&, const Opt&);       // Lucksi/Mr.Holmes, own window
+ResultPtr osintgram(const std::string&, const Opt&);    // Datalux/Osintgram, own window + browser
+bool holehe_installed();
+ResultPtr amass(const std::string&, const Opt&);       // OWASP Amass
+ResultPtr reconng(const std::string&, const Opt&);     // lanmaster53/recon-ng
+ResultPtr godseye(const std::string&, const Opt&);     // God's Eye View launcher + live map
+ResultPtr livemap(const std::string&, const Opt&);     // live world map in the console (livemap.cpp)
 ResultPtr darkweb(const std::string&, const Opt&);
 ResultPtr geolocate(const std::string&, const Opt&);
 

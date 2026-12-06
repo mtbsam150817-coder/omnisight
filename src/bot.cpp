@@ -19,7 +19,7 @@ Cfg CFG;
 
 static const std::map<std::string, std::vector<std::string>> PLAN = {
     {"username", {"username", "web"}},
-    {"email", {"email", "darkweb", "web"}},
+    {"email", {"email", "hibp", "holehe", "darkweb", "web"}},
     {"phone", {"phone", "web"}},
     {"domain", {"domain", "url", "harvester", "darkweb", "web"}},
     {"ip", {"ip", "shodan", "censys", "darkweb"}},
@@ -223,7 +223,9 @@ std::vector<ResultPtr> Investigation::run_entity(Entity* ent) {
             if (m == "web" && (!CFG.web || ent->depth > 1)) continue;
             if (m == "harvester" && ent->depth > 0) continue;   // heavy: seed domain only
             if (m == "darkweb" && ent->depth > 1) continue;
-            if (m == "censys" && CONF.censys_token.empty()) continue;   // spends credits: only with the person's own token
+            if (m == "censys" && CONF.censys_token.empty()) continue;
+            if (m == "hibp" && CONF.hibp_key.empty()) continue;            // email searches need the person's own key
+            if (m == "holehe" && (ent->depth > 1 || !mod::holehe_installed())) continue;   // spends credits: only with the person's own token
             jobs.push_back({m, (m == "url" && ent->kind == "domain") ? "https://" + ent->value : ent->value});
         }
     if (ent->kind == "domain" && CFG.web && ent->depth <= 1) jobs.push_back({"web", "@" + ent->value});

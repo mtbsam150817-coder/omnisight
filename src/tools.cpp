@@ -13,6 +13,8 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <cstring>
+#include <thread>
 
 #include "modules.hpp"
 #include "pool.hpp"
@@ -101,6 +103,15 @@ static std::string python_cmd(const std::string& venv = "") {
     return p.empty() ? "python" : quote(p);
 }
 
+static std::string find_holehe();
+static std::string find_eyes();
+static std::string find_phunter();
+static std::string find_holmes();
+static std::string find_osintgram();
+static std::string find_amass();
+static std::string find_reconng();
+static std::string find_godseye();
+
 std::vector<ToolInfo> tool_status() {
     return {
         {"Nmap", find_nmap(), "winget install -e --id Insecure.Nmap", "https://github.com/nmap/nmap"},
@@ -109,6 +120,15 @@ std::vector<ToolInfo> tool_status() {
         {"SpiderFoot", find_spiderfoot(), "git clone https://github.com/smicallef/spiderfoot  &&  pip install -r spiderfoot\\requirements.txt", "https://github.com/smicallef/spiderfoot"},
         {"VoidAccess", find_voidaccess(), "pip install voidaccess", "https://github.com/katrielmoses/voidaccess"},
         {"Netryx Astra V2", find_netryx(), "git clone https://github.com/sparkyniner/Netryx-Astra-V2-Geolocation-Tool  then run setup.bat", "https://github.com/sparkyniner/Netryx-Astra-V2-Geolocation-Tool"},
+        {"holehe", find_holehe(), "pip install holehe", "https://github.com/megadose/holehe"},
+        {"Eyes", find_eyes(), "git clone https://github.com/N0rz3/Eyes  &&  pip install -r Eyes\\requirements.txt", "https://github.com/N0rz3/Eyes"},
+        {"Phunter", find_phunter(), "git clone https://github.com/N0rz3/Phunter  &&  pip install -r Phunter\\requirements.txt", "https://github.com/N0rz3/Phunter"},
+        {"Mr.Holmes", find_holmes(), "git clone https://github.com/Lucksi/Mr.Holmes  &&  pip install -r Mr.Holmes\\requirements.txt", "https://github.com/Lucksi/Mr.Holmes"},
+        {"Osintgram", find_osintgram(), "git clone https://github.com/Datalux/Osintgram  &&  pip install -r Osintgram\\requirements.txt", "https://github.com/Datalux/Osintgram"},
+        {"OWASP Amass", find_amass(), "release zip from github.com/owasp-amass/amass → tools\\amass", "https://github.com/owasp-amass/amass"},
+        {"recon-ng", find_reconng(), "git clone https://github.com/lanmaster53/recon-ng  &&  pip install -r recon-ng\\REQUIREMENTS", "https://github.com/lanmaster53/recon-ng"},
+        {"God's Eye View (3D)", find_godseye(), "git clone https://github.com/bilawalsidhu/gods-eye-view  &&  npm ci   (needs Node.js 24/26)", "https://github.com/bilawalsidhu/gods-eye-view"},
+        {"HIBP API key", CONF.hibp_key.empty() ? "" : "set", "Settings → H (key from haveibeenpwned.com/API/Key)", "https://haveibeenpwned.com/API/Key"},
         {"Shodan API key", CONF.shodan_key.empty() ? "" : "set (" + CONF.shodan_key.substr(0, 4) + "…)", "Settings → K (free key at account.shodan.io)", "https://account.shodan.io/"},
         {"Maltego", "export built in (M)", "https://www.maltego.com/downloads/  → Import Graph from Table / GraphML", "https://www.maltego.com/"},
     };
@@ -1318,6 +1338,1014 @@ ResultPtr censys(const std::string& in, const Opt&) {
     for (auto& ip : ips) pv.push_back({"Censys: " + ip, "https://platform.censys.io/hosts/" + ip});
     if (!is_ip(target) && !sha) pv.push_back({"Censys search (web)", "https://platform.censys.io/search?q=" + q("web.hostname: \"" + target + "\"")});
     res->pivots(pv);
+    return res;
+}
+
+// ── People & accounts: HIBP, holehe, Eyes, Phunter, GhostTrack, Mr.Holmes, Osintgram ──
+// holehe, Eyes and Phunter run as the real tools and their output becomes findings here.
+// Mr.Holmes and Osintgram are interactive programs, so they open in their own window.
+// GhostTrack and Have I Been Pwned are built in.
+
+static std::wstring wide(const std::string& s) {
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
+    std::wstring o((size_t)std::max(0, n - 1), L'\0');
+    if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &o[0], n);
+    return o;
+}
+
+// the venv's python if install.bat made one, otherwise whatever Python is around
+static std::string venv_python(const std::string& venv) {
+    std::string v = local_tool(venv + "\\Scripts\\python.exe");
+    return v.empty() ? python_cmd() : quote(v);
+}
+
+static std::string find_clone(const std::string& folder, const std::string& script) {
+    std::string d = local_tool(folder);
+    if (d.empty()) return "";
+    std::string f = fsx::join(d, script);
+    return fsx::is_file(f) ? f : "";
+}
+static std::string find_holehe() {
+    std::string p = local_tool("venv-holehe\\Scripts\\holehe.exe");
+    return p.empty() ? fsx::find_on_path("holehe") : p;
+}
+static std::string find_eyes() { return find_clone("eyes", "eyes.py"); }
+static std::string find_phunter() { return find_clone("phunter", "phunter.py"); }
+static std::string find_holmes() { return find_clone("mrholmes", "MrHolmes.py"); }
+static std::string find_osintgram() { return find_clone("osintgram", "src\\web\\app.py"); }
+bool holehe_installed() { return !find_holehe().empty(); }
+
+// tool output → trimmed, colour-free lines
+static std::vector<std::string> clean_lines(const std::string& raw) {
+    std::vector<std::string> v;
+    for (auto& l : str::split(strip_ansi(str::replace_all(raw, "\r", "\n")), '\n')) {
+        std::string t = str::trim(l);
+        if (!t.empty()) v.push_back(t);
+    }
+    return v;
+}
+static std::string drop_prefix(const std::string& s, const char* p) {
+    return str::starts(s, p) ? str::trim(s.substr(strlen(p))) : s;
+}
+static void show_tail(Result& res, const std::string& out, size_t n = 8) {
+    auto ls = clean_lines(out);
+    for (size_t i = ls.size() > n ? ls.size() - n : 0; i < ls.size(); i++) res.note("  " + ls[i], FAINT);
+}
+
+static ResultPtr need_install(ResultPtr res, const std::string& name, const std::string& repo, const std::string& manual) {
+    res->section("Setup");
+    res->note(name + " is not installed yet.", WARN);
+    res->note("Install it with the recon installer: home screen → I, then type i (installs every tool; safe to repeat).", TEXT);
+    res->kv("Or by hand", manual);
+    res->pivots({{name + " on GitHub", repo}});
+    return res;
+}
+
+// open a program in its own console window; the window stays open when it ends
+static bool launch_window(const std::string& title, const std::string& cmd, const std::string& cwd) {
+    std::string args = "/k \"title " + title + " & " + cmd + "\"";
+    HINSTANCE h = ShellExecuteW(nullptr, L"open", L"cmd.exe", wide(args).c_str(), wide(cwd).c_str(), SW_SHOWNORMAL);
+    return (INT_PTR)h > 32;
+}
+static std::string dir_of(const std::string& f) { return f.substr(0, f.find_last_of("\\/")); }
+
+// Google Earth / Maps / Street View for a point
+static void map_links(Result& res, const std::string& lat, const std::string& lon, const std::string& what) {
+    std::string ll = lat + "," + lon;
+    res.link("Google Earth", "https://earth.google.com/web/search/" + ll, what + " in Google Earth");
+    res.link("Google Maps", "https://www.google.com/maps/search/?api=1&query=" + ll, what + " on the map");
+}
+
+// ── Have I Been Pwned ────────────────────────────────────────────────────────
+static http::Resp hibp_get(const std::string& path, bool keyed) {
+    http::Req rq;
+    rq.url = "https://haveibeenpwned.com/api/v3/" + path;
+    rq.headers = {{"User-Agent", "OMNISIGHT-OSINT-console"}};
+    if (keyed) rq.headers.push_back({"hibp-api-key", CONF.hibp_key});
+    rq.timeout = 25;
+    rq.limit = 12'000'000;
+    http::Resp r = http::request(rq);
+    if (r.status == 429) {   // rate limit: wait as told (briefly) and try once more
+        int wait = 6;
+        std::string ra = r.header("retry-after");
+        if (str::is_digits(ra)) wait = std::min(12, std::max(1, std::stoi(ra)));
+        std::this_thread::sleep_for(std::chrono::seconds(wait));
+        r = http::request(rq);
+    }
+    return r;
+}
+
+static void hibp_breach(Result& res, const json& b) {
+    auto s = [&](const char* k) { return b.contains(k) && b[k].is_string() ? b[k].get<std::string>() : std::string(); };
+    auto t = [&](const char* k) { return b.contains(k) && b[k].is_boolean() && b[k].get<bool>(); };
+    long long n = b.contains("PwnCount") && b["PwnCount"].is_number() ? b["PwnCount"].get<long long>() : 0;
+    std::string title = s("Title").empty() ? s("Name") : s("Title");
+    res.kv(title, s("BreachDate") + "  ·  " + str::fmt_int(n) + " accounts" + (s("Domain").empty() ? "" : "  ·  " + s("Domain")), WARN,
+           "https://haveibeenpwned.com/Breach/" + s("Name"), true);
+    std::vector<std::string> dc;
+    if (b.contains("DataClasses") && b["DataClasses"].is_array())
+        for (auto& d : b["DataClasses"]) if (d.is_string()) dc.push_back(d.get<std::string>());
+    bool pw = false;
+    for (auto& d : dc) if (str::icontains(d, "password")) pw = true;
+    res.kv("  Exposed", str::join(dc, ", "), pw ? BAD : TEXT);
+    std::vector<std::string> fl;
+    if (!t("IsVerified")) fl.push_back("unverified");
+    if (t("IsFabricated")) fl.push_back("likely fabricated");
+    if (t("IsSensitive")) fl.push_back("sensitive");
+    if (t("IsSpamList")) fl.push_back("spam list");
+    if (t("IsMalware")) fl.push_back("malware");
+    if (t("IsRetired")) fl.push_back("retired");
+    res.kv("  Flags", str::join(fl, ", "), DIM);
+    std::string d = str::squash(str::html_unesc(str::strip_tags(s("Description"))));
+    if (d.size() > 320) d = d.substr(0, 317) + "…";
+    if (!d.empty()) res.note("  " + d, DIM);
+}
+
+static std::vector<json> hibp_sorted(const json& arr) {
+    std::vector<json> v;
+    if (arr.is_array()) for (auto& b : arr) if (b.is_object()) v.push_back(b);
+    std::sort(v.begin(), v.end(), [](const json& a, const json& b) { return a.value("BreachDate", "") > b.value("BreachDate", ""); });
+    return v;
+}
+
+static void hibp_password(Result& res) {
+    res.section("Password check (Pwned Passwords)");
+    std::string pw = ask_secret(dim("Password to check — typing is hidden; only the first 5 characters of its SHA-1 hash leave this PC:"));
+    if (pw.empty()) {
+        res.note("No password given.", DIM);
+        return;
+    }
+    std::string h = str::upper(hashing::sha1(pw));
+    std::fill(pw.begin(), pw.end(), '\0');
+    http::Resp r;
+    {
+        Spinner sp("asking Pwned Passwords about hash prefix " + h.substr(0, 5));
+        r = http::get("https://api.pwnedpasswords.com/range/" + h.substr(0, 5), 20, 4'000'000, {{"Add-Padding", "true"}, {"User-Agent", "OMNISIGHT-OSINT-console"}});
+    }
+    if (!r.ok()) {
+        res.note("Pwned Passwords did not answer (" + (r.status ? "HTTP " + std::to_string(r.status) : r.error) + ").", BAD);
+        return;
+    }
+    long long seen = 0;
+    for (auto& line : str::split(r.body, '\n')) {
+        size_t c2 = line.find(':');
+        if (c2 == std::string::npos) continue;
+        if (str::upper(str::trim(line.substr(0, c2))) == h.substr(5)) seen = atoll(line.c_str() + c2 + 1);
+    }
+    if (seen > 0) {
+        res.kv("Result", "seen " + str::fmt_int(seen) + " times in data breaches", BAD, "", true);
+        res.note("Do not use this password anywhere. Change it wherever it is used, and turn on two-factor sign-in.", BAD);
+    } else {
+        res.kv("Result", "not found in any known breach", OK);
+        res.note("Not in the breach corpus — that alone does not make it a strong password.", DIM);
+    }
+    res.note("k-anonymity: only the prefix " + h.substr(0, 5) + " was sent; the match was made on this PC.", FAINT);
+}
+
+ResultPtr hibp(const std::string& in, const Opt& opt) {
+    std::string t = str::trim(in);
+    if (t.empty() && opt.interactive && !QUIET)
+        t = str::trim(ask(dim("Email address, domain, or p to check a password:")));
+    std::string lt = str::lower(t);
+    bool pwmode = lt == "p" || lt == "pw" || lt == "pass" || lt == "password";
+    auto res = std::make_shared<Result>("hibp", pwmode ? "password check" : lt);
+    bool key = !CONF.hibp_key.empty();
+    banner("Have I Been Pwned", pwmode ? "password check" : lt,
+           pwmode ? "Pwned Passwords · k-anonymity range API · free"
+                  : key ? "breaches and pastes for an email · breaches of a domain"
+                        : "domain breaches and password checks are free · email searches need an API key (Settings → H)");
+    if (pwmode) {
+        if (!opt.interactive) { res->note("The password check needs you at the keyboard.", WARN); return res; }
+        hibp_password(*res);
+        res->pivots({{"Pwned Passwords", "https://haveibeenpwned.com/Passwords"}});
+        return res;
+    }
+    if (is_email(lt)) {
+        if (!key) {
+            res->section("Set up");
+            res->note("Searching an email address needs a Have I Been Pwned API key (a paid subscription from haveibeenpwned.com).", WARN);
+            res->note("Get one, then paste it in Settings → H. Domain searches and password checks work without it.", WARN);
+            res->link("Get an API key", "https://haveibeenpwned.com/API/Key");
+            res->link("Search on the website", "https://haveibeenpwned.com/");
+        } else {
+            http::Resp br, pa;
+            {
+                Spinner sp("asking Have I Been Pwned about " + lt);
+                br = hibp_get("breachedaccount/" + q(lt) + "?truncateResponse=false&includeUnverified=true", true);
+                pa = hibp_get("pasteaccount/" + q(lt), true);
+            }
+            res->section("Breaches");
+            if (br.status == 401) res->note("Have I Been Pwned rejected the API key (401). Check it in Settings → H.", BAD);
+            else if (br.status == 403) res->note("Have I Been Pwned refused the request (403).", BAD);
+            else if (br.status == 429) res->note("Rate-limited by Have I Been Pwned — wait a minute and try again.", WARN);
+            else if (br.status == 404) res->kv("Result", "not found in any breach", OK);
+            else if (!br.ok()) res->note("Have I Been Pwned did not answer (" + (br.status ? "HTTP " + std::to_string(br.status) : br.error) + ").", BAD);
+            else {
+                auto v = hibp_sorted(br.js());
+                std::set<std::string> all;
+                for (auto& b : v) {
+                    hibp_breach(*res, b);
+                    if (b.contains("DataClasses") && b["DataClasses"].is_array())
+                        for (auto& d : b["DataClasses"]) if (d.is_string()) all.insert(d.get<std::string>());
+                }
+                res->section("Summary");
+                res->kv("Breaches", std::to_string(v.size()), v.empty() ? OK : BAD, "", !v.empty());
+                if (!v.empty()) res->kv("Span", v.back().value("BreachDate", "") + " → " + v.front().value("BreachDate", ""));
+                res->kv("Data exposed", str::join(std::vector<std::string>(all.begin(), all.end()), ", "));
+                if (all.count("Passwords")) res->note("Passwords were in at least one breach: change any password reused from those sites.", BAD);
+            }
+            if (br.status != 401) {
+                res->section("Pastes");
+                if (pa.status == 404) res->kv("Pastes", "none found", OK);
+                else if (pa.ok() && pa.js().is_array()) {
+                    int n = 0;
+                    for (auto& p : pa.js()) {
+                        if (!p.is_object() || ++n > 30) continue;
+                        std::string src = p.value("Source", ""), id = p.value("Id", ""), date = p.is_object() && p.contains("Date") && p["Date"].is_string() ? p["Date"].get<std::string>().substr(0, 10) : "";
+                        std::string link = src == "Pastebin" ? "https://pastebin.com/" + id : (str::starts(id, "http") ? id : "");
+                        std::string ttl = p.contains("Title") && p["Title"].is_string() ? p["Title"].get<std::string>() : "";
+                        res->kv(src.empty() ? "Paste" : src, (date.empty() ? "" : date + "  ") + (ttl.empty() ? id : ttl), WARN, link, true);
+                    }
+                    if (n == 0) res->kv("Pastes", "none found", OK);
+                } else if (pa.status) res->note("Paste search: HTTP " + std::to_string(pa.status), DIM);
+            }
+        }
+        std::string dom = lt.substr(lt.find('@') + 1);
+        res->pivots({{"Have I Been Pwned", "https://haveibeenpwned.com/"}, {"Breaches at " + dom, "https://haveibeenpwned.com/DomainSearch"}});
+        return res;
+    }
+    std::string dom = str::replace_all(str::replace_all(lt, "https://", ""), "http://", "");
+    dom = dom.substr(0, dom.find('/'));
+    if (str::starts(dom, "www.")) dom = dom.substr(4);
+    if (dom == "latest" || is_domain(dom)) {
+        http::Resp r;
+        {
+            Spinner sp(dom == "latest" ? std::string("fetching the most recently added breach") : "listing breaches of " + dom);
+            r = hibp_get(dom == "latest" ? "latestbreach" : "breaches?domain=" + q(dom), false);
+        }
+        res->section(dom == "latest" ? "Latest breach added" : "Breaches of " + dom);
+        if (!r.ok()) res->note("Have I Been Pwned did not answer (" + (r.status ? "HTTP " + std::to_string(r.status) : r.error) + ").", BAD);
+        else {
+            json j = r.js();
+            auto v = hibp_sorted(j.is_object() ? json::array({j}) : j);
+            for (auto& b : v) hibp_breach(*res, b);
+            if (v.empty()) res->kv("Result", "no breach of a site at " + dom + " is listed", OK);
+            if (dom != "latest") res->note("This lists breaches of the site itself — not of email addresses that end in " + dom + ".", FAINT);
+        }
+        res->pivots({{"Have I Been Pwned", "https://haveibeenpwned.com/"}, {"All breached sites", "https://haveibeenpwned.com/PwnedWebsites"}});
+        return res;
+    }
+    res->note("Give an email address, a domain (breaches of that site), latest, or p to check a password.", BAD);
+    return res;
+}
+
+// ── holehe ───────────────────────────────────────────────────────────────────
+ResultPtr holehe(const std::string& in, const Opt&) {
+    std::string mail = str::lower(str::trim(in));
+    auto res = std::make_shared<Result>("holehe", mail);
+    banner("holehe", mail, "which of 120+ sites have an account on this email · github.com/megadose/holehe");
+    if (!is_email(mail)) {
+        res->note("Give an email address, e.g. someone@example.com", BAD);
+        return res;
+    }
+    std::string hh = find_holehe();
+    if (hh.empty()) return need_install(res, "holehe", "https://github.com/megadose/holehe", "pip install holehe");
+    std::string out;
+    int code;
+    {
+        Spinner sp("holehe is checking 120+ sites for " + mail + " (about a minute)");
+        code = fsx::run(quote(hh) + " " + quote(mail) + " --no-color --no-clear", out, 600, temp_dir());
+    }
+    if (code == -1) {
+        res->note("Could not start holehe (" + hh + ").", BAD);
+        return res;
+    }
+    std::vector<std::string> used, rate, errs;
+    int notused = 0;
+    res->section("Accounts on this email");
+    for (auto& l : clean_lines(out)) {
+        if (l.size() < 5 || l[0] != '[' || l[2] != ']' || str::contains(l, "Email used,")) continue;
+        char k = l[1];
+        std::string rest = str::trim(l.substr(3));
+        std::string dom = rest.substr(0, rest.find(' '));
+        if (k == '+') {
+            std::string extra = str::trim(rest.substr(dom.size()));
+            if (str::starts(extra, "/ ")) extra = extra.substr(2);
+            res->kv(dom, extra.empty() ? "account exists" : "account exists · " + extra, OK, "https://" + dom, true);
+            used.push_back(dom);
+        } else if (k == '-') notused++;
+        else if (k == 'x') rate.push_back(dom);
+        else if (k == '!') errs.push_back(dom);
+    }
+    if (used.empty()) res->note("No site reported an account for this address.", DIM);
+    res->section("Summary");
+    res->kv("Accounts found", std::to_string(used.size()), used.empty() ? DIM : OK);
+    res->kv("Not registered", std::to_string(notused));
+    res->kv("Rate-limited", str::join(rate, ", "), WARN);
+    if (rate.size() > 10) res->note("Many sites rate-limited this connection — normal after a few runs. Try again later, or through another connection (Settings → 4 proxy).", WARN);
+    res->kv("Errors", str::join(errs, ", "), DIM);
+    if (used.empty() && notused == 0 && rate.empty()) {
+        res->note("holehe gave no results. The end of its output:", WARN);
+        show_tail(*res, out);
+    }
+    res->note("holehe uses each site's sign-up and password-reset checks; the address owner is not notified.", FAINT);
+    res->note("Masked recovery emails and phone numbers (ex****@…) come from the sites' own reset pages.", FAINT);
+    res->pivots({{"holehe on GitHub", "https://github.com/megadose/holehe"}});
+    return res;
+}
+
+// ── Eyes ─────────────────────────────────────────────────────────────────────
+ResultPtr eyes(const std::string& in, const Opt&) {
+    std::string mail = str::lower(str::trim(in));
+    auto res = std::make_shared<Result>("eyes", mail);
+    banner("Eyes", mail, "email → accounts and profile details · Bitmoji, Duolingo, GitHub, Gravatar, Imgur, Mail.ru, Pastebin, Proton, Instagram, X");
+    if (!is_email(mail)) {
+        res->note("Give an email address, e.g. someone@example.com", BAD);
+        return res;
+    }
+    std::string ey = find_eyes();
+    if (ey.empty()) return need_install(res, "Eyes", "https://github.com/N0rz3/Eyes",
+                                        "git clone https://github.com/N0rz3/Eyes  &&  pip install -r Eyes\\requirements.txt");
+    std::string out;
+    int code;
+    {
+        Spinner sp("Eyes is looking up " + mail);
+        code = fsx::run(venv_python("venv-eyes") + " " + quote(ey) + " " + quote(mail), out, 300, dir_of(ey));
+    }
+    if (code == -1) {
+        res->note("Could not start Python for Eyes.", BAD);
+        return res;
+    }
+    static const char* OK_MARK = "\xe2\x9c\x94";               // ✔
+    static const char* NO_MARK = "\xe2\x9d\x8c";               // ❌
+    static const char* WIP_MARK = "\xf0\x9f\x9a\xa7";          // 🚧
+    static const char* BR1 = "\xe2\x94\x9c\xe2\x94\x80\xe2\x94\x80";   // ├──
+    static const char* BR2 = "\xe2\x94\x94\xe2\x94\x80\xe2\x94\x80";   // └──
+    res->section("Accounts found");
+    std::string cur;
+    int found = 0, miss = 0;
+    std::vector<std::string> errs;
+    auto site_of = [](std::string s, const char* mark) {
+        s = drop_prefix(s, mark);
+        s = drop_prefix(s, "\xef\xb8\x8f");   // emoji variation selector
+        return str::trim(s);
+    };
+    for (auto& l : clean_lines(out)) {
+        if (str::starts(l, OK_MARK)) {
+            cur = site_of(l, OK_MARK);
+            res->kv(cur, "account found", OK, "", true);
+            found++;
+        } else if (str::starts(l, NO_MARK)) {
+            cur.clear();
+            miss++;
+        } else if (str::starts(l, WIP_MARK)) {
+            cur.clear();
+            errs.push_back(site_of(l, WIP_MARK));
+        } else if (!cur.empty() && (str::starts(l, BR1) || str::starts(l, BR2))) {
+            std::string kv = str::trim(l.substr(strlen(BR1)));
+            size_t c2 = kv.find(" : ");
+            if (c2 == std::string::npos) c2 = kv.find(':');
+            std::string k = c2 == std::string::npos ? "Detail" : str::trim(kv.substr(0, c2));
+            std::string v = c2 == std::string::npos ? kv : str::trim(kv.substr(c2 + (kv.compare(c2, 3, " : ") == 0 ? 3 : 1)));
+            res->kv("  " + k, v, TEXT, str::starts(v, "http") ? v : "");
+        }
+    }
+    if (found == 0) res->note("Eyes found no account for this address.", DIM);
+    res->section("Summary");
+    res->kv("Accounts found", std::to_string(found), found ? OK : DIM);
+    res->kv("Not found", std::to_string(miss));
+    res->kv("Could not check", str::join(errs, ", "), DIM);
+    if (found == 0 && miss == 0) {
+        res->note("Eyes gave no results. The end of its output:", WARN);
+        show_tail(*res, out);
+    }
+    res->note("Eyes is archived by its author; sites change, so some checks may no longer work.", FAINT);
+    res->pivots({{"Eyes on GitHub", "https://github.com/N0rz3/Eyes"}});
+    return res;
+}
+
+// ── Phunter ──────────────────────────────────────────────────────────────────
+static void phunter_parse(Result& res, const std::string& out) {
+    std::string sec;
+    for (auto& raw : clean_lines(out)) {
+        std::string l = raw;
+        if (str::contains(l, "Phone number:") && str::starts(l, "\xf0\x9f\x93\x9e")) {   // 📞
+            res.section("Number");
+            res.kv("Phone", str::trim(l.substr(l.find(':') + 1)), WHITE, "", true);
+            continue;
+        }
+        if (str::starts(l, "\xe2\x94\x94\xe2\x94\x80\xe2\x94\x80") || str::starts(l, "\xe2\x94\x9c\xe2\x94\x80\xe2\x94\x80")) {   // └── / ├──
+            std::string v = str::trim(l.substr(9));
+            size_t c2 = v.find(": ");
+            if (c2 != std::string::npos && c2 < 40 && v[0] != '!' && v[0] != '>') {   // "Key: value" detail
+                std::string key = v.substr(0, c2);
+                res.kv(key, str::trim(v.substr(c2 + 2)), key == "Location" ? ACCENT : TEXT);
+                continue;
+            }
+            bool bad = str::starts(v, "!");
+            if (!v.empty() && (v[0] == '!' || v[0] == '>' || v[0] == '-')) v = str::trim(v.substr(1));
+            res.kv(sec.empty() ? "Result" : sec, v, bad ? BAD : TEXT, "", bad);
+            continue;
+        }
+        if (l.size() < 4 || l[0] != '[' || l[2] != ']') continue;
+        char k = l[1];
+        std::string rest = str::trim(l.substr(3));
+        if (k == '>') {
+            size_t c2 = rest.find(": ");
+            if (c2 == std::string::npos) {
+                sec = rest;
+                res.section(rest);
+                continue;
+            }
+            std::string key = rest.substr(0, c2), v = str::trim(rest.substr(c2 + 2));
+            if (str::starts(v, "\xe2\x9c\x94")) v = "yes";
+            else if (str::starts(v, "\xe2\x9d\x8c")) v = "no";
+            res.kv(key, v, key == "Operator" || str::contains(key, "location") ? ACCENT : TEXT);
+        } else if (k == '-' || k == '!')
+            res.note(rest, k == '!' ? WARN : DIM);
+    }
+}
+
+ResultPtr phunter(const std::string& in, const Opt& opt) {
+    std::string t = str::trim(in);
+    if (t.size() > 1 && t.front() == '"' && t.back() == '"') t = t.substr(1, t.size() - 2);
+    bool file = str::ends(str::lower(t), ".txt") && fsx::is_file(t);
+    std::string num;
+    if (!file) {
+        for (char ch : t) if (isdigit((unsigned char)ch)) num += ch;
+        if (str::starts(t, "00")) num = num.substr(2);
+        num = "+" + num;
+    }
+    auto res = std::make_shared<Result>("phunter", file ? t : num);
+    banner("Phunter", file ? t : num, "operator · location · reputation · spam reports · Amazon · Pages Blanches · github.com/N0rz3/Phunter");
+    if (!file && (num.size() < 8 || (t.find('+') == std::string::npos && !str::starts(t, "00")))) {
+        res->note("Give the number with its country code, e.g. +33 6 12 34 56 78 — or a .txt file with one number per line.", BAD);
+        return res;
+    }
+    std::string ph = find_phunter();
+    if (ph.empty()) return need_install(res, "Phunter", "https://github.com/N0rz3/Phunter",
+                                        "git clone https://github.com/N0rz3/Phunter  &&  pip install -r Phunter\\requirements.txt");
+    std::string py = venv_python("venv-phunter"), out;
+    int code;
+    {
+        Spinner sp(file ? "Phunter is checking every number in the file" : "Phunter is looking up " + num);
+        code = fsx::run(py + " " + quote(ph) + (file ? " -f " + quote(t) : " -t " + quote(num)), out, file ? 3600 : 300, dir_of(ph));
+    }
+    if (code == -1) {
+        res->note("Could not start Python for Phunter.", BAD);
+        return res;
+    }
+    size_t before = res->findings.size();
+    phunter_parse(*res, out);
+    if (res->findings.size() == before) {
+        res->note("Phunter gave no results. The end of its output:", WARN);
+        show_tail(*res, out);
+    }
+    if (!file && opt.interactive && !QUIET) {
+        // these two drive a real browser and ask which one, so they run in their own window
+        std::string v = str::lower(ask(dim(std::string("a check if it is linked to Amazon") +
+                                           (str::starts(num, "+33") ? " · p owner in Pages Blanches (France)" : "") + " · Enter skip:")));
+        std::string flag = v == "a" ? " -a " : v == "p" && str::starts(num, "+33") ? " -p " : "";
+        if (!flag.empty()) {
+            if (launch_window("Phunter", py + " " + quote(ph) + flag + quote(num), dir_of(ph)))
+                res->note("Phunter opened in its own window — answer its browser question (c = Chrome, f = Firefox) there.", OK);
+            else
+                res->note("Windows would not open the Phunter window.", BAD);
+        }
+    }
+    res->pivots({{"Phunter on GitHub", "https://github.com/N0rz3/Phunter"},
+                 {"Google", "https://www.google.com/search?q=%22" + q(num) + "%22"}});
+    return res;
+}
+
+// ── GhostTrack (built in) ────────────────────────────────────────────────────
+// IP tracker, "show my IP", phone tracker and username tracker, as in HunxByts/GhostTrack.
+static void ghost_ip(Result& res, const std::string& addr) {
+    json g;
+    {
+        Spinner sp("tracking " + addr);
+        g = http::get_json("https://ipwho.is/" + addr, 15);
+    }
+    if (!g.is_object() || !g.value("success", false)) {
+        res.note("ipwho.is had nothing for " + addr + (g.is_object() && g.contains("message") ? " (" + g.value("message", "") + ")" : "") + ".", BAD);
+        return;
+    }
+    auto s = [](const json& o, const char* k) -> std::string {
+        if (!o.is_object() || !o.contains(k)) return "";
+        const json& v = o[k];
+        if (v.is_string()) return v.get<std::string>();
+        if (v.is_boolean()) return v.get<bool>() ? "yes" : "no";
+        if (v.is_number_integer()) return std::to_string(v.get<long long>());
+        if (v.is_number()) { char b[32]; snprintf(b, sizeof b, "%.6g", v.get<double>()); return b; }
+        return "";
+    };
+    res.section("IP information");
+    res.kv("IP target", addr, WHITE, "", true);
+    res.kv("Type", s(g, "type"));
+    res.kv("Country", s(g, "country") + (g.contains("flag") ? "  " + s(g["flag"], "emoji") : ""), ACCENT);
+    res.kv("Country code", s(g, "country_code"));
+    res.kv("City", s(g, "city"), ACCENT);
+    res.kv("Region", s(g, "region"));
+    res.kv("Region code", s(g, "region_code"));
+    res.kv("Postal", s(g, "postal"));
+    res.kv("Continent", s(g, "continent") + (s(g, "continent_code").empty() ? "" : " (" + s(g, "continent_code") + ")"));
+    res.kv("In the EU", s(g, "is_eu"));
+    res.kv("Calling code", s(g, "calling_code").empty() ? "" : "+" + s(g, "calling_code"));
+    res.kv("Capital", s(g, "capital"));
+    res.kv("Borders", s(g, "borders"));
+    std::string lat = s(g, "latitude"), lon = s(g, "longitude");
+    if (!lat.empty() && !lon.empty()) res.kv("Coordinates", lat + ", " + lon);
+    if (g.contains("connection")) {
+        res.section("Network");
+        res.kv("ASN", s(g["connection"], "asn").empty() ? "" : "AS" + s(g["connection"], "asn"), ACCENT);
+        res.kv("Organisation", s(g["connection"], "org"));
+        res.kv("ISP", s(g["connection"], "isp"));
+        res.kv("Domain", s(g["connection"], "domain"));
+    }
+    if (g.contains("timezone")) {
+        res.section("Time zone");
+        res.kv("Zone", s(g["timezone"], "id"));
+        res.kv("Abbreviation", s(g["timezone"], "abbr"));
+        res.kv("Daylight saving", s(g["timezone"], "is_dst"));
+        res.kv("UTC offset", s(g["timezone"], "utc"));
+        res.kv("Local time", s(g["timezone"], "current_time"));
+    }
+    if (!lat.empty() && !lon.empty()) {
+        res.section("Map");
+        map_links(res, lat, lon, "Approximate area");
+        res.note("IP locations are approximate — usually the provider's city, not a street address.", FAINT);
+    }
+}
+
+ResultPtr ghosttrack(const std::string& in, const Opt& opt) {
+    std::string t = str::trim(in);
+    std::string lt = str::lower(t);
+    if (t.empty() && opt.interactive && !QUIET) {
+        lt = t = str::trim(ask(dim("IP address, phone number (+country code), username, or me for your own IP:")));
+    }
+    bool me = lt.empty() || lt == "me" || lt == "myip" || lt == "my ip" || lt == "self";
+    std::string digits;
+    for (char ch : t) if (isdigit((unsigned char)ch)) digits += ch;
+    bool phone_like = !me && !is_ip(t) && (t[0] == '+' || str::starts(t, "00")) && digits.size() >= 7 &&
+                      t.find_first_not_of("+0123456789 -().") == std::string::npos;
+    if (phone_like) return phone(t, opt);   // GhostTrack's phone tracker = number metadata, which the phone module covers
+    if (!me && !is_ip(t)) {                  // username tracker
+        Opt o = opt;
+        if (o.scope.empty()) o.scope = "fast";
+        return username(t, o);
+    }
+    auto res = std::make_shared<Result>("ghosttrack", me ? "your IP" : t);
+    banner("GhostTrack", me ? "your public IP" : t, "IP tracker · your IP · phone tracker · username tracker");
+    std::string addr = t;
+    if (me) {
+        json j;
+        {
+            Spinner sp("finding your public IP");
+            j = http::get_json("https://api.ipify.org?format=json", 10);
+        }
+        addr = j.is_object() ? j.value("ip", "") : "";
+        if (addr.empty()) {
+            res->note("Could not find your public IP (no answer from ipify.org).", BAD);
+            return res;
+        }
+        res->section("Your IP");
+        res->kv("Your IP address", addr, WHITE, "", true);
+        res->note("This is the address websites see for you right now (your router's, or your VPN's).", DIM);
+    }
+    ghost_ip(*res, addr);
+    res->pivots({{"GhostTrack on GitHub", "https://github.com/HunxByts/GhostTrack"}, {"ipwho.is", "https://ipwho.is/" + addr},
+                 {"AbuseIPDB", "https://www.abuseipdb.com/check/" + addr}});
+    return res;
+}
+
+// ── Mr.Holmes (own window) ───────────────────────────────────────────────────
+ResultPtr holmes(const std::string& in, const Opt& opt) {
+    std::string t = str::trim(in);
+    auto res = std::make_shared<Result>("holmes", t.empty() ? "Mr.Holmes" : t);
+    banner("Mr.Holmes", t.empty() ? "interactive OSINT console" : t,
+           "usernames · phone numbers · domains & IPs · Google/Yandex dorks · people · email · ports · github.com/Lucksi/Mr.Holmes");
+    std::string mh = find_holmes();
+    if (mh.empty()) return need_install(res, "Mr.Holmes", "https://github.com/Lucksi/Mr.Holmes",
+                                        "git clone https://github.com/Lucksi/Mr.Holmes  &&  pip install -r Mr.Holmes\\requirements.txt");
+    res->section("What it does");
+    res->kv("Username", "hundreds of social sites, with profile scraping and reports");
+    res->kv("Phone", "carrier, location and number-format lookups");
+    res->kv("Domain / IP", "WHOIS, DNS, geolocation, ports (WHOIS needs a free whoisxmlapi.com key)");
+    res->kv("Dorks", "Google and Yandex dork generators");
+    res->kv("Other", "email lookup, person search, proxies, PDF/HTML reports in its GUI folder");
+    res->kv("Installed", mh, OK);
+    if (!opt.interactive) {
+        res->note("Mr.Holmes is menu-driven: open it from the home screen (MH).", DIM);
+        return res;
+    }
+    if (confirm(wht("Open Mr.Holmes") + dim(" in its own window? It is menu-driven — pick the search there" +
+                                           std::string(t.empty() ? "." : " and enter: " + t)))) {
+        if (launch_window("Mr.Holmes", venv_python("venv-mrholmes") + " MrHolmes.py", dir_of(mh)))
+            res->note("Mr.Holmes is running in its own window. It saves its reports inside its own folder: " + dir_of(mh), OK);
+        else
+            res->note("Windows would not open the Mr.Holmes window.", BAD);
+    }
+    res->pivots({{"Mr.Holmes on GitHub", "https://github.com/Lucksi/Mr.Holmes"}, {"Mr.Holmes wiki", "https://github.com/Lucksi/Mr.Holmes/wiki"}});
+    return res;
+}
+
+// ── Osintgram (own window + browser) ─────────────────────────────────────────
+ResultPtr osintgram(const std::string& in, const Opt& opt) {
+    std::string t = str::trim(in);
+    if (!t.empty() && t[0] == '@') t = t.substr(1);
+    auto res = std::make_shared<Result>("osintgram", t.empty() ? "Osintgram" : t);
+    banner("Osintgram", t.empty() ? "Instagram OSINT web app" : "@" + t,
+           "profile · posts · tagged places on a map · hashtags · captions · comments · likes · github.com/Datalux/Osintgram");
+    std::string og = find_osintgram();
+    std::string root = og.empty() ? "" : dir_of(dir_of(dir_of(og)));   // …\osintgram\src\web\app.py → …\osintgram
+    if (og.empty()) return need_install(res, "Osintgram", "https://github.com/Datalux/Osintgram",
+                                        "git clone https://github.com/Datalux/Osintgram  &&  pip install -r Osintgram\\requirements.txt");
+    res->section("What it does");
+    res->kv("Target", "an Instagram account you name — public data, or private accounts your login follows");
+    res->kv("Reads", "profile, posts, captions, comments, likes, hashtags, tagged users, tagged places (mapped)");
+    res->kv("Needs", "a HikerAPI key or an Instagram login — you enter it in Osintgram's own page");
+    res->kv("Installed", root, OK);
+    res->note("Use a separate Instagram account for this, not your own: Instagram may block accounts that scrape.", WARN);
+    const std::string url = "http://127.0.0.1:8000";
+    if (!opt.interactive) {
+        res->note("Osintgram runs as a local web app: open it from the home screen (OG).", DIM);
+        return res;
+    }
+    auto up = [&] { return http::get(url, 2, 20'000).status > 0; };
+    bool running = up(), started = false;
+    if (!running && (started = confirm(wht("Start Osintgram") + dim(" (its server opens in a small window; close that window to stop it)?")))) {
+        if (!launch_window("Osintgram server", venv_python("venv-osintgram") + " -m uvicorn src.web.app:app --host 127.0.0.1 --port 8000", root)) {
+            res->note("Windows would not open the Osintgram window.", BAD);
+            return res;
+        }
+        Spinner sp("waiting for Osintgram to start");
+        for (int i = 0; i < 40 && !running && !ui::CANCEL; i++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            running = up();
+        }
+    }
+    if (running) {
+        fsx::open_url(url);
+        res->link("Osintgram", url, "open in your browser" + (t.empty() ? std::string() : " — search @" + t + " there"));
+        res->note("Osintgram is open in your browser.", OK);
+    } else if (started)
+        res->note("Osintgram did not answer on " + url + " — check its window for an error.", WARN);
+    std::vector<std::pair<std::string, std::string>> pv = {{"Osintgram on GitHub", "https://github.com/Datalux/Osintgram"}, {"HikerAPI", "https://hikerapi.com/"}};
+    if (!t.empty()) pv.insert(pv.begin(), {"Instagram profile", "https://www.instagram.com/" + q(t) + "/"});
+    res->pivots(pv);
+    return res;
+}
+
+// ── Amass · recon-ng · God's Eye View ────────────────────────────────────────
+static bool tcp_open(int port) {
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return false;
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons((u_short)port);
+    inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+    u_long nb = 1;
+    ioctlsocket(s, FIONBIO, &nb);
+    connect(s, (sockaddr*)&a, sizeof a);
+    fd_set w;
+    FD_ZERO(&w);
+    FD_SET(s, &w);
+    timeval tv{0, 400000};
+    bool ok = select(0, nullptr, &w, nullptr, &tv) == 1;
+    closesocket(s);
+    return ok;
+}
+
+static std::string find_amass() {
+    std::string p = local_tool("amass\\amass_windows_amd64\\amass.exe");
+    if (p.empty()) p = local_tool("amass\\amass.exe");
+    return p.empty() ? fsx::find_on_path("amass") : p;
+}
+static std::string find_reconng() { return find_clone("reconng", "recon-cli"); }
+static std::string find_godseye() {
+    std::string d = local_tool("godseye");
+    return !d.empty() && fsx::is_file(fsx::join(d, "package.json")) && fsx::exists(fsx::join(d, "node_modules")) ? d : "";
+}
+
+// ── Amass ────────────────────────────────────────────────────────────────────
+// Amass v5 runs a collection engine (a local server on port 4000). OMNISIGHT starts it hidden and
+// stops it afterwards, unless one was already running.
+struct AmassEngine {
+    HANDLE proc = nullptr;
+    bool start(const std::string& exe) {
+        if (tcp_open(4000)) return true;
+        std::wstring cl = wide(quote(exe) + " engine -silent -nocolor");
+        STARTUPINFOW si{};
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(nullptr, &cl[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return false;
+        CloseHandle(pi.hThread);
+        proc = pi.hProcess;
+        for (int i = 0; i < 60 && !tcp_open(4000); i++) std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        return tcp_open(4000);
+    }
+    ~AmassEngine() {
+        if (proc) {
+            TerminateProcess(proc, 0);
+            WaitForSingleObject(proc, 3000);
+            CloseHandle(proc);
+        }
+    }
+};
+
+static std::string amass_dir() {
+    char* v = nullptr;
+    size_t n = 0;
+    std::string s;
+    if (_dupenv_s(&v, &n, "APPDATA") == 0 && v) { s = v; free(v); }
+    return fsx::join(s, "amass");
+}
+
+ResultPtr amass(const std::string& in, const Opt& opt) {
+    std::string dom = str::lower(str::trim(in));
+    dom = str::replace_all(str::replace_all(dom, "https://", ""), "http://", "");
+    dom = dom.substr(0, dom.find('/'));
+    if (str::starts(dom, "www.")) dom = dom.substr(4);
+    auto res = std::make_shared<Result>("amass", dom);
+    banner("OWASP Amass", dom, "in-depth attack-surface mapping · 50+ passive sources · github.com/owasp-amass/amass");
+    if (!is_domain(dom)) {
+        res->note("Give a domain name, e.g. example.com", BAD);
+        return res;
+    }
+    std::string am = find_amass();
+    if (am.empty()) return need_install(res, "Amass", "https://github.com/owasp-amass/amass",
+                                        "download amass_windows_amd64.tar.gz from the latest release and unpack it into tools\\amass");
+    int minutes = 3;
+    std::string extra;
+    if (opt.interactive && !QUIET) {
+        std::string v = str::lower(ask(dim("Run time: [1] 3 min quick (default) · [2] 10 min · [3] 30 min thorough:")));
+        minutes = v == "2" ? 10 : v == "3" ? 30 : 3;
+        std::string m = str::lower(ask(dim("Mode: Enter passive (default, no contact with the target) · b + DNS brute force · a + active (zone transfers, cert grabs):")));
+        if (m == "b") extra = " -brute";
+        if (m == "a") {
+            if (confirm(c("Active mode contacts the target's servers.", WARN) + wht(" Are you authorised to test ") + c(dom, ACCENT) + wht("?")))
+                extra = " -active";
+            else
+                res->note("Not authorised: running passive only.", DIM);
+        }
+    }
+    std::string dir = dir_of(am), out;
+    {
+        AmassEngine eng;
+        bool up;
+        {
+            Spinner sp("starting the Amass engine");
+            up = eng.start(am);
+        }
+        if (!up) {
+            res->note("The Amass engine did not start (port 4000). Is another program using that port?", BAD);
+            return res;
+        }
+        auto t0 = std::chrono::steady_clock::now();
+        {
+            Spinner sp("Amass is mapping " + dom + " — up to " + std::to_string(minutes) + " min (Ctrl+C stops early and keeps what it found)");
+            fsx::run(quote(am) + " enum -d " + dom + extra + " -nocolor -silent -timeout " + std::to_string(std::max(1, minutes / 2)), out, minutes * 60, dir);
+        }
+        ui::CANCEL = false;
+        int el = (int)std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        res->section("Run");
+        res->kv("Mode", extra.empty() ? "passive" : extra == " -brute" ? "passive + DNS brute force" : "passive + active", TEXT);
+        res->kv("Time", std::to_string(el / 60) + " min " + std::to_string(el % 60) + " s");
+        {
+            Spinner sp("reading the Amass database");
+            fsx::run(quote(am) + " subs -d " + dom + " -names -ip -nocolor", out, 120, dir);
+        }
+    }   // engine stopped here
+    std::map<std::string, std::set<std::string>> hosts;
+    for (auto& l : clean_lines(out)) {
+        auto parts = str::split(l, ' ');
+        if (parts.empty()) continue;
+        std::string h = str::lower(parts[0]);
+        if (!(h == dom || str::ends(h, "." + dom))) continue;
+        auto& s = hosts[h];
+        for (size_t i = 1; i < parts.size(); i++)
+            for (auto& ip2 : str::split(parts[i], ','))
+                if (is_ip(str::trim(ip2))) s.insert(str::trim(ip2));
+    }
+    std::set<std::string> ips;
+    res->section("Subdomains (" + std::to_string(hosts.size()) + ")");
+    for (auto& h : hosts) {
+        ips.insert(h.second.begin(), h.second.end());
+        std::vector<std::string> v(h.second.begin(), h.second.end());
+        res->kv(h.first, v.empty() ? "no address yet" : str::join(v, ", "), v.empty() ? DIM : TEXT, "https://" + h.first, true);
+    }
+    if (hosts.empty()) res->note("Amass found no names yet. Try a longer run.", WARN);
+    // what is new since the last run of this domain
+    std::string tr;
+    fsx::run(quote(am) + " track -d " + dom + " -nocolor", tr, 60, dir);
+    auto newl = clean_lines(tr);
+    if (!newl.empty() && newl.size() < hosts.size()) {
+        res->section("New since the previous run");
+        for (size_t i = 0; i < newl.size() && i < 40; i++) res->kv("new", newl[i], OK);
+    }
+    // the D3 graph
+    std::string vdir = fsx::join(temp_dir(), "amass_" + dom);
+    fsx::mkdirs(vdir);
+    std::string vo;
+    fsx::run(quote(am) + " viz -d3 -d " + dom + " -dir " + quote(amass_dir()) + " -o " + quote(vdir), vo, 120, dir);
+    res->section("Summary");
+    res->kv("Names", std::to_string(hosts.size()), hosts.empty() ? DIM : OK);
+    res->kv("Unique IPs", std::to_string(ips.size()));
+    std::string html = fsx::join(vdir, "amass.html");
+    if (fsx::is_file(html)) res->link("Amass graph (D3)", "file:///" + str::replace_all(html, "\\", "/"), "interactive graph of names and addresses");
+    res->note("Results are kept in Amass's own database (" + amass_dir() + "), so later runs add to them.", FAINT);
+    res->pivots({{"crt.sh", "https://crt.sh/?q=%25." + dom}, {"Amass docs", "https://owasp-amass.github.io/docs/"}});
+    return res;
+}
+
+// ── recon-ng ─────────────────────────────────────────────────────────────────
+// recon-ng is written for Linux paths. Two one-line fixes make its module system work on Windows;
+// they are applied to the local copy, marked OMNISIGHT-win, and re-applied after updates.
+static bool reconng_patch(const std::string& root, std::string& err) {
+    std::string f = fsx::join(root, "recon\\core\\base.py"), s = fsx::read(f, 4'000'000);
+    if (s.empty()) { err = "recon-ng's base.py is missing"; return false; }
+    if (s.find("OMNISIGHT-win") != std::string::npos) return true;
+    std::string a = "        mod_category = ", w = "    def _write_local_file(self, path, content):\n";
+    bool crlf = s.find("\r\n") != std::string::npos;
+    std::string nl = crlf ? "\r\n" : "\n";
+    if (crlf) w = str::replace_all(w, "\n", "\r\n");
+    size_t p1 = s.find(a), p2 = s.find(w);
+    if (p1 == std::string::npos || p2 == std::string::npos) { err = "this recon-ng version is laid out differently"; return false; }
+    s.insert(p1, "        dirpath = dirpath.replace(chr(92), chr(47))  # OMNISIGHT-win: Windows paths" + nl);
+    p2 = s.find(w);
+    s.insert(p2 + w.size(), "        path = path.replace(chr(47), chr(92))  # OMNISIGHT-win: Windows paths" + nl);
+    if (!fsx::write(f, s)) { err = "could not write " + f; return false; }
+    return true;
+}
+
+static const std::vector<std::pair<std::string, std::string>> RECON_MODULES = {
+    {"recon/domains-hosts/hackertarget", "HackerTarget host search"},
+    {"recon/domains-hosts/certificate_transparency", "certificate transparency (crt.sh)"},
+    {"recon/domains-hosts/mx_spf_ip", "mail servers and SPF ranges"},
+    {"recon/domains-hosts/threatminer", "ThreatMiner passive DNS"},
+    {"recon/domains-contacts/pgp_search", "PGP key servers"},
+    {"recon/hosts-hosts/resolve", "resolve every host"},
+};
+
+ResultPtr reconng(const std::string& in, const Opt& opt) {
+    std::string dom = str::lower(str::trim(in));
+    dom = str::replace_all(str::replace_all(dom, "https://", ""), "http://", "");
+    dom = dom.substr(0, dom.find('/'));
+    if (str::starts(dom, "www.")) dom = dom.substr(4);
+    auto res = std::make_shared<Result>("reconng", dom.empty() ? "recon-ng" : dom);
+    banner("recon-ng", dom.empty() ? "framework" : dom, "web reconnaissance framework · workspaces · 90+ modules · github.com/lanmaster53/recon-ng");
+    std::string cli = find_reconng();
+    if (cli.empty()) return need_install(res, "recon-ng", "https://github.com/lanmaster53/recon-ng",
+                                         "git clone https://github.com/lanmaster53/recon-ng  &&  pip install -r recon-ng\\REQUIREMENTS");
+    std::string root = dir_of(cli), py = venv_python("venv-reconng"), err;
+    if (!reconng_patch(root, err)) { res->note("Could not prepare recon-ng for Windows: " + err, BAD); return res; }
+    std::string base = py + " recon-cli --no-analytics --no-version";
+    if (dom.empty() || !is_domain(dom)) {
+        if (!dom.empty()) res->note("Give a domain for the automatic run, or leave it blank to open recon-ng.", WARN);
+        if (opt.interactive && !QUIET) {
+            std::string v = str::lower(ask(dim("c open the recon-ng console · w open recon-web in your browser · Enter back:")));
+            if (v == "c" && launch_window("recon-ng", py + " recon-ng --no-analytics", root)) res->note("recon-ng is open in its own window.", OK);
+            if (v == "w" && launch_window("recon-web", py + " recon-web", root)) {
+                for (int i = 0; i < 30 && !tcp_open(5000); i++) std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                fsx::open_url("http://127.0.0.1:5000");
+                res->note("recon-web is running; close its window to stop it.", OK);
+            }
+        }
+        res->pivots({{"recon-ng wiki", "https://github.com/lanmaster53/recon-ng/wiki"}});
+        return res;
+    }
+    // make sure the modules are there (recon-ng installs them into %USERPROFILE%\.recon-ng)
+    char* hp = nullptr;
+    size_t hn = 0;
+    std::string home;
+    if (_dupenv_s(&hp, &hn, "USERPROFILE") == 0 && hp) { home = hp; free(hp); }
+    std::string mods = fsx::join(home, ".recon-ng\\modules"), out;
+    std::string inst;
+    for (auto& m : RECON_MODULES)
+        if (!fsx::is_file(fsx::join(mods, str::replace_all(m.first, "/", "\\") + ".py"))) inst += " -C \"marketplace install " + m.first + "\"";
+    if (!fsx::is_file(fsx::join(mods, "reporting\\json.py"))) inst += " -C \"marketplace install reporting/json\"";
+    if (!inst.empty()) {
+        Spinner sp("installing recon-ng modules from its marketplace (first run only)");
+        fsx::run(base + inst, out, 300, root);
+    }
+    std::string ws = "omnisight_" + str::replace_all(str::replace_all(dom, ".", "_"), "-", "_");
+    std::string wbase = base + " -w " + ws;
+    fsx::run(wbase + " -C \"db insert domains " + dom + "~\"", out, 60, root);
+    res->section("Modules");
+    for (auto& m : RECON_MODULES) {
+        if (ui::CANCEL) break;
+        {
+            Spinner sp("recon-ng: " + m.second);
+            fsx::run(wbase + " -m " + m.first + " -x", out, 300, root);
+        }
+        std::string summary;
+        for (auto& l : clean_lines(out)) {
+            if (str::contains(l, " total (")) summary = drop_prefix(l, "[*]");
+            if (str::starts(l, "[!]") && summary.empty()) summary = "error: " + drop_prefix(l, "[!]");
+        }
+        res->kv(m.first.substr(m.first.rfind('/') + 1), summary.empty() ? "nothing new" : summary,
+                str::starts(summary, "error") ? DIM : summary.empty() ? DIM : TEXT);
+    }
+    ui::CANCEL = false;
+    std::string jf = fsx::join(temp_dir(), ws + ".json");
+    DeleteFileW(wide(jf).c_str());
+    fsx::run(wbase + " -m reporting/json -o \"FILENAME=" + jf + "\" -o TABLES=domains,companies,netblocks,locations,vulnerabilities,ports,hosts,contacts,credentials,leaks,pushpins,profiles,repositories -x",
+             out, 120, root);
+    json j = json::parse(fsx::read(jf, 50'000'000), nullptr, false);
+    if (!j.is_object()) {
+        res->note("recon-ng did not write its report. The end of its output:", WARN);
+        show_tail(*res, out);
+        return res;
+    }
+    auto arr = [&](const char* k) -> const json& { static const json E = json::array(); return j.contains(k) && j[k].is_array() ? j[k] : E; };
+    auto sv = [](const json& o, const char* k) { return o.contains(k) && o[k].is_string() ? o[k].get<std::string>() : std::string(); };
+    std::map<std::string, std::set<std::string>> hosts;
+    for (auto& h : arr("hosts")) {
+        std::string n = str::lower(sv(h, "host"));
+        if (n.empty()) continue;
+        auto& s = hosts[n];
+        if (!sv(h, "ip_address").empty()) s.insert(sv(h, "ip_address"));
+    }
+    res->section("Hosts (" + std::to_string(hosts.size()) + ")");
+    for (auto& h : hosts) {
+        std::vector<std::string> v(h.second.begin(), h.second.end());
+        res->kv(h.first, v.empty() ? "unresolved" : str::join(v, ", "), v.empty() ? DIM : TEXT, "https://" + h.first, true);
+    }
+    if (!arr("contacts").empty()) {
+        res->section("Contacts");
+        for (auto& ct : arr("contacts"))
+            res->kv(str::trim(sv(ct, "first_name") + " " + sv(ct, "last_name")), str::trim(sv(ct, "email") + "  " + sv(ct, "title")), ACCENT, "", true);
+    }
+    for (const char* k : {"netblocks", "ports", "vulnerabilities", "credentials", "leaks", "profiles", "repositories"})
+        if (!arr(k).empty()) {
+            std::string t = k;
+            t[0] = (char)toupper(t[0]);
+            res->section(t);
+            for (auto& r : arr(k)) {
+                std::vector<std::string> parts;
+                for (auto it = r.begin(); it != r.end(); ++it)
+                    if (it.key() != "module" && it.value().is_string() && !it.value().get<std::string>().empty()) parts.push_back(it.value().get<std::string>());
+                if (!parts.empty()) res->kv(t.substr(0, t.size() - 1), str::join(parts, " · "));
+            }
+        }
+    res->note("Workspace " + ws + " keeps these results; open it in the recon-ng console to go further (90+ modules, many need API keys).", FAINT);
+    if (opt.interactive && !QUIET) {
+        std::string v = str::lower(ask(dim("c continue in the recon-ng console (this workspace) · w recon-web · Enter done:")));
+        if (v == "c" && launch_window("recon-ng", py + " recon-ng --no-analytics -w " + ws, root)) res->note("recon-ng is open in its own window, in workspace " + ws + ".", OK);
+        if (v == "w" && launch_window("recon-web", py + " recon-web", root)) {
+            for (int i = 0; i < 30 && !tcp_open(5000); i++) std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            fsx::open_url("http://127.0.0.1:5000");
+            res->note("recon-web is running; close its window to stop it.", OK);
+        }
+    }
+    res->pivots({{"recon-ng wiki", "https://github.com/lanmaster53/recon-ng/wiki"}});
+    return res;
+}
+
+// ── God's Eye View (the real 3D app) ─────────────────────────────────────────
+bool godseye_start(std::string& err) {
+    const std::string url = "http://localhost:4173";
+    if (tcp_open(4173)) {
+        fsx::open_url(url);
+        return true;
+    }
+    std::string root = find_godseye();
+    if (root.empty()) {
+        err = "God's Eye View is not installed — run the installer (I, then i)";
+        return false;
+    }
+    if (fsx::find_on_path("node").empty()) {
+        err = "God's Eye View needs Node.js 24 or 26 — run the installer (I, then i)";
+        return false;
+    }
+    if (!launch_window("God's Eye View", "npm run dev", root)) {
+        err = "Windows would not open the God's Eye View window";
+        return false;
+    }
+    std::thread([url] {   // open the browser once the dev server answers
+        for (int i = 0; i < 90 && !tcp_open(4173); i++) std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        if (tcp_open(4173)) fsx::open_url(url);
+    }).detach();
+    return true;
+}
+
+ResultPtr godseye(const std::string& in, const Opt& opt) {
+    auto res = std::make_shared<Result>("godseye", "God's Eye View");
+    banner("God's Eye View", "live 3D globe", "flights · ships · satellites · cameras · weather · in your browser · github.com/bilawalsidhu/gods-eye-view");
+    res->section("Two ways to look");
+    res->kv("In this console", "the live map (GV): flights, military aircraft, satellites, quakes, events, ships — clickable");
+    res->kv("Full 3D", find_godseye().empty() ? "not installed — run the installer (I, then i)" : "installed: " + find_godseye(),
+            find_godseye().empty() ? WARN : OK);
+    if (opt.interactive && !QUIET) {
+        std::string v = str::lower(ask(dim("Enter open the console live map · 3 start the full 3D God's Eye View · q back:")));
+        if (v == "3") {
+            std::string err;
+            if (godseye_start(err)) res->note("God's Eye View is starting in its own window and opens in your browser (" "http://localhost:4173).", OK);
+            else res->note(err, WARN);
+        } else
+            return livemap(str::trim(in), opt);
+    }
+    res->pivots({{"God's Eye View on GitHub", "https://github.com/bilawalsidhu/gods-eye-view"}, {"godseyeview.ai", "https://godseyeview.ai/"}});
     return res;
 }
 

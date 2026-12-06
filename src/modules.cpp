@@ -45,7 +45,7 @@ void Config::load() {
     B("intro", intro); I("timeout", timeout); I("threads", threads); S("proxy", proxy); B("mask_ip", mask_ip);
     I("bot_depth", bot_depth); I("bot_max", bot_max); B("bot_web", bot_web); S("scope", scope); B("nsfw", nsfw);
     I("lookup_threads", lookup_threads); S("reports", reports); B("auto_update", auto_update); S("update_url", update_url); B("shortcuts", shortcuts); B("shortcuts_made", shortcuts_made); B("arsenal_offered", arsenal_offered);
-    S("shodan_key", shodan_key); S("censys_token", censys_token); S("nmap_path", nmap_path);
+    S("shodan_key", shodan_key); S("censys_token", censys_token); S("hibp_key", hibp_key); S("nmap_path", nmap_path);
     S("tshark_path", tshark_path); S("harvester_path", harvester_path); S("spiderfoot_path", spiderfoot_path);
     S("voidaccess_path", voidaccess_path); S("netryx_path", netryx_path); S("python_path", python_path);
     if (reports.empty()) reports = fsx::join(fsx::app_dir(), "reports");
@@ -55,7 +55,7 @@ void Config::save() const {
     json j = {{"intro", intro}, {"timeout", timeout}, {"threads", threads}, {"proxy", proxy}, {"mask_ip", mask_ip},
               {"bot_depth", bot_depth}, {"bot_max", bot_max}, {"bot_web", bot_web}, {"scope", scope}, {"nsfw", nsfw},
               {"lookup_threads", lookup_threads}, {"reports", reports}, {"auto_update", auto_update}, {"update_url", update_url}, {"shortcuts", shortcuts}, {"shortcuts_made", shortcuts_made}, {"arsenal_offered", arsenal_offered},
-              {"shodan_key", shodan_key}, {"censys_token", censys_token}, {"nmap_path", nmap_path},
+              {"shodan_key", shodan_key}, {"censys_token", censys_token}, {"hibp_key", hibp_key}, {"nmap_path", nmap_path},
               {"tshark_path", tshark_path}, {"harvester_path", harvester_path}, {"spiderfoot_path", spiderfoot_path},
               {"voidaccess_path", voidaccess_path}, {"netryx_path", netryx_path}, {"python_path", python_path}};
     fsx::mkdirs(fsx::join(fsx::app_dir(), "data"));
@@ -96,7 +96,8 @@ void Result::kv(const std::string& key, const std::string& value, RGB color, con
     }
     if (QUIET) return;
     int w = width() - 26;
-    out("    " + dim(pad(trunc(key, 16), 17)) + c(trunc(value, w), color) + tag);
+    std::string shown = c(trunc(value, w), color);
+    out("    " + dim(pad(trunc(key, 16), 17)) + (url.empty() ? shown : href(url, shown)) + tag);
 }
 
 void Result::link(const std::string& label, const std::string& url, const std::string& note_) {
@@ -105,7 +106,7 @@ void Result::link(const std::string& label, const std::string& url, const std::s
     if (QUIET) return;
     char n[16];
     snprintf(n, sizeof n, "[%2zu]", links.size());
-    out("    " + acc(n) + " " + c(pad(trunc(label, 21), 22), TEXT) + faint(trunc(url, width() - 34)));
+    out("    " + acc(n) + " " + c(pad(trunc(label, 21), 22), TEXT) + href(url, faint(trunc(url, width() - 34))));
 }
 
 void Result::note(const std::string& text, RGB color) {
@@ -2295,7 +2296,13 @@ static std::string hitta_person(ResultPtr& res, const json& det, const json& lst
         if (lat.empty() && src->contains("coordinate") && (*src)["coordinate"].is_object())
             { lat = jstr((*src)["coordinate"], "lat"); lng = jstr((*src)["coordinate"], "lng"); }
     if (lat.empty() && addr && addr->contains("coordinate")) { lat = jstr((*addr)["coordinate"], "lat"); lng = jstr((*addr)["coordinate"], "lng"); }
-    if (!lat.empty() && !lng.empty()) res->kv("Coordinates", lat + ", " + lng);
+    if (!lat.empty() && !lng.empty()) {
+        res->kv("Coordinates", lat + ", " + lng);
+        std::string ll = lat + "," + lng;
+        res->link("Google Earth", "https://earth.google.com/web/search/" + ll, "see where they live in Google Earth");
+        res->link("Google Maps", "https://www.google.com/maps/search/?api=1&query=" + ll, "the address on the map");
+        res->link("Street View", "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=" + ll, "the street outside");
+    }
 
     if (addr && jstr(*addr, "isWorkAddress") == "true")
         res->note("Registered as a work address, so it may not be where they live.", DIM);
@@ -2311,6 +2318,7 @@ static std::string hitta_person(ResultPtr& res, const json& det, const json& lst
 static void hitta_pivots(ResultPtr& res, const std::string& query, const std::string& url, const std::string& profile, const std::string& latlng) {
     std::vector<std::pair<std::string, std::string>> pv = {{"This search on hitta.se", url}};
     if (!profile.empty()) pv.push_back({"hitta.se profile", profile});
+    if (!latlng.empty()) pv.push_back({"Google Earth", "https://earth.google.com/web/search/" + latlng});
     if (!latlng.empty()) pv.push_back({"Map", "https://www.google.com/maps/search/?api=1&query=" + q(latlng)});
     pv.push_back({"Eniro", "https://www.eniro.se/" + q(query) + "/personer"});
     pv.push_back({"Ratsit", "https://www.ratsit.se/sok/person?who=" + q(query)});
@@ -2459,12 +2467,23 @@ const std::vector<Module>& all() {
         {"crypto", "Crypto wallet", "Balance & activity", crypto, {"cryptocurrencies"}},
         {"dorks", "Dork builder", "Google/GitHub/Shodan", dorks, {"dorks", "tools for google"}},
         {"hitta", "hitta.se", "Swedish name → address, phone", hitta, {"people search", "phone numbers", "universal contact"}},
+        {"hibp", "Have I Been Pwned", "Breaches, pastes, passwords", hibp, {"passwords", "emails", "leaks"}},
+        {"holehe", "holehe", "Email → 120+ site accounts", holehe, {"emails", "universal contact"}},
+        {"eyes", "Eyes", "Email → accounts & profiles", eyes, {"emails"}},
+        {"phunter", "Phunter", "Phone: operator, spam, Amazon", phunter, {"phone numbers"}},
+        {"ghosttrack", "GhostTrack", "IP, phone, username tracker", ghosttrack, {"domain/ip", "phone numbers", "nicknames"}},
         {"harvester", "theHarvester", "Subdomains, hosts, emails", harvester, {"subdomains", "emails", "domain/ip"}},
         {"spiderfoot", "SpiderFoot", "200+ module passive scan", spiderfoot, {"tools collections", "command line toolkits"}},
         {"nmap", "Nmap", "Ports, services, OS", nmap, {"iot", "domain/ip"}},
         {"wireshark", "Wireshark", "PCAP / live capture", wireshark, {"communications, internet"}},
         {"shodan", "Shodan", "Exposed services & CVEs", shodan, {"iot", "domain/ip"}},
         {"censys", "Censys", "Hosts, services, certificates", censys, {"iot", "domain/ip", "certificates"}},
+        {"holmes", "Mr.Holmes", "Interactive OSINT console", holmes, {"tools collections", "nicknames", "phone numbers"}},
+        {"osintgram", "Osintgram", "Instagram OSINT web app", osintgram, {"instagram"}},
+        {"amass", "OWASP Amass", "Attack-surface mapping", amass, {"subdomains", "domain/ip"}},
+        {"reconng", "recon-ng", "Recon framework, workspaces", reconng, {"tools collections", "subdomains", "domain/ip"}},
+        {"livemap", "Live map", "Flights, ships, satellites, quakes", livemap, {"maps, geolocation", "transport", "flights"}},
+        {"godseye", "God's Eye View", "Live 3D globe of public signals", godseye, {"maps, geolocation", "flights"}},
         {"darkweb", "Dark web", "Stealer logs, leaks, ransom", darkweb, {"darknet", "tor technical", "passwords", "pastebin"}},
         {"geolocate", "Geolocate", "Netryx · EXIF · AI pivots", geolocate, {"ai geolocation", "maps, geolocation", "exif"}},
     };

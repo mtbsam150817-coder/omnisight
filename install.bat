@@ -20,7 +20,9 @@ echo.
 echo   This installs:
 echo     system apps   Git, Python 3.12, Python 3.14, Nmap + Npcap,
 echo                   Wireshark ^(tshark^), Maltego          via winget
-echo     into tools\   theHarvester, SpiderFoot, VoidAccess,
+echo     into tools\   theHarvester, SpiderFoot, VoidAccess, holehe, Eyes,
+echo                   Phunter, Mr.Holmes, Osintgram, Amass, recon-ng,
+echo                   God's Eye View ^(Node.js^),
 echo                   Netryx Astra V2                       via git + pip
 echo.
 echo   Notes
@@ -54,9 +56,10 @@ call :winget Python.Python.3.14 "Python 3.14"
 call :winget_ui Insecure.Nmap "Nmap + Npcap"
 call :winget WiresharkFoundation.Wireshark "Wireshark"
 call :winget Maltego.Maltego "Maltego"
+where node >nul 2>&1 || call :winget OpenJS.NodeJS.LTS "Node.js LTS"
 
 rem make freshly installed git / py usable in this window without a restart
-set "PATH=%ProgramFiles%\Git\cmd;%LOCALAPPDATA%\Programs\Python\Launcher;%SystemRoot%;%PATH%"
+set "PATH=%ProgramFiles%\nodejs;%ProgramFiles%\Git\cmd;%LOCALAPPDATA%\Programs\Python\Launcher;%SystemRoot%;%PATH%"
 set "HAVEGIT=1"
 set "HAVEPY=1"
 where git >nul 2>&1 || set "HAVEGIT="
@@ -73,6 +76,14 @@ echo   ---- 2/3  OSINT tools ^(tools\^) ----------------------------
 call :harvester
 call :spiderfoot
 call :voidaccess
+call :holehe
+call :eyes
+call :phunter
+call :mrholmes
+call :osintgram
+call :amass
+call :reconng
+call :godseye
 
 echo.
 echo   ---- 3/3  Netryx Astra V2 ---------------------------------
@@ -192,6 +203,144 @@ exit /b 0
 :voidaccess_fail
 echo   [!!] VoidAccess failed
 set "FAILS=%FAILS% VoidAccess,"
+exit /b 0
+
+:holehe
+echo   [..] holehe  ^(Python 3.12^)
+call :mkvenv venv-holehe 3.12 || goto :holehe_fail
+"%TOOLS%\venv-holehe\Scripts\python.exe" -m pip install --upgrade holehe || goto :holehe_fail
+echo   [OK] holehe
+set "OKS=%OKS% holehe,"
+exit /b 0
+:holehe_fail
+echo   [!!] holehe failed
+set "FAILS=%FAILS% holehe,"
+exit /b 0
+
+rem  :pyclone <label> <url> <folder> <venv>  - git clone + venv + requirements.txt
+:pyclone
+echo   [..] %~1  ^(Python 3.12^)
+call :clone %2 %3 || goto :pyclone_fail
+call :mkvenv %4 3.12 || goto :pyclone_fail
+"%TOOLS%\%~4\Scripts\python.exe" -m pip install -r "%TOOLS%\%~3\requirements.txt" || goto :pyclone_fail
+echo   [OK] %~1
+set "OKS=%OKS% %~1,"
+exit /b 0
+:pyclone_fail
+echo   [!!] %~1 failed
+set "FAILS=%FAILS% %~1,"
+exit /b 1
+
+:eyes
+call :pyclone Eyes https://github.com/N0rz3/Eyes.git eyes venv-eyes
+exit /b 0
+
+:phunter
+call :pyclone Phunter https://github.com/N0rz3/Phunter.git phunter venv-phunter
+exit /b 0
+
+:mrholmes
+rem Mr.Holmes pins old library versions; if those will not build, fall back to current ones
+echo   [..] Mr.Holmes  ^(Python 3.12^)
+call :clone https://github.com/Lucksi/Mr.Holmes.git mrholmes || goto :mrholmes_fail
+call :mkvenv venv-mrholmes 3.12 || goto :mrholmes_fail
+"%TOOLS%\venv-mrholmes\Scripts\python.exe" -m pip install -r "%TOOLS%\mrholmes\requirements.txt" && goto :mrholmes_ok
+echo   [..] retrying Mr.Holmes with current library versions
+"%TOOLS%\venv-mrholmes\Scripts\python.exe" -m pip install PyQRCode phonenumbers requests pdfkit beautifulsoup4 stem || goto :mrholmes_fail
+:mrholmes_ok
+rem the settings Mr.Holmes's own auto-install mode writes (its installer also adds XAMPP, not needed here)
+set "MH=%TOOLS%\mrholmes"
+if not exist "%MH%\Configuration\Configuration.ini" (
+    > "%MH%\Configuration\Configuration.ini" (
+        echo ;THIS FILE HAS BEEN GENERATED FOR MR.HOLMES BY THE OMNISIGHT INSTALLER
+        echo ;CHANGE THESE VALUES TO UPDATE YOUR SETTINGS, BUT DO NOT CHANGE THE PARAMETER NAMES
+        echo.
+        echo [Smtp]
+        echo status= Disabled
+        echo email= none
+        echo password= none
+        echo destination= none
+        echo server= none
+        echo port= none
+        echo.
+        echo [Settings]
+        echo password= Holmes
+        echo api_key= None
+        echo proxy_list= Proxies/Proxy_list.txt
+        echo useragent_list= Useragents/Useragent.txt
+        echo show_logs= False
+        echo database= False
+        echo language= english
+        echo date_format= eu
+    )
+    if exist "%MH%\Configuration\UNTILED.txt" del /q "%MH%\Configuration\UNTILED.txt"
+)
+if not exist "%MH%\GUI\Credentials\Login.json" > "%MH%\GUI\Credentials\Login.json" echo {"Database": {"Status": "Deactive"}}
+if not exist "%MH%\GUI\Credentials\Users.json" > "%MH%\GUI\Credentials\Users.json" echo {"Users": [{"Username": "None", "Password": "None"}]}
+if not exist "%MH%\GUI\Language\Language.json" > "%MH%\GUI\Language\Language.json" echo {"Language": {"Preference": "English"}}
+if not exist "%MH%\Display\Display.txt" > "%MH%\Display\Display.txt" echo Desktop
+if not exist "%MH%\GUI\Theme\Mode.json" > "%MH%\GUI\Theme\Mode.json" echo {"Color": {"Background": "Light"}}
+echo   [OK] Mr.Holmes
+set "OKS=%OKS% Mr.Holmes,"
+exit /b 0
+:mrholmes_fail
+echo   [!!] Mr.Holmes failed
+set "FAILS=%FAILS% Mr.Holmes,"
+exit /b 0
+
+:osintgram
+call :pyclone Osintgram https://github.com/Datalux/Osintgram.git osintgram venv-osintgram
+exit /b 0
+
+:amass
+echo   [..] OWASP Amass  ^(latest release, checksum verified^)
+if exist "%TOOLS%\amass\amass_windows_amd64\amass.exe" (
+    echo   [OK] Amass already installed
+    set "OKS=%OKS% Amass,"
+    exit /b 0
+)
+if not exist "%TOOLS%\amass" mkdir "%TOOLS%\amass"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $d='%TOOLS%\amass'; $r=Invoke-RestMethod 'https://api.github.com/repos/owasp-amass/amass/releases/latest'; $a=$r.assets.Where({$_.name -eq 'amass_windows_amd64.tar.gz'})[0]; $c=$r.assets.Where({$_.name -eq 'amass_checksums.txt'})[0]; $f=Join-Path $d 'amass.tgz'; $s=Join-Path $d 'checksums.txt'; Invoke-WebRequest $a.browser_download_url -OutFile $f -UseBasicParsing; Invoke-WebRequest $c.browser_download_url -OutFile $s -UseBasicParsing; $line=(Get-Content $s).Where({$_ -like '*windows_amd64*'})[0]; $want=($line -split ' ')[0]; if ((Get-FileHash $f -Algorithm SHA256).Hash -ne $want.ToUpper()) { throw 'checksum mismatch' }; & (Join-Path $env:SystemRoot 'System32\tar.exe') -xzf $f -C $d; if ($LASTEXITCODE) { throw 'unpack failed' }; Remove-Item $f; Write-Host ('   Amass ' + $r.tag_name)" || goto :amass_fail
+echo   [OK] Amass
+set "OKS=%OKS% Amass,"
+exit /b 0
+:amass_fail
+echo   [!!] Amass failed
+set "FAILS=%FAILS% Amass,"
+exit /b 0
+
+:reconng
+rem OMNISIGHT patches two lines of recon-ng for Windows paths; undo that before updating
+if exist "%TOOLS%\reconng\.git" git -C "%TOOLS%\reconng" checkout -- recon/core/base.py
+echo   [..] recon-ng  ^(Python 3.12^)
+call :clone https://github.com/lanmaster53/recon-ng.git reconng || goto :reconng_fail
+call :mkvenv venv-reconng 3.12 || goto :reconng_fail
+"%TOOLS%\venv-reconng\Scripts\python.exe" -m pip install -r "%TOOLS%\reconng\REQUIREMENTS" || goto :reconng_fail
+echo   [OK] recon-ng
+set "OKS=%OKS% recon-ng,"
+exit /b 0
+:reconng_fail
+echo   [!!] recon-ng failed
+set "FAILS=%FAILS% recon-ng,"
+exit /b 0
+
+:godseye
+echo   [..] God's Eye View  ^(Node.js^)
+where npm >nul 2>&1 || goto :godseye_nonode
+call :clone https://github.com/bilawalsidhu/gods-eye-view.git godseye || goto :godseye_fail
+pushd "%TOOLS%\godseye"
+call npm ci --no-audit --no-fund
+set "NPMERR=%errorlevel%"
+popd
+if not "%NPMERR%"=="0" goto :godseye_fail
+echo   [OK] God's Eye View
+set "OKS=%OKS% God's Eye View,"
+exit /b 0
+:godseye_nonode
+echo   [!!] God's Eye View needs Node.js - open a new window and run install.bat again
+:godseye_fail
+echo   [!!] God's Eye View failed
+set "FAILS=%FAILS% God's Eye View,"
 exit /b 0
 
 :netryx

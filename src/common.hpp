@@ -32,6 +32,7 @@ std::string gradient(const std::string& text, RGB a = ACCENT, RGB b = WHITE, boo
 std::vector<std::string> cps(const std::string& s);   // UTF-8 code points
 size_t vlen(const std::string& s);                      // visible width (ANSI stripped)
 std::string strip_ansi(const std::string& s);
+std::string href(const std::string& url, const std::string& text);   // clickable link (OSC 8) in Windows Terminal
 std::string pad(const std::string& s, size_t w);
 std::string trunc(const std::string& s, size_t w);     // plain text only
 std::string ltrunc(const std::string& s, size_t w);
@@ -59,6 +60,7 @@ std::string read_line();                                 // UTF-8 aware console 
 std::string ask(const std::string& prompt, bool allow_q = true);
 void pause(const std::string& msg = "Enter back · q main menu");
 bool confirm(const std::string& question);
+std::string ask_secret(const std::string& prompt);       // like ask(), but the typing is not shown
 bool key_pressed();
 void flush_keys();
 
