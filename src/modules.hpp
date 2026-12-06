@@ -54,6 +54,7 @@ struct Result {
     std::string kind, target, time;
     std::vector<Finding> findings;
     std::vector<std::pair<std::string, std::string>> links;   // numbered, openable
+    std::vector<std::pair<std::string, std::string>> places;  // {label, "lat,lon"}: [e] shows them from above
     int hits = 0;
     std::string sec;
     std::string avatar, avatar_from;   // raw image bytes of the profile picture, for the HTML report

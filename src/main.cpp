@@ -563,9 +563,27 @@ struct App {
             out("");
             out(rule(w - 1));
             out("  " + acc(std::to_string(res->hits) + " hits", true) + dim(" · " + std::to_string(res->links.size()) + " links") +
+                (res->places.empty() ? "" : "   " + acc("[e]", true) + " " + wht("see the neighbourhood")) +
                 dim("   [#] open link · [a] open all hits · [t] related tools · [s] save report · [m] Maltego · Enter back · q menu"));
             std::string v = str::lower(ask(""));
             if (v.empty()) return;
+            if (!res->places.empty() && (v == "e" || (str::starts(v, "e") && str::is_digits(str::trim(v.substr(1)))))) {
+                const std::pair<std::string, std::string>* pl = &res->places[0];
+                std::string n = str::trim(v.substr(1));
+                if (!n.empty()) {
+                    pl = nullptr;
+                    for (auto& p : res->places)
+                        if (str::starts(p.first, "#" + n + " ")) pl = &p;
+                    if (!pl && n == "1" && !str::starts(res->places[0].first, "#")) pl = &res->places[0];
+                    if (!pl) { out("  " + dim("No coordinates for match #" + n + ".")); continue; }
+                }
+                double la = 0, lo = 0;
+                if (sscanf(pl->second.c_str(), "%lf,%lf", &la, &lo) != 2) continue;
+                if (!console_input() || !mod::satview_run(la, lo, pl->first, 18, true))
+                    fsx::open_url("https://earth.google.com/web/search/" + pl->second);
+                out("  " + dim("Back from the neighbourhood of ") + acc(pl->first) + dim("   (press g in it for Google Earth)"));
+                continue;
+            }
             if (v == "s") save_report();
             else if (v == "m") maltego();
             else if (v == "a") {

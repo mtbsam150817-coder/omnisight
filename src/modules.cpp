@@ -2299,6 +2299,8 @@ static std::string hitta_person(ResultPtr& res, const json& det, const json& lst
     if (!lat.empty() && !lng.empty()) {
         res->kv("Coordinates", lat + ", " + lng);
         std::string ll = lat + "," + lng;
+        res->places.insert(res->places.begin(), {str::trim(jstr(best, "displayName") + ", " + street), ll});
+        if (!QUIET) out("    " + c("Press e at the prompt below to see the neighbourhood from above, right here.", ACCENT));   // console only, not in reports
         res->link("Google Earth", "https://earth.google.com/web/search/" + ll, "see the neighbourhood from above, right here (g inside opens Google Earth)");
         res->link("Google Maps", "https://www.google.com/maps/search/?api=1&query=" + ll, "the address on the map");
         res->link("Street View", "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=" + ll, "the street outside");
@@ -2444,7 +2446,12 @@ ResultPtr hitta(const std::string& in, const Opt& opt) {
             if (!addr2.empty()) line += "  ·  " + addr2;
             if (!ph.empty()) line += "  ·  " + ph;
             res->kv("#" + std::to_string(i + 1), line, TEXT, hitta_profile(p, hitta_city(p)));
+            if (p.contains("coordinate") && p["coordinate"].is_object()) {
+                std::string la = jstr(p["coordinate"], "lat"), lo = jstr(p["coordinate"], "lng");
+                if (!la.empty() && !lo.empty()) res->places.push_back({"#" + std::to_string(i + 1) + " " + str::trim(jstr(p, "displayName") + ", " + jstr(p, "addressLine")), la + "," + lo});
+            }
         }
+        if (res->places.size() > 1 && !QUIET) out("    " + c("e then a match number (e 3) shows that match's neighbourhood from above.", DIM));
         if (persons.size() > shown) res->note("… and " + std::to_string(persons.size() - shown) + " more on page 1.", DIM);
     }
 
