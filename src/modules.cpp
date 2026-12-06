@@ -48,6 +48,7 @@ void Config::load() {
     I("bot_depth", bot_depth); I("bot_max", bot_max); B("bot_web", bot_web); S("scope", scope); B("nsfw", nsfw);
     I("lookup_threads", lookup_threads); S("reports", reports); B("auto_update", auto_update); S("update_url", update_url); B("shortcuts", shortcuts); B("shortcuts_made", shortcuts_made); B("arsenal_offered", arsenal_offered); B("auto_install", auto_install); B("arsenal_auto_done", arsenal_auto_done);
     S("shodan_key", shodan_key); S("censys_token", censys_token); S("mapillary_token", mapillary_token); S("hibp_key", hibp_key); S("serpapi_key", serpapi_key); S("nmap_path", nmap_path);
+    S("virustotal_key", virustotal_key); S("abuseipdb_key", abuseipdb_key); S("wigle_key", wigle_key); S("opensanctions_key", opensanctions_key);
     S("tshark_path", tshark_path); S("harvester_path", harvester_path); S("spiderfoot_path", spiderfoot_path);
     S("voidaccess_path", voidaccess_path); S("netryx_path", netryx_path); S("python_path", python_path);
     if (reports.empty()) reports = fsx::join(fsx::app_dir(), "reports");
@@ -58,6 +59,7 @@ void Config::save() const {
               {"bot_depth", bot_depth}, {"bot_max", bot_max}, {"bot_web", bot_web}, {"scope", scope}, {"nsfw", nsfw},
               {"lookup_threads", lookup_threads}, {"reports", reports}, {"auto_update", auto_update}, {"update_url", update_url}, {"shortcuts", shortcuts}, {"shortcuts_made", shortcuts_made}, {"arsenal_offered", arsenal_offered}, {"auto_install", auto_install}, {"arsenal_auto_done", arsenal_auto_done},
               {"shodan_key", shodan_key}, {"censys_token", censys_token}, {"mapillary_token", mapillary_token}, {"hibp_key", hibp_key}, {"serpapi_key", serpapi_key}, {"nmap_path", nmap_path},
+              {"virustotal_key", virustotal_key}, {"abuseipdb_key", abuseipdb_key}, {"wigle_key", wigle_key}, {"opensanctions_key", opensanctions_key},
               {"tshark_path", tshark_path}, {"harvester_path", harvester_path}, {"spiderfoot_path", spiderfoot_path},
               {"voidaccess_path", voidaccess_path}, {"netryx_path", netryx_path}, {"python_path", python_path}};
     fsx::mkdirs(fsx::join(fsx::app_dir(), "data"));
@@ -2114,21 +2116,7 @@ static void image_one(ResultPtr& res, const std::string& target, bool many) {
             }
         } else
             res->note("No EXIF found (stripped — common for social-media images).");
-        if (str::starts(data, "%PDF")) {
-            std::string head = data.substr(0, 2'000'000);
-            for (const char* k : {"Author", "Creator", "Producer", "Title", "CreationDate", "ModDate"}) {
-                size_t p = head.find(std::string("/") + k);
-                if (p == std::string::npos) continue;
-                p += strlen(k) + 1;
-                while (p < head.size() && head[p] == ' ') p++;
-                if (p >= head.size() || head[p] != '(') continue;
-                size_t e = head.find(')', p);
-                if (e == std::string::npos || e - p > 200) continue;
-                res->kv(k, head.substr(p + 1, e - p - 1), OK, "", std::string(k) == "Author");
-            }
-        }
-        if (str::starts(data, std::string("PK\x03\x04", 4)) && data.find("docProps/core.xml") != std::string::npos)
-            res->note("Office document — open docProps/core.xml for author/last-modified-by.");
+        doc_fields(res, data);   // PDF / Office / ODF: authors, software, local paths
         auto m = magic(data);
         if (m.find("pcap") != std::string::npos) res->note("Packet capture — open it with the Wireshark module (W).", ACCENT);
         if (str::lower(m).find("image") != std::string::npos) lens(res, img_url, data, fsx::basename(target), many);   // pictures: Google Lens
@@ -2852,6 +2840,17 @@ const std::vector<Module>& all() {
         {"godseye", "God's Eye View", "Live 3D globe of public signals", godseye, {"maps, geolocation", "flights"}},
         {"darkweb", "Dark web", "Stealer logs, leaks, ransom", darkweb, {"darknet", "tor technical", "passwords", "pastebin"}},
         {"geolocate", "Geolocate", "Netryx · EXIF · AI pivots", geolocate, {"ai geolocation", "maps, geolocation", "exif"}},
+        {"wayback", "Wayback history", "Old snapshots, archived files", wayback, {"web archives", "archives", "website analyze"}},
+        {"company", "Company", "Owners, people, HQ, registers", company, {"companies", "business", "registries"}},
+        {"sanctions", "Sanctions & PEP", "OFAC, UN, public office", sanctions, {"sanctions", "companies", "people search"}},
+        {"mailheader", "Email headers", "Route, origin IP, spoofing", mailheader, {"emails"}},
+        {"docmeta", "Document metadata", "PDF/Office authors, paths", docmeta, {"exif", "documents", "files"}},
+        {"threat", "Threat intel", "OTX, urlscan, AbuseIPDB, VT", threat, {"threat intelligence", "malware", "domain/ip"}},
+        {"activity", "Activity profile", "Reddit/GitHub/Bluesky, time zone", activity, {"reddit", "nicknames", "social networks"}},
+        {"aircraft", "Aircraft", "Owner, route, live position", aircraft, {"flights", "transport"}},
+        {"ship", "Ship", "MMSI → flag, live AIS", ship, {"maritime", "transport"}},
+        {"plate", "Swedish plate", "Plate → vehicle, registers", plate, {"vehicles", "transport"}},
+        {"wigle", "WiGLE Wi-Fi", "SSID/BSSID → where seen", wigle, {"wifi", "maps, geolocation"}},
     };
     return M;
 }

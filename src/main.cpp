@@ -510,14 +510,16 @@ struct App {
                                              {"7", "Image / File", "EXIF, GPS, hashes"}, {"8", "Crypto wallet", "Balance, activity"},
                                              {"9", "Dork builder", "Google, GitHub"}, {"B", "Bulk search", "Many at once"},
                                              {"P", "hitta.se", "Swedish directory"}, {"J", "HaveIBeenPwned", "Breaches, passwords"},
-                                             {"K", "holehe", "Email → 120+ sites"}, {"SV", "Satellite view", "Real imagery, here"}};
+                                             {"K", "holehe", "Email → 120+ sites"}, {"SV", "Satellite view", "Real imagery, here"},
+                                             {"MM", "More modules", "11 new: WB CO SA AC…"}};
         static const std::vector<Item> c2 = {{"A", "theHarvester", "Hosts, IPs, emails"}, {"D", "SpiderFoot", "200+ module scan"},
                                              {"N", "Nmap", "Ports & services"}, {"W", "Wireshark", "PCAP, live capture"},
                                              {"X", "Shodan", "Exposure & CVEs"}, {"V", "Dark web", "Stealers, ransom"},
                                              {"G", "Geolocate", "Netryx, EXIF, AI"}, {"M", "Maltego export", "MTGX, CSV, GraphML"},
                                              {"I", "Tool status", "Install helpers"}, {"E", "Examples", "Try a search"},
                                              {"Y", "Censys", "Hosts, services, certs"}, {"MH", "Mr.Holmes", "OSINT console"},
-                                             {"OG", "Osintgram", "Instagram web app"}, {"AM", "Amass", "Attack surface map"}};
+                                             {"OG", "Osintgram", "Instagram web app"}, {"AM", "Amass", "Attack surface map"},
+                                             {"TI", "Threat intel", "OTX, urlscan, VT"}};
         static const std::vector<Item> c3 = {{"O", "Eyes", "Email → profiles"}, {"T", "Phunter", "Phone intel"},
                                              {"Z", "GhostTrack", "IP, phone, user"}, {"GV", "Live map", "God's Eye View"},
                                              {"RN", "recon-ng", "Recon framework"}, {"L", "Tool library", "1,900+ tools"}, {"F", "Find a tool", "Search the library"},
@@ -615,10 +617,15 @@ struct App {
                 {"ghosttrack", "IP address, phone number, username — or me for your own IP"},
                 {"holmes", "target to search (optional — Mr.Holmes asks again in its menu)"},
                 {"osintgram", "Instagram username (optional)"}, {"amass", "domain"},
-                {"reconng", "domain (blank = open the recon-ng console)"}, {"livemap", "place or  lat, lon  to fly to (blank = whole world)"}, {"satview", "place, address or  lat, lon"}};
+                {"reconng", "domain (blank = open the recon-ng console)"}, {"livemap", "place or  lat, lon  to fly to (blank = whole world)"}, {"satview", "place, address or  lat, lon"},
+                {"wayback", "domain or URL"}, {"company", "company name, organisation number or LEI"},
+                {"sanctions", "person's or company's full name"}, {"mailheader", ".eml / .txt path (blank = read the headers from the clipboard)"},
+                {"docmeta", "drag a PDF / Word / Excel / PowerPoint file here, or a path / URL"}, {"threat", "IP, domain, URL or file hash"},
+                {"activity", "username (Reddit, GitHub or Bluesky)"}, {"aircraft", "registration, Mode S hex or callsign"},
+                {"ship", "MMSI (9 digits) or IMO number"}, {"plate", "Swedish number plate, e.g. ABC123"}, {"wigle", "Wi-Fi name (SSID) or router MAC (BSSID)"}};
             auto it = hint.find(kind);
             target = ask(dim("Enter " + (it != hint.end() ? it->second : str::lower(m->name)) + " (blank = back · q menu):"));
-            if (target.empty() && kind != "livemap" && kind != "reconng") return;
+            if (target.empty() && kind != "livemap" && kind != "reconng" && kind != "mailheader") return;
         }
         status = "Searching " + str::lower(m->name);
         ui::CANCEL = false;
@@ -930,6 +937,31 @@ struct App {
     }
 
     // ── cases ────────────────────────────────────────────────────────────────
+    // ── v3.2 modules, one screen ─────────────────────────────────────────────
+    void more_modules() {
+        struct MM { const char* k; const char* kind; const char* ex; };
+        static const MM L[] = {{"WB", "wayback", "example.com"}, {"CO", "company", "Spotify AB"}, {"SA", "sanctions", "full name"},
+                               {"EH", "mailheader", "clipboard / .eml"}, {"DM", "docmeta", "report.pdf, cv.docx"}, {"TI", "threat", "IP, domain, hash"},
+                               {"AP", "activity", "username"}, {"AC", "aircraft", "SE-RSE, SAS1427"}, {"SH", "ship", "MMSI"},
+                               {"PL", "plate", "ABC123"}, {"WF", "wigle", "SSID or MAC"}};
+        clear();
+        int w = width();
+        std::vector<std::string> rows;
+        for (auto& x : L) {
+            auto* m = mod::get(x.kind);
+            if (!m) continue;
+            rows.push_back(acc(pad(x.k, 4), true) + wht(pad(m->name, 20)) + c(pad(m->desc, 36), TEXT) + faint(x.ex));
+        }
+        rows.push_back("");
+        rows.push_back(dim("The keys also work straight from the home screen, and as / commands: /wayback /company /sanctions /headers"));
+        rows.push_back(dim("/docmeta /threat /activity /aircraft /ship /plate /wigle. Keys for VirusTotal, AbuseIPDB, WiGLE and"));
+        rows.push_back(dim("OpenSanctions are optional: Tool status (I) has a guide for each."));
+        outl(box(rows, w, "More modules"));
+        std::string v = str::lower(ask(dim("Module key (blank = back):")));
+        for (auto& x : L)
+            if (v == str::lower(x.k)) { run(x.kind); return; }
+    }
+
     void case_board() {
         status = "Case board";
         cases::board(
@@ -1105,6 +1137,7 @@ struct App {
         const char* cost;
         const char* url;
         std::vector<const char*> steps;
+        bool video = true;   // the video tutorial covers the first five keys
     };
     std::vector<KeyGuide> key_guides() {
         return {
@@ -1141,6 +1174,30 @@ struct App {
               "Verify your email (and phone, if SerpApi asks).",
               "Open serpapi.com/manage-api-key: your Private API Key is shown there.",
               "Copy it and press p here."}},
+            {"VirusTotal API key", &CONF.virustotal_key, "Threat intel (TI): how many antivirus engines flag an IP, domain, URL or file",
+             "Free public API (a few lookups a minute, a daily cap); paid plans for more", "https://www.virustotal.com/gui/join-us",
+             {"Open virustotal.com/gui/join-us (o opens it) and sign up.",
+              "Confirm your email and log in.",
+              "Click your profile picture (top right) \xe2\x86\x92 API key.",
+              "Copy the key and press p here."}, false},
+            {"AbuseIPDB API key", &CONF.abuseipdb_key, "Threat intel (TI): abuse reports and confidence score for an IP address",
+             "Free plan with a daily number of checks", "https://www.abuseipdb.com/register",
+             {"Open abuseipdb.com/register (o opens it) and make a free account.",
+              "Confirm your email and log in.",
+              "Open your Account \xe2\x86\x92 API tab and click Create Key (any name).",
+              "Copy the key and press p here."}, false},
+            {"WiGLE API token", &CONF.wigle_key, "WiGLE Wi-Fi (WF): where a Wi-Fi network name or router MAC has been seen",
+             "Free, with a daily query limit", "https://wigle.net/account",
+             {"Open wigle.net (o opens the account page) and register a free account, then log in.",
+              "On the Account page, click Show my token.",
+              "Copy the \"Encoded for use\" value (or type API name:API token).",
+              "Press p here and paste it."}, false},
+            {"OpenSanctions API key", &CONF.opensanctions_key, "Sanctions & PEP (SA): EU, UK and 200+ more sanctions and PEP lists",
+             "Optional. Free for non-commercial use after you apply; businesses pay. OFAC and UN checks work without it", "https://www.opensanctions.org/api/",
+             {"Open opensanctions.org/api (o opens it) and read the plans.",
+              "Request a key (choose the non-commercial option if it fits you).",
+              "The key arrives by email or in your OpenSanctions account.",
+              "Copy it and press p here."}, false},
         };
     }
     void key_guide(KeyGuide& g) {
@@ -1155,7 +1212,7 @@ struct App {
             };
             for (size_t i = 0; i < g.steps.size(); i++) rows.push_back(acc(" " + std::to_string(i + 1) + " ", true) + " " + wht(g.steps[i]));
             rows.push_back("");
-            rows.push_back(acc("\xe2\x96\xb6", true) + " " + wht("Video tutorial") + dim("  press v  \xc2\xb7  ") + href(KEY_VIDEO, c(KEY_VIDEO, {140, 200, 255})));
+            if (g.video) rows.push_back(acc("\xe2\x96\xb6", true) + " " + wht("Video tutorial") + dim("  press v  \xc2\xb7  ") + href(KEY_VIDEO, c(KEY_VIDEO, {140, 200, 255})));
             rows.push_back(dim("OMNISIGHT keeps the key in its own settings file on this PC and sends it only to that service."));
             outl(box(rows, w, std::string("How to get your ") + g.name));
             std::string v = str::lower(ask(dim("o open the page · v watch the video · p paste the key · x remove it · Enter back:")));
@@ -1199,7 +1256,7 @@ struct App {
             for (size_t i = 0; i < guides.size(); i++)
                 rows.push_back(acc("g" + std::to_string(i + 1), true) + " " + wht(pad(guides[i].name, 26)) +
                                (guides[i].value->empty() ? c("\xe2\x9c\x97 not set", WARN) : c("\xe2\x9c\x93 set", OK)) + dim("   " + trunc(guides[i].unlocks, w - 50)));
-            rows.push_back(acc("v ", true) + " " + wht(pad("\xe2\x96\xb6 Video tutorial", 26)) + dim("how to get every key, step by step (5 min)  ") + href(KEY_VIDEO, c("youtu.be", {140, 200, 255})));
+            rows.push_back(acc("v ", true) + " " + wht(pad("\xe2\x96\xb6 Video tutorial", 26)) + dim("keys g1–g5, step by step (5 min)  ") + href(KEY_VIDEO, c("youtu.be", {140, 200, 255})));
             rows.push_back("");
             rows.push_back(dim("Every module still works without these — OMNISIGHT falls back to its built-in engines."));
             rows.push_back(wht("Install everything at once: ") + acc("type i") + dim(" (installs in the background; safe to repeat)."));
@@ -1359,6 +1416,12 @@ struct App {
             {"/godseye", "God's Eye View: console map or full 3D"}, {"/darkweb <target>", "Stealer logs, leaks, ransomware"},
             {"/geo <image|lat,lon>", "Netryx / EXIF geolocation"}, {"/maltego", "Export session to Maltego"},
             {"/hitta <name[, town]>", "hitta.se: Swedish address, phone, age"},
+            {"/wayback <domain|url>", "Wayback Machine: first seen, old pages, archived files"}, {"/company <name|org.no|LEI>", "Company: owners, people, HQ, subsidiaries"},
+            {"/sanctions <name>", "OFAC + UN sanctions lists, public office (PEP)"}, {"/headers [file]", "E-mail headers: route, origin IP, spoofing (blank = clipboard)"},
+            {"/docmeta <file|url>", "PDF / Office metadata: authors, software, local paths"}, {"/threat <ip|domain|url|hash>", "OTX, urlscan, AbuseIPDB, VirusTotal"},
+            {"/activity <user>", "Reddit / GitHub / Bluesky activity, likely time zone"}, {"/aircraft <reg|hex|callsign>", "Owner, route, live position"},
+            {"/ship <mmsi|imo>", "Vessel, flag, live AIS"}, {"/plate <ABC123>", "Swedish plate: format, vehicle, registers"},
+            {"/wigle <ssid|mac>", "WiGLE: where a Wi-Fi network was seen"}, {"/more", "All new modules on one screen (MM)"},
             {"/bulk <file|a,b,c>", "Bulk search"}, {"/tools · /find <kw>", "Tool library · search it"},
             {"/status", "External tools installed?"}, {"/results · /save", "Session results · HTML report"}, {"/board · /case", "Case board · case files"}, {"/note text", "Add a note to the open case"},
             {"/settings · /update", "Settings · update the app and databases"},
@@ -1515,7 +1578,10 @@ struct App {
                                                                {"x", "shodan"}, {"y", "censys"}, {"v", "darkweb"}, {"g", "geolocate"},
                                                                {"p", "hitta"}, {"j", "hibp"}, {"k", "holehe"}, {"o", "eyes"},
                                                                {"t", "phunter"}, {"z", "ghosttrack"}, {"mh", "holmes"}, {"og", "osintgram"},
-                                                               {"am", "amass"}, {"rn", "reconng"}, {"gv", "godseye"}, {"sv", "satview"}};
+                                                               {"am", "amass"}, {"rn", "reconng"}, {"gv", "godseye"}, {"sv", "satview"},
+                                                               {"wb", "wayback"}, {"co", "company"}, {"sa", "sanctions"}, {"eh", "mailheader"},
+                                                               {"dm", "docmeta"}, {"ti", "threat"}, {"ap", "activity"}, {"ac", "aircraft"},
+                                                               {"sh", "ship"}, {"pl", "plate"}, {"wf", "wigle"}};
         static const std::map<std::string, std::string> CMDS = {
             {"user", "username"}, {"username", "username"}, {"email", "email"}, {"mail", "email"}, {"phone", "phone"},
             {"domain", "domain"}, {"ip", "ip"}, {"url", "url"}, {"site", "url"}, {"image", "image"}, {"file", "image"},
@@ -1530,7 +1596,14 @@ struct App {
             {"holmes", "holmes"}, {"mrholmes", "holmes"}, {"mr.holmes", "holmes"}, {"osintgram", "osintgram"}, {"instagram", "osintgram"},
             {"amass", "amass"}, {"reconng", "reconng"}, {"recon-ng", "reconng"}, {"recon", "reconng"}, {"livemap", "livemap"}, {"map", "livemap"},
             {"globe", "livemap"}, {"godseye", "godseye"}, {"gev", "godseye"}, {"3d", "godseye"},
-            {"sat", "satview"}, {"satellite", "satview"}, {"satview", "satview"}, {"earth", "satview"}, {"aerial", "satview"}};
+            {"sat", "satview"}, {"satellite", "satview"}, {"satview", "satview"}, {"earth", "satview"}, {"aerial", "satview"},
+            {"wayback", "wayback"}, {"archive", "wayback"}, {"wb", "wayback"}, {"company", "company"}, {"co", "company"}, {"org", "company"},
+            {"sanctions", "sanctions"}, {"pep", "sanctions"}, {"sa", "sanctions"}, {"headers", "mailheader"}, {"header", "mailheader"},
+            {"mailheader", "mailheader"}, {"eh", "mailheader"}, {"docmeta", "docmeta"}, {"doc", "docmeta"}, {"meta", "docmeta"}, {"dm", "docmeta"},
+            {"threat", "threat"}, {"ti", "threat"}, {"intel", "threat"}, {"vt", "threat"}, {"activity", "activity"}, {"ap", "activity"},
+            {"reddit", "activity"}, {"aircraft", "aircraft"}, {"plane", "aircraft"}, {"flight", "aircraft"}, {"ac", "aircraft"},
+            {"ship", "ship"}, {"vessel", "ship"}, {"mmsi", "ship"}, {"sh", "ship"}, {"plate", "plate"}, {"regnr", "plate"}, {"pl", "plate"},
+            {"wigle", "wigle"}, {"wifi", "wigle"}, {"ssid", "wigle"}, {"wf", "wigle"}};
         std::string lv = str::lower(v);
         auto mit = MENU.find(lv);
         if (mit != MENU.end()) { run(mit->second); return true; }
@@ -1538,6 +1611,7 @@ struct App {
         if (lv == "l") { library_browser(); return true; }
         if (lv == "f") { find(); return true; }
         if (lv == "r") { view_results(); return true; }
+        if (lv == "mm") { more_modules(); return true; }
         if (lv == "cb") { case_board(); return true; }
         if (lv == "cf") { case_files(); return true; }
         if (lv == "c") { settings(); return true; }
@@ -1560,6 +1634,7 @@ struct App {
             else if (cmd == "find" || cmd == "search") find(arg);
             else if (cmd == "results") view_results();
             else if (cmd == "board" || cmd == "graph") case_board();
+            else if (cmd == "more" || cmd == "modules") more_modules();
             else if (cmd == "case" || cmd == "cases") case_files();
             else if (cmd == "note" && !arg.empty()) { cases::note("", arg); status = "Note added to the case"; }
             else if (cmd == "save") { save_report(); pause(); }

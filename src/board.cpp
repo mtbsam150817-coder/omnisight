@@ -39,6 +39,10 @@ Style style(const std::string& t) {
         {"file", {"\xe2\x96\xa4", {154, 165, 177}, "file"}},           // ▤
         {"phrase", {"\xe2\x97\x87", {150, 160, 175}, "text"}},         // ◇
         {"group", {"\xe2\x97\x8d", {255, 210, 120}, "group"}},         // ◍ a folded batch
+        {"aircraft", {"\xe2\x9e\xa4", {170, 210, 255}, "aircraft"}},    // ➤
+        {"vessel", {"\xe2\x99\x86", {110, 190, 255}, "vessel"}},        // ♆
+        {"vehicle", {"\xe2\x96\xac", {230, 200, 120}, "vehicle"}},      // ▬
+        {"wifi", {"\xe2\x89\x8b", {140, 230, 200}, "Wi-Fi"}},           // ≋
     };
     auto it = M.find(t);
     return it == M.end() ? M.at("phrase") : it->second;
@@ -60,6 +64,12 @@ std::vector<Pivot> pivots_for(const std::string& t) {
     if (t == "person") return {{"hitta", "hitta.se", "Swedish directory"}, {"web", "Web search", "the name anywhere"}, {"dorks", "Dorks", "Google, GitHub"}};
     if (t == "location") return {{"satview", "Satellite view", "the place from above"}, {"web", "Web search", "the place"}};
     if (t == "wallet") return {{"crypto", "Crypto wallet", "balance, activity"}};
+    if (t == "org") return {{"company", "Company", "owners, people, HQ"}, {"sanctions", "Sanctions & PEP", "OFAC, UN"}, {"web", "Web search", "mentions"}};
+    if (t == "file") return {{"docmeta", "Document metadata", "authors, software, paths"}, {"image", "Image / File", "EXIF, hashes"}};
+    if (t == "aircraft") return {{"aircraft", "Aircraft", "owner, route, live position"}};
+    if (t == "vessel") return {{"ship", "Ship", "flag, live AIS"}};
+    if (t == "vehicle") return {{"plate", "Swedish plate", "vehicle, registers"}};
+    if (t == "wifi") return {{"wigle", "WiGLE Wi-Fi", "where it was seen"}};
     return {{"web", "Web search", "search the web"}, {"dorks", "Dorks", "Google, GitHub"}};
 }
 

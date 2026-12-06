@@ -8,15 +8,25 @@
 namespace report {
 
 // ── graph ────────────────────────────────────────────────────────────────────
+// "SAS  · Sweden" → "SAS": the name before the first " · ", " — " or " (b."
+static std::string head_of(const std::string& v) {
+    size_t e = std::string::npos;
+    for (const char* c : {" \xc2\xb7", " \xe2\x80\x94", " (b."}) e = std::min(e, v.find(c));
+    return str::trim(v.substr(0, e));
+}
+
 static std::string kind_type(const std::string& kind, const std::string& target) {
     if (kind.size() > 1 && kind[0] == '@') return kind.substr(1);   // a node type given directly (case board pivots)
     static const std::map<std::string, std::string> M = {{"username", "username"}, {"email", "email"}, {"phone", "phone"},
                                                          {"domain", "domain"}, {"harvester", "domain"}, {"ip", "ip"},
                                                          {"url", "url"}, {"image", "file"}, {"geolocate", "file"},
                                                          {"crypto", "wallet"}, {"amass", "domain"}, {"reconng", "domain"}, {"satview", "phrase"}, {"dorks", "phrase"}, {"web", "phrase"},
-                                                         {"name", "person"}, {"wireshark", "file"}};
+                                                         {"name", "person"}, {"wireshark", "file"}, {"company", "org"}, {"sanctions", "person"},
+                                                         {"mailheader", "file"}, {"docmeta", "file"}, {"activity", "username"}, {"aircraft", "aircraft"},
+                                                         {"ship", "vessel"}, {"plate", "vehicle"}, {"wigle", "wifi"}};
+    if (kind == "wayback") return target.find('/') == std::string::npos ? "domain" : "url";
     if (kind == "shodan" || kind == "censys" || kind == "nmap" || kind == "darkweb" || kind == "spiderfoot" || kind == "hibp" ||
-        kind == "holehe" || kind == "eyes" || kind == "phunter" || kind == "ghosttrack" || kind == "osintgram") {
+        kind == "holehe" || kind == "eyes" || kind == "phunter" || kind == "ghosttrack" || kind == "osintgram" || kind == "threat") {
         std::string d = mod::detect(target);
         if (d == "email" || d == "ip" || d == "domain" || d == "username" || d == "phone") return d;
         return d == "url" ? "url" : "phrase";
@@ -88,6 +98,18 @@ Graph build_graph(const std::vector<ResultPtr>& results, const std::vector<Link>
             else if ((k == "Server location" || k == "Region") && v.size() < 60) n = B.node("location", v), lbl = "location";
             else if (k == "Name" && f.hit && r->kind == "hitta") n = B.node("person", v), lbl = "person";
             else if (k == "Listed to" && f.hit) n = B.node("person", v), lbl = "listed to";
+            else if ((k == "CEO" || k == "Founder" || k == "Chairperson" || k == "Director") && v.size() < 80) n = B.node("person", v, f.url), lbl = str::lower(k);
+            else if (k == "Headquarters" && v.size() < 120) n = B.node("location", v), lbl = "headquarters";
+            else if ((k == "Parent" || k == "Ultimate parent" || k == "Owned by") && v.size() < 120) n = B.node("org", v, f.url), lbl = "owned by";
+            else if (k == "Subsidiary" && v.size() < 120) n = B.node("org", v, f.url), lbl = "subsidiary";
+            else if ((k == "Registered owner" || k == "Airline") && v.size() < 120) n = B.node("org", head_of(v), f.url), lbl = "operated by";
+            else if (k == "Sender IP" && mod::is_ip(v)) n = B.node("ip", v), lbl = "sent from";
+            else if ((k == "Author" || k == "Last modified by" || k == "Edited by" || k == "Windows user") && v.size() < 80) n = B.node("person", v), lbl = str::lower(k);
+            else if (k == "Company" && v.size() < 120) n = B.node("org", v), lbl = "company";
+            else if ((k == "PEP" || k == "MATCH") && f.hit) n = B.node("exposure", head_of(v), f.url), lbl = k == "PEP" ? "public office" : "sanctioned";
+            else if (k == "Malware families") n = B.node("exposure", v), lbl = "malware";
+            else if (k == "Position" && (r->kind == "aircraft" || r->kind == "ship")) n = B.node("location", v, f.url), lbl = "seen at";
+            else if (k == "Subdomain" && r->kind == "wayback") n = B.node("dns", str::split(v, ' ')[0]), lbl = "archived";
             if (!n.empty()) {
                 B.edge(root, n, lbl);
                 added++;

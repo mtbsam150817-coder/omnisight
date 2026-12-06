@@ -170,6 +170,11 @@ Resp request(const Req& rq) {
         if (k == "accept") has_accept = true;
         if (k == "accept-language") has_lang = true;
         if (k == "accept-encoding" || k == "content-length" || k == "host") continue;
+        if (k == "user-agent") {   // replaces the session's browser UA (Wikimedia wants a descriptive one)
+            std::wstring ua = u2w("User-Agent: " + h.second);
+            WinHttpAddRequestHeaders(req, ua.c_str(), (DWORD)ua.size(), WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
+            continue;
+        }
         hdr += h.first + ": " + h.second + "\r\n";
     }
     if (!has_accept) hdr += "Accept: */*\r\n";

@@ -39,6 +39,10 @@ struct Config {
     std::string mapillary_token;   // Mapillary client token, for walking street-level photos
     std::string hibp_key;       // Have I Been Pwned API key (email searches)
     std::string serpapi_key;    // SerpApi key: Google Lens results for pictures, inside the console
+    std::string virustotal_key;     // VirusTotal API key (threat intel)
+    std::string abuseipdb_key;      // AbuseIPDB API key (threat intel, IPs)
+    std::string wigle_key;          // WiGLE "API name:API token" (Wi-Fi locator)
+    std::string opensanctions_key;  // OpenSanctions API key (sanctions & PEP, optional)
     std::string nmap_path, tshark_path, harvester_path, spiderfoot_path, voidaccess_path, netryx_path, python_path;
     void load();
     void save() const;
@@ -113,6 +117,20 @@ ResultPtr image(const std::string&, const Opt&);
 ResultPtr crypto(const std::string&, const Opt&);
 ResultPtr dorks(const std::string&, const Opt&);
 ResultPtr hitta(const std::string&, const Opt&);   // hitta.se: Swedish public person directory
+
+// v3.2 modules (extra.cpp)
+ResultPtr wayback(const std::string&, const Opt&);      // Wayback Machine history, archived files
+ResultPtr company(const std::string&, const Opt&);      // GLEIF + Wikidata company profile
+ResultPtr sanctions(const std::string&, const Opt&);    // OFAC + UN lists, Wikidata public office
+ResultPtr mailheader(const std::string&, const Opt&);   // e-mail header analysis (file or clipboard)
+ResultPtr docmeta(const std::string&, const Opt&);      // PDF / Office / ODF metadata
+ResultPtr threat(const std::string&, const Opt&);       // OTX, urlscan, AbuseIPDB, VirusTotal
+ResultPtr activity(const std::string&, const Opt&);     // Reddit, GitHub, Bluesky activity + time zone
+ResultPtr aircraft(const std::string&, const Opt&);     // adsbdb + adsb.lol
+ResultPtr ship(const std::string&, const Opt&);         // MMSI / IMO, Digitraffic AIS
+ResultPtr plate(const std::string&, const Opt&);        // Swedish number plates
+ResultPtr wigle(const std::string&, const Opt&);        // WiGLE Wi-Fi locator
+bool doc_fields(ResultPtr& res, const std::string& data);   // document metadata into res; false when not a document
 
 // recon arsenal (tools.cpp)
 ResultPtr harvester(const std::string&, const Opt&);
