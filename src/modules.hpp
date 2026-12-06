@@ -15,7 +15,7 @@ struct Config {
     int timeout = 10;
     int threads = 16;
     std::string proxy;
-    bool mask_ip = true;
+    bool mask_ip = false;   // show the public IP in full; Settings → 5 masks it
     int bot_depth = 2;
     int bot_max = 20;
     bool bot_web = false;
