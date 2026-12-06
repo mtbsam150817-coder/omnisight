@@ -19,6 +19,7 @@
 #include <thread>
 
 #include "modules.hpp"
+#include "ticker.hpp"
 
 using namespace ui;
 
@@ -856,6 +857,11 @@ struct View {
                           tag(2, "3\xe2\x9c\xa6", commas((long long)nsat), {120, 220, 255}) + tag(3, "4\xe2\x97\x8f", commas((long long)nq), {255, 150, 60}) +
                           tag(4, "5\xe2\x96\xb2", commas((long long)ne), {255, 110, 30}) + tag(5, "6\xe2\x97\x86", commas((long long)ns), {80, 230, 200}) +
                           (on[6] ? c("7\xe2\x98\xbe", {170, 170, 220}, true) : faint("7\xe2\x98\xbe")) + dim("  " + fstate);
+        {   // live items (latest quake, ISS, newest exploited CVE…) on the right, when there is room
+            int room = cols - (int)vlen(top) - 4;
+            std::string live = room >= 34 ? ticker::item(std::min(room, 90)) : "";
+            if (!live.empty()) top += std::string((size_t)std::max(2, cols - (int)vlen(top) - (int)vlen(live) - 1), ' ') + live + "\x1b[48;2;4;10;20m";
+        }
         o += "\x1b[48;2;4;10;20m" + pad(trunc_ansi_(top, cols), cols) + RESET + "\r\n";
         // map rows + panel
         std::vector<std::string> pl = panel_lines();
@@ -1178,6 +1184,7 @@ bool godseye_start(std::string& err);
 ResultPtr livemap(const std::string& in, const Opt& opt) {
     std::string target = str::trim(in);
     auto res = std::make_shared<Result>("livemap", target.empty() ? "world" : target);
+    ticker::start();   // the live items in the top bar, fetched in the background
     static View* live = nullptr;   // one at a time
     View V;
     if (!V.M.load()) {

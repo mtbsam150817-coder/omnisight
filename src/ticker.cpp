@@ -167,4 +167,17 @@ std::string line(int w, const Seg& lead) {
     return out + std::string((size_t)std::max(1, gap), ' ') + dots;
 }
 
+std::string item(int w) {
+    auto segs = segments();
+    if (segs.empty() || w < 24) return "";
+    long long t = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    size_t i = (size_t)(t / 6000) % segs.size();
+    const Seg& s = segs[i];
+    std::string dots;
+    for (size_t k = 0; k < segs.size(); k++) dots += k == i ? acc("\xe2\x97\x8f") : faint("\xc2\xb7");
+    int room = w - (int)segs.size() - 2 - (int)vlen(s.label) - 3;
+    if (room < 8) return "";
+    return c(s.icon, s.col, true) + " " + c(s.label + " ", s.col) + c(trunc(s.text, (size_t)room), TEXT) + "  " + dots;
+}
+
 }  // namespace ticker

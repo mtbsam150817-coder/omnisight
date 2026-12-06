@@ -22,7 +22,6 @@
 #include "lookup.hpp"
 #include "modules.hpp"
 #include "report.hpp"
-#include "ticker.hpp"
 #include "update.hpp"
 
 using namespace ui;
@@ -439,8 +438,7 @@ struct App {
     }
     // where the clock sits on the home screen (1-based); 0 = not shown. A thread repaints it
     // every second while the home prompt waits for input.
-    std::atomic<int> clock_row{0}, clock_col{0}, ticker_row{0}, ticker_w{100};
-    ticker::Seg case_seg() { return {"\xe2\x9c\xbf", ACCENT, "Case", cases::summary()}; }
+    std::atomic<int> clock_row{0}, clock_col{0};
     std::atomic<bool> at_home{false};
     void start_clock() {
         std::thread([this] {
@@ -448,14 +446,11 @@ struct App {
                 SYSTEMTIME st;
                 GetSystemTime(&st);
                 Sleep(1000 - st.wMilliseconds + 5);   // on the second
-                if (!at_home || (!clock_row && !ticker_row)) continue;
+                if (!at_home || !clock_row) continue;
+                auto rows = clock_lines();
                 std::string s = "\x1b" "7";
-                if (clock_row) {
-                    auto rows = clock_lines();
-                    for (size_t i = 0; i < rows.size(); i++)
-                        s += "\x1b[" + std::to_string(clock_row + (int)i) + ";" + std::to_string(clock_col) + "H" + rows[i] + RESET;
-                }
-                if (ticker_row) s += "\x1b[" + std::to_string(ticker_row) + ";1H" + ticker::line(ticker_w, case_seg()) + RESET + "\x1b[K";
+                for (size_t i = 0; i < rows.size(); i++)
+                    s += "\x1b[" + std::to_string(clock_row + (int)i) + ";" + std::to_string(clock_col) + "H" + rows[i] + RESET;
                 s += "\x1b" "8";
                 std::lock_guard<std::mutex> g(OUT_MX);
                 if (!at_home) continue;
@@ -562,19 +557,12 @@ struct App {
                                              : faint("lawful use only \xc2\xb7 ") + dim("v" + std::string(VERSION));
         if ((int)vlen(left) + (int)vlen(right) + 2 > w) left = trunc_ansi(left, std::max(10, w - (int)vlen(right) - 2));
         lines.push_back(left + std::string(std::max(1, w - (int)vlen(left) - (int)vlen(right)), ' ') + right);
-        // the live ticker: the open case, then one live item at a time (when the window has the room)
-        ticker_row = 0;
-        if ((int)lines.size() + 1 < th) {
-            lines.push_back(ticker::line(w, case_seg()));
-            ticker_row = (int)lines.size();
-            ticker_w = w;
-        }
         clear();
         {
             std::lock_guard<std::mutex> g(OUT_MX);
             std::string all = str::join(lines, "\n");
             fputs(all.c_str(), stdout);
-            if (console_input()) fputs(ticker_row ? "\x1b[3A\x1b[6G" : "\x1b[2A\x1b[6G", stdout);   // into the prompt box
+            if (console_input()) fputs("\x1b[2A\x1b[6G", stdout);   // into the prompt box
             else fputs("\n", stdout);
             fputs(SHOW, stdout);
             fputs(fg(WHITE).c_str(), stdout);
@@ -1700,7 +1688,6 @@ int main(int argc, char** argv) {
     bool no_intro = false;
     for (int i = 1; i < argc; i++)
         if (std::string(argv[i]) == "--no-intro") no_intro = true;
-    if (console_input()) ticker::start();   // live items for the home screen, fetched in the background
     App app;
     for (int i = 1; i < argc; i++)   // omnisight.exe --board: straight onto the open case's board, then home
         if (std::string(argv[i]) == "--board") { no_intro = true; app.case_board(); }
