@@ -559,7 +559,7 @@ struct App {
                            dim("Proxy ") + (CONF.proxy.empty() ? dim("off") : c("on", OK));
         std::string pending = upd::ready();
         std::string inst = setup::install_progress();
-        std::string right = !pending.empty() ? c("v" + pending + " ready \xe2\x80\x94 restart", OK)
+        std::string right = !pending.empty() ? c("v" + pending + " ready \xe2\x80\x94 type /upgrade", OK)
                             : !inst.empty()  ? c(trunc(inst, std::max(20, w / 3)), setup::bg_running() ? WARN : OK)
                                              : faint("lawful use only \xc2\xb7 ") + dim("v" + std::string(VERSION));
         if ((int)vlen(left) + (int)vlen(right) + 2 > w) left = trunc_ansi(left, std::max(10, w - (int)vlen(right) - 2));
@@ -1391,11 +1391,47 @@ struct App {
     }
 
     // Ask the release feed whether a newer build exists, and put it in place if so.
-    void update_app() {
+    // Start the freshly installed build in this same window and hand the console over to it.
+    // This process just waits for it and leaves with its exit code, so the window stays open.
+    [[noreturn]] void restart_into(const std::string& version) {
+        out("  " + acc("Restarting into v" + version + "\xe2\x80\xa6", true));
+        cases::save();
+        wchar_t self[MAX_PATH * 2];
+        DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH * 2);
+        std::wstring exe(self, n);
+        std::wstring cmd = L"\"" + exe + L"\" --no-intro";
+        std::wstring wv(version.begin(), version.end());
+        SetEnvironmentVariableW(L"OMNISIGHT_UPDATED", wv.c_str());
+        SetEnvironmentVariableW(L"OMNISIGHT_NOWT", L"1");   // stay in this window
+        fflush(stdout);
+        out(std::string(RESET) + SHOW);
+        STARTUPINFOW si{};
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(exe.c_str(), &cmd[0], nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) {
+            out("  " + c("Could not start the new version \xe2\x80\x94 close OMNISIGHT and open it again.", WARN));
+            pause();
+            throw Back{};
+        }
+        CloseHandle(pi.hThread);
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        DWORD code = 0;
+        GetExitCodeProcess(pi.hProcess, &code);
+        ExitProcess(code);
+    }
+
+    // Check, install, and (when asked) restart into the new version. Returns the version that was
+    // installed, or "" when nothing changed.
+    std::string update_app() {
+        std::string waiting = upd::ready();
+        if (!waiting.empty()) {   // the background check already put it in place
+            out("  " + c("Version " + waiting + " is installed and ready.", OK));
+            return waiting;
+        }
         if (upd::source().empty()) {
             out("  " + c("No update source is set.", WARN) +
                 dim("  Settings → B, then give a GitHub repo as owner/name or an https URL to update.json."));
-            return;
+            return "";
         }
         upd::Release r;
         std::string err;
@@ -1406,11 +1442,11 @@ struct App {
         }
         if (!got) {
             out("  " + c("Update check failed: ", BAD) + c(err, TEXT));
-            return;
+            return "";
         }
         if (!upd::newer(r.version, OMNISIGHT_VERSION)) {
             out("  " + c("OMNISIGHT is up to date ", OK) + dim("(" OMNISIGHT_VERSION ", newest published is " + r.version + ")"));
-            return;
+            return "";
         }
         out("  " + acc("Version " + r.version + " is available.", true) + dim("  You are on " OMNISIGHT_VERSION "."));
         if (!r.notes.empty()) out("  " + dim(trunc(r.notes, (size_t)width() - 6)));
@@ -1419,15 +1455,30 @@ struct App {
             Spinner sp("downloading and verifying " + r.version);
             ok = upd::install(r, err);
         }
-        if (ok)
-            out("  " + c("Updated to " + r.version + ". ", OK) + c("Restart OMNISIGHT to use it.", TEXT));
-        else
+        if (!ok) {
             out("  " + c("Update failed: ", BAD) + c(err, TEXT));
+            return "";
+        }
+        out("  " + c("Downloaded and verified " + r.version + ".", OK));
+        return r.version;
+    }
+
+    // /upgrade: update and go straight into the new version
+    void upgrade() {
+        clear();
+        std::string v = update_app();
+        if (v.empty()) { pause(); return; }
+        std::string q = "Restart now into v" + v + "?" + (results.empty() ? "" : " (this session's searches stay in the case file)") + " [Y/n]";
+        if (str::lower(ask(dim(q))) == "n") {
+            status = "v" + v + " installed \xe2\x80\x94 it starts next time you open OMNISIGHT";
+            return;
+        }
+        restart_into(v);
     }
 
     void update_data() {
         clear();
-        update_app();
+        std::string v = update_app();
         std::vector<std::string> got;
         {
             Spinner sp("updating Sherlock + Maigret + Consensus lookup database");
@@ -1447,6 +1498,11 @@ struct App {
             library::build(r.body, lib.path);
             lib.load();
             out("  " + c("Library updated: ", OK) + c(std::to_string(before) + " → " + std::to_string(lib.tools.size()) + " unique tools", TEXT));
+        }
+        if (!v.empty()) {
+            if (str::lower(ask(dim("Restart now into v" + v + "? [Y/n]"))) != "n") restart_into(v);
+            status = "v" + v + " installed \xe2\x80\x94 it starts next time you open OMNISIGHT";
+            return;
         }
         pause();
     }
@@ -1511,7 +1567,7 @@ struct App {
             else if (cmd == "settings") settings();
             else if (cmd == "help") help();
             else if (cmd == "update") update_data();
-            else if (cmd == "upgrade") { clear(); update_app(); pause(); }
+            else if (cmd == "upgrade" || cmd == "update-app") upgrade();
             else if (cmd == "status") tool_status();
             else if (cmd == "examples") examples();
             else if (cmd == "intro") anim::play([this] { return stats_line(); });
@@ -1696,6 +1752,10 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; i++)
         if (std::string(argv[i]) == "--no-intro") no_intro = true;
     App app;
+    if (const char* uv = getenv("OMNISIGHT_UPDATED")) {   // started by /upgrade
+        app.status = "Updated to v" + std::string(uv) + " \xe2\x9c\x93";
+        SetEnvironmentVariableW(L"OMNISIGHT_UPDATED", nullptr);
+    }
     for (int i = 1; i < argc; i++)   // omnisight.exe --board: straight onto the open case's board, then home
         if (std::string(argv[i]) == "--board") { no_intro = true; app.case_board(); }
     if (CONF.intro && !no_intro && console_input()) anim::play([&app] { return app.stats_line(); });
