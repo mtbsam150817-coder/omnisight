@@ -12,9 +12,12 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <condition_variable>
 #include <deque>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -224,86 +227,138 @@ std::vector<std::array<int, 3>> median_cut(std::vector<std::array<unsigned char,
     return pal;
 }
 
-std::string sixel(const Img& p) {
-    // palette from every 5th pixel of every 3rd row
-    std::vector<std::array<unsigned char, 3>> sample;
-    for (int y = 0; y < p.h; y += 3)
-        for (int x = (y / 3) % 5; x < p.w; x += 5) {
-            const unsigned char* q = p.at(x, y);
-            sample.push_back({q[0], q[1], q[2]});
-        }
-    auto pal = median_cut(sample, 255);
-    const int NP = (int)pal.size();
-    // 5 bits a channel → nearest palette entry
-    std::vector<unsigned char> lut(32768);
-    for (int i = 0; i < 32768; i++) {
+// How a frame is encoded. Moving frames trade colours and detail for speed; the frame drawn once
+// the view settles is the full-quality one.
+struct SixelOpt {
+    int colors = 255;     // palette size
+    bool dither = true;   // ordered dither: smoother, but noisier runs (more bytes)
+    int vscale = 1;       // 2 = every sixel pixel twice as tall (half the rows, half the bytes)
+};
+
+// A palette for a picture: median cut over a sample, plus a lazily filled 15-bit colour lookup.
+struct Palette {
+    std::vector<std::array<int, 3>> rgb;
+    std::vector<uint16_t> lut;   // 0xFFFF = not looked up yet
+    void build(const Img& p, int colors) {
+        std::vector<std::array<unsigned char, 3>> sample;
+        sample.reserve((size_t)p.w * p.h / 21 + 16);
+        for (int y = 0; y < p.h; y += 3)
+            for (int x = (y / 3) % 7; x < p.w; x += 7) {
+                const unsigned char* q = p.at(x, y);
+                sample.push_back({q[0], q[1], q[2]});
+            }
+        rgb = median_cut(sample, colors);
+        lut.assign(32768, 0xFFFF);
+    }
+    int nearest(int i) {
+        uint16_t& v = lut[i];
+        if (v != 0xFFFF) return v;
         int r = ((i >> 10) & 31) * 255 / 31, g = ((i >> 5) & 31) * 255 / 31, b = (i & 31) * 255 / 31;
         long best = -1;
         int bi = 0;
-        for (int k = 0; k < NP; k++) {
-            long dr = r - pal[k][0], dg = g - pal[k][1], db = b - pal[k][2];
+        for (int k = 0; k < (int)rgb.size(); k++) {
+            long dr = r - rgb[k][0], dg = g - rgb[k][1], db = b - rgb[k][2];
             long d = dr * dr * 3 + dg * dg * 4 + db * db * 2;
             if (best < 0 || d < best) { best = d; bi = k; }
         }
-        lut[i] = (unsigned char)bi;
+        return v = (uint16_t)bi;
     }
-    static const int BAYER[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-    std::vector<unsigned char> idx((size_t)p.w * p.h);
-    for (int y = 0; y < p.h; y++)
-        for (int x = 0; x < p.w; x++) {
-            const unsigned char* q = p.at(x, y);
-            int d = BAYER[y & 3][x & 3] - 8;   // ±8 of 255: smooths the 5-bit steps
-            auto c5 = [&](int v) { return std::max(0, std::min(255, v + d / 2)) >> 3; };
-            idx[(size_t)y * p.w + x] = lut[(c5(q[0]) << 10) | (c5(q[1]) << 5) | c5(q[2])];
-        }
+};
 
-    std::string out;
-    out.reserve((size_t)p.w * p.h / 2);
-    out += "\x1bP0;1;0q\"1;1;" + std::to_string(p.w) + ";" + std::to_string(p.h);
-    char buf[64];
-    for (int i = 0; i < NP; i++) {
-        snprintf(buf, sizeof buf, "#%d;2;%d;%d;%d", i, pal[i][0] * 100 / 255, pal[i][1] * 100 / 255, pal[i][2] * 100 / 255);
-        out += buf;
+// a growable byte buffer with cheap integer output
+struct Out {
+    std::string s;
+    size_t n = 0;
+    void need(size_t k) { if (n + k > s.size()) s.resize(std::max(s.size() * 2, n + k + 4096)); }
+    void ch(char c) { need(1); s[n++] = c; }
+    void str(const char* p) { while (*p) ch(*p++); }
+    void num(int v) {
+        char b[12];
+        int k = 0;
+        do { b[k++] = (char)('0' + v % 10); v /= 10; } while (v);
+        need((size_t)k);
+        while (k) s[n++] = b[--k];
     }
-    std::vector<unsigned char> bits((size_t)p.w);
-    std::vector<char> present((size_t)NP);
-    for (int band = 0; band * 6 < p.h; band++) {
-        std::fill(present.begin(), present.end(), 0);
-        int y0 = band * 6, y1 = std::min(p.h, y0 + 6);
-        for (int y = y0; y < y1; y++)
-            for (int x = 0; x < p.w; x++) present[idx[(size_t)y * p.w + x]] = 1;
-        bool first = true;
-        for (int c = 0; c < NP; c++) {
-            if (!present[c]) continue;
-            for (int x = 0; x < p.w; x++) {
-                int b = 0;
-                for (int y = y0; y < y1; y++)
-                    if (idx[(size_t)y * p.w + x] == c) b |= 1 << (y - y0);
-                bits[x] = (unsigned char)b;
+    void run(int count, char c) {   // count copies of a sixel character
+        if (count > 3) { ch('!'); num(count); ch(c); }
+        else { need((size_t)count); while (count--) s[n++] = c; }
+    }
+};
+
+std::string sixel(const Img& p, const SixelOpt& o, Palette* reuse = nullptr) {
+    Palette local;
+    Palette& pal = reuse ? *reuse : local;
+    if (pal.rgb.empty() || (int)pal.rgb.size() > o.colors) pal.build(p, o.colors);
+    const int NP = (int)pal.rgb.size();
+    const int vs = std::max(1, o.vscale), W = p.w, H = p.h / vs;   // H: rows of sixel pixels
+
+    // every pixel to a palette index
+    static const int BAYER[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    std::vector<unsigned char> idx((size_t)W * H);
+    for (int y = 0; y < H; y++) {
+        const unsigned char* q = p.at(0, y * vs);
+        unsigned char* d = &idx[(size_t)y * W];
+        if (o.dither) {
+            for (int x = 0; x < W; x++, q += 3) {
+                int t = (BAYER[y & 3][x & 3] - 8) / 2;
+                int r = std::max(0, std::min(255, q[0] + t)) >> 3, g = std::max(0, std::min(255, q[1] + t)) >> 3, b = std::max(0, std::min(255, q[2] + t)) >> 3;
+                d[x] = (unsigned char)pal.nearest((r << 10) | (g << 5) | b);
             }
-            if (!first) out += '$';
+        } else {
+            for (int x = 0; x < W; x++, q += 3) d[x] = (unsigned char)pal.nearest(((q[0] >> 3) << 10) | ((q[1] >> 3) << 5) | (q[2] >> 3));
+        }
+    }
+
+    Out out;
+    out.s.resize((size_t)W * H / 3 + 8192);
+    out.str("\x1bP0;1;0q\"");
+    out.num(vs); out.ch(';'); out.num(1); out.ch(';'); out.num(W); out.ch(';'); out.num(H);
+    for (int i = 0; i < NP; i++) {
+        out.ch('#'); out.num(i); out.str(";2;");
+        out.num(pal.rgb[i][0] * 100 / 255); out.ch(';'); out.num(pal.rgb[i][1] * 100 / 255); out.ch(';'); out.num(pal.rgb[i][2] * 100 / 255);
+    }
+    // one pass per band: each colour collects its six-bit columns and the span it covers
+    std::vector<unsigned char> bits((size_t)NP * W, 0);
+    std::vector<int> lo(NP), hi(NP);
+    std::vector<char> seen(NP, 0);
+    std::vector<int> used;
+    used.reserve(NP);
+    for (int y0 = 0; y0 < H; y0 += 6) {
+        int y1 = std::min(H, y0 + 6);
+        used.clear();
+        for (int y = y0; y < y1; y++) {
+            const unsigned char* row = &idx[(size_t)y * W];
+            unsigned char bit = (unsigned char)(1 << (y - y0));
+            for (int x = 0; x < W; x++) {
+                int c = row[x];
+                if (!seen[c]) { seen[c] = 1; used.push_back(c); lo[c] = hi[c] = x; }
+                else { if (x < lo[c]) lo[c] = x; if (x > hi[c]) hi[c] = x; }
+                bits[(size_t)c * W + x] |= bit;
+            }
+        }
+        bool first = true;
+        for (int c : used) {
+            if (!first) out.ch('$');
             first = false;
-            snprintf(buf, sizeof buf, "#%d", c);
-            out += buf;
-            // run-length encode, and stop at the last column this colour uses
-            int last = p.w - 1;
-            while (last > 0 && !bits[last]) last--;
-            for (int x = 0; x <= last;) {
+            out.ch('#'); out.num(c);
+            unsigned char* b = &bits[(size_t)c * W];
+            if (lo[c] > 0) out.run(lo[c], '?');
+            for (int x = lo[c]; x <= hi[c];) {
                 int n = 1;
-                while (x + n <= last && bits[x + n] == bits[x]) n++;
-                char ch = (char)(0x3F + bits[x]);
-                if (n > 3) {
-                    snprintf(buf, sizeof buf, "!%d%c", n, ch);
-                    out += buf;
-                } else
-                    out.append((size_t)n, ch);
+                while (x + n <= hi[c] && b[x + n] == b[x]) n++;
+                out.run(n, (char)(0x3F + b[x]));
                 x += n;
             }
+            std::fill(b + lo[c], b + hi[c] + 1, (unsigned char)0);
+            seen[c] = 0;
         }
-        out += '-';
+        out.ch('-');
     }
-    return out + "\x1b\\";
+    out.str("\x1b\\");
+    out.s.resize(out.n);
+    return out.s;
 }
+std::string sixel(const Img& p) { return sixel(p, SixelOpt{}); }
 
 // a 24-bit BMP, for snapshots taken without a console
 bool save_bmp(const std::string& path, const Img& p) {
@@ -343,7 +398,7 @@ struct View {
         if (use_sixel) {
             W = cols * cw;
             H = img_rows * ch;
-            H -= H % 6;   // sixel bands are six pixels tall; never spill into the status rows
+            H -= H % 12;  // sixel bands are six pixels tall (twelve in fast frames); never spill into the status rows
         } else {
             W = cols * 4;
             H = img_rows * 8;   // reduced to half blocks on output
@@ -423,6 +478,13 @@ struct View {
     }
     // copy (or scale up by 'scale') a square of a tile; RGBA tiles are blended
     static void blit(Img& dst, const Img& src, int ox, int oy, int sx0, int sy0, int span, int scale) {
+        if (src.ch == 3 && scale == 1) {   // the common case: a sharp photo tile, row by row
+            int x0 = std::max(0, -ox), x1 = std::min(span, std::min(dst.w - ox, src.w - sx0));
+            if (x1 <= x0) return;
+            for (int y = std::max(0, -oy); y < span && oy + y < dst.h && sy0 + y < src.h; y++)
+                memcpy(dst.at(ox + x0, oy + y), src.at(sx0 + x0, sy0 + y), (size_t)(x1 - x0) * 3);
+            return;
+        }
         for (int y = 0; y < span * scale; y++) {
             int dy = oy + y;
             if (dy < 0 || dy >= dst.h) continue;
@@ -511,11 +573,22 @@ struct View {
     }
     static std::string trunc_ansi(const std::string& s, int w) { return (int)vlen(s) <= w ? s : trunc(strip_ansi(s), w); }
 
-    void draw(Tiles& T) {
+    // fast: a frame while the view moves (half-height pixels, 64 colours, palette kept from the
+    // last still frame); otherwise the full-quality frame
+    Palette fast_pal;
+    void draw(Tiles& T, bool fast = false) {
         Img img = compose(T, true);
         std::string frame = "\x1b[?25l\x1b[H";
-        if (use_sixel) frame += sixel(img);
-        else {
+        if (use_sixel) {
+            if (fast) {   // big windows: taller pixels and fewer colours keep the data per frame near 350 KB
+                bool big = (long)W * H > 900'000;
+                frame += sixel(img, big ? SixelOpt{40, false, 3} : SixelOpt{64, false, 2}, &fast_pal);
+            }
+            else {
+                frame += sixel(img, SixelOpt{});
+                fast_pal.rgb.clear();   // the next move takes its colours from this picture
+            }
+        } else {
             auto lines = blocks(img);
             for (size_t i = 0; i < lines.size(); i++) frame += "\x1b[" + std::to_string(i + 1) + ";1H" + lines[i];
         }
@@ -524,26 +597,52 @@ struct View {
         fflush(stdout);
     }
 
+    // "what's here": the name arrives in the background, so a click never stalls the view
+    struct Lookup {
+        std::mutex m;
+        std::string text;
+        bool done = false;
+    };
+    std::shared_ptr<Lookup> lookup;
     void what_is_here(int mx, int my) {
         double x, y;
         cell_px(mx, my, x, y);
         plat = px_lat(y, z);
         plon = px_lon(std::fmod(std::fmod(x, world(z)) + world(z), world(z)), z);
         has_pick = true;
-        pick_text = fmt(plat, 5) + ", " + fmt(plon, 5);
-        json j = http::get_json("https://photon.komoot.io/reverse?lat=" + fmt(plat, 6) + "&lon=" + fmt(plon, 6) + "&limit=1", 6);
-        if (j.is_object() && j.contains("features") && j["features"].is_array() && !j["features"].empty()) {
-            auto& p = j["features"][0]["properties"];
-            std::vector<std::string> parts;
-            std::string street = p.value("street", ""), num = p.value("housenumber", ""), name = p.value("name", "");
-            if (!name.empty() && name != street) parts.push_back(name);
-            if (!street.empty()) parts.push_back(street + (num.empty() ? "" : " " + num));
-            for (const char* k : {"city", "district"}) {
-                std::string v = p.value(k, "");
-                if (!v.empty()) { parts.push_back(v); break; }
-            }
-            if (!parts.empty()) pick_text = str::join(parts, ", ");
+        pick_text = fmt(plat, 5) + ", " + fmt(plon, 5) + "  (looking up\xe2\x80\xa6)";
+        auto L = std::make_shared<Lookup>();
+        lookup = L;
+        double la = plat, lo = plon;
+        std::thread([L, la, lo] {
+            std::string name = place_name(la, lo);
+            std::lock_guard<std::mutex> g(L->m);
+            L->text = name.empty() ? fmt(la, 5) + ", " + fmt(lo, 5) : name;
+            L->done = true;
+        }).detach();
+    }
+    // true once when a lookup has finished (the status line then shows the name)
+    bool lookup_arrived() {
+        if (!lookup) return false;
+        std::lock_guard<std::mutex> g(lookup->m);
+        if (!lookup->done) return false;
+        pick_text = lookup->text;
+        lookup.reset();
+        return true;
+    }
+    static std::string place_name(double la, double lo) {
+        json j = http::get_json("https://photon.komoot.io/reverse?lat=" + fmt(la, 6) + "&lon=" + fmt(lo, 6) + "&limit=1", 6);
+        if (!j.is_object() || !j.contains("features") || !j["features"].is_array() || j["features"].empty()) return "";
+        auto& p = j["features"][0]["properties"];
+        std::vector<std::string> parts;
+        std::string street = p.value("street", ""), num = p.value("housenumber", ""), name = p.value("name", "");
+        if (!name.empty() && name != street) parts.push_back(name);
+        if (!street.empty()) parts.push_back(street + (num.empty() ? "" : " " + num));
+        for (const char* k : {"city", "district"}) {
+            std::string v = p.value(k, "");
+            if (!v.empty()) { parts.push_back(v); break; }
         }
+        return str::join(parts, ", ");
     }
 };
 
@@ -615,7 +714,7 @@ bool query_cell(int& cw, int& ch) {
 // ahead. Panoramas turn smoothly; for ordinary photos a turn means switching to a nearby photo
 // that faces the new way. Photos are CC BY-SA, by Mapillary's contributors.
 struct Shot {
-    std::string id, url, seq, date;
+    std::string id, url, url_small, seq, date;
     double lat = 0, lon = 0, compass = 0;
     bool pano = false;
 };
@@ -640,7 +739,7 @@ const char* compass_name(double h) {
 
 std::vector<Shot> shots_near(double lat, double lon, double radius, std::string& err) {
     double dla = radius / 110540.0, dlo = radius / (111320.0 * std::cos(lat * PI / 180.0));
-    std::string url = "https://graph.mapillary.com/images?fields=id,geometry,compass_angle,computed_compass_angle,captured_at,is_pano,thumb_2048_url,sequence"
+    std::string url = "https://graph.mapillary.com/images?fields=id,geometry,compass_angle,computed_compass_angle,captured_at,is_pano,thumb_1024_url,thumb_2048_url,sequence"
                       "&limit=300&bbox=" + fmt(lon - dlo, 6) + "," + fmt(lat - dla, 6) + "," + fmt(lon + dlo, 6) + "," + fmt(lat + dla, 6);
     http::Resp r = http::get(url, 15, 6'000'000, {{"Authorization", "OAuth " + CONF.mapillary_token}});
     std::vector<Shot> out;
@@ -658,6 +757,7 @@ std::vector<Shot> shots_near(double lat, double lon, double radius, std::string&
         Shot s;
         s.id = d.value("id", "");
         s.url = d.value("thumb_2048_url", "");
+        s.url_small = d.value("thumb_1024_url", "");
         if (s.id.empty() || s.url.empty() || !d.contains("geometry")) continue;
         auto& c = d["geometry"]["coordinates"];
         if (!c.is_array() || c.size() < 2) continue;
@@ -733,8 +833,12 @@ struct Walk {
     int cols, rows, cw, ch, W = 0, H = 0;
     Shot cur;
     double heading = 0;
+    double house_lat = 0, house_lon = 0;   // the address you came to see: marked on the little map
+    bool has_house = false;
     std::vector<Shot> around;
-    std::map<std::string, std::shared_ptr<Img>> photos;
+    double around_lat = 0, around_lon = 0;   // where 'around' was asked for
+    using Fut = std::shared_future<std::shared_ptr<Img>>;
+    std::map<std::string, Fut> photos;   // downloading or done, by photo id
     std::string message;
     bool have = false;
 
@@ -745,44 +849,81 @@ struct Walk {
         H = std::max(4, rows - 2) * ch;
         H -= H % 6;
     }
-    std::shared_ptr<Img> photo(const Shot& s) {
+    // start (or join) the download of a photo; it decodes on its own thread
+    Fut fetch(const Shot& s) {
         auto it = photos.find(s.id);
         if (it != photos.end()) return it->second;
-        http::Resp r = http::get(s.url, 20, 12'000'000);
-        auto im = r.ok() ? decode(r.body, 3) : nullptr;
-        if (photos.size() > 24) photos.clear();
-        if (im) photos[s.id] = im;
-        return im;
+        if (photos.size() > 40)   // forget finished ones we are not looking at
+            for (auto i = photos.begin(); i != photos.end();)
+                i = i->first != cur.id && i->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready ? photos.erase(i) : std::next(i);
+        std::string url = !s.pano && !s.url_small.empty() ? s.url_small : s.url;
+        // a detached thread and a promise, not std::async: leaving mid-download must not wait for it
+        auto pr = std::make_shared<std::promise<std::shared_ptr<Img>>>();
+        Fut f = pr->get_future().share();
+        std::thread([pr, url] {
+            http::Resp r = http::get(url, 20, 12'000'000);
+            pr->set_value(r.ok() ? decode(r.body, 3) : std::shared_ptr<Img>());
+        }).detach();
+        photos[s.id] = f;
+        return f;
     }
-    bool refresh_around(std::string& err) {
-        around = shots_near(cur.lat, cur.lon, 45, err);
-        return err.empty();
+    std::shared_ptr<Img> photo(const Shot& s) { return fetch(s).get(); }
+    // the photos you are likely to want next, loading while you look at this one
+    void prefetch() {
+        for (double dir : {0.0, 180.0})
+            if (const Shot* n = next_in(dir)) fetch(*n);
+        if (!cur.pano)
+            for (double by : {-45.0, 45.0})
+                if (const Shot* n = facing(std::fmod(heading + by + 360.0, 360.0))) fetch(*n);
     }
-    // the nearest photo to a spot, to start from
+    // the photos within reach: asked again only after walking away from where they were asked
+    bool refresh_around(std::string& err, bool force = false) {
+        if (!force && !around.empty() && dist_m(cur.lat, cur.lon, around_lat, around_lon) < 60) return true;
+        auto v = shots_near(cur.lat, cur.lon, 120, err);
+        if (!err.empty()) return false;
+        around.swap(v);
+        around_lat = cur.lat;
+        around_lon = cur.lon;
+        return true;
+    }
+    // Start at the photo nearest the address that looks at it. A panorama can look any way, so it
+    // just turns to the house; an ordinary photo counts only if the house is inside its picture.
     bool start(double lat, double lon, std::string& err) {
+        house_lat = lat;
+        house_lon = lon;
+        has_house = true;
         for (double radius : {60.0, 150.0, 400.0}) {
             auto v = shots_near(lat, lon, radius, err);
             if (!err.empty()) return false;
             const Shot* best = nullptr;
-            double bd = 1e18;
+            double bs = 1e18;
+            bool sees = false;
             for (auto& s : v) {
-                double d = dist_m(lat, lon, s.lat, s.lon) - (s.pano ? 8 : 0);   // a panorama nearby is nicer
-                if (d < bd) { bd = d; best = &s; }
+                double d = dist_m(lat, lon, s.lat, s.lon);
+                double off = s.pano || d < 3 ? 0 : angle_diff(s.compass, bearing(s.lat, s.lon, lat, lon));
+                bool in_view = off <= 38;   // about the half-width of a phone or dash camera picture
+                double score = d + (s.pano ? -6 : 0) + (in_view ? off * 0.25 : 1000 + off);
+                if (score < bs) { bs = score; best = &s; sees = in_view; }
             }
             if (best) {
                 cur = *best;
-                heading = cur.pano ? bearing(cur.lat, cur.lon, lat, lon) : cur.compass;
-                if (dist_m(lat, lon, cur.lat, cur.lon) < 3) heading = cur.compass;
+                double d = dist_m(lat, lon, cur.lat, cur.lon);
+                heading = cur.pano && d >= 3 ? bearing(cur.lat, cur.lon, lat, lon) : cur.compass;
+                if (!sees) message = "no photo here faces the address \xe2\x80\x94 \xe2\x86\x90 \xe2\x86\x92 to look around (red pin on the map)";
                 have = true;
-                refresh_around(err);
+                around = v;
+                around_lat = lat;
+                around_lon = lon;
+                refresh_around(err, radius < 120);
+                err.clear();
                 return true;
             }
         }
         err = "no street-level photos within 400 m of here on Mapillary";
         return false;
     }
-    // move to the best photo in a direction (dir 0 = ahead, 180 = behind)
-    bool step(double dir) {
+    // the best photo to move to in a direction (dir 0 = ahead, 180 = behind)
+    const Shot* next_in(double dir) const {
         double want = std::fmod(heading + dir, 360.0);
         const Shot* best = nullptr;
         double bs = 1e18;
@@ -795,6 +936,23 @@ struct Walk {
             double score = d * (1 + off / 25) * (s.seq == cur.seq ? 0.8 : 1.0);
             if (score < bs) { bs = score; best = &s; }
         }
+        return best;
+    }
+    // a photo close by that looks a given way (for turning when the current photo is flat)
+    const Shot* facing(double h) const {
+        const Shot* best = nullptr;
+        double bs = 1e18;
+        for (auto& s : around) {
+            double d = dist_m(cur.lat, cur.lon, s.lat, s.lon);
+            double off = s.pano ? 0 : angle_diff(s.compass, h);
+            if (d > 15 || off > 40 || s.id == cur.id) continue;
+            double score = d + off / 4;
+            if (score < bs) { bs = score; best = &s; }
+        }
+        return best;
+    }
+    bool step(double dir) {
+        const Shot* best = next_in(dir);
         if (!best) { message = std::string("no photos ") + (dir ? "behind" : "ahead") + " \xe2\x80\x94 turn with \xe2\x86\x90 \xe2\x86\x92"; return false; }
         Shot next = *best;
         if (!next.pano) heading = dir ? heading : next.compass;   // flat photos look where they were taken
@@ -807,34 +965,39 @@ struct Walk {
     void turn(double by) {
         heading = std::fmod(heading + by + 360.0, 360.0);
         if (cur.pano) return;
-        const Shot* best = nullptr;   // a flat photo: find one close by that faces the new way
-        double bs = 1e18;
-        for (auto& s : around) {
-            double d = dist_m(cur.lat, cur.lon, s.lat, s.lon);
-            double off = s.pano ? 0 : angle_diff(s.compass, heading);
-            if (d > 15 || off > 40 || s.id == cur.id) continue;
-            double score = d + off / 4;
-            if (score < bs) { bs = score; best = &s; }
-        }
-        if (best) cur = *best;
+        if (const Shot* best = facing(heading)) cur = *best;
         else message = std::string("no photo facing ") + compass_name(heading) + " here \xe2\x80\x94 \xe2\x86\x91 walks that way";
     }
 
+    bool waiting = false;   // the photo for this spot is still downloading; the last frame stays up
+    bool photo_ready() { return fetch(cur).wait_for(std::chrono::seconds(0)) == std::future_status::ready; }
     void draw() {
+        if (!photo_ready()) {
+            waiting = true;
+            prefetch();
+            std::string l1 = " " + acc("\xe2\x97\x89 STREET LEVEL", true) + "  " + c("loading the photo\xe2\x80\xa6", WARN);
+            printf("\x1b[%d;1H\x1b[2K%s", rows - 1, l1.c_str());
+            fflush(stdout);
+            return;
+        }
+        waiting = false;
         auto im = photo(cur);
         Img f = frame_from(im ? *im : Img(), cur, heading, W, H);
         inset(f);
         std::string out = "\x1b[?25l\x1b[H" + sixel(f);
         fwrite(out.data(), 1, out.size(), stdout);
         status(im == nullptr);
+        prefetch();
     }
     // a small satellite map in the corner: where you stand and which way you look
     void inset(Img& f) {
         int side = std::max(120, std::min(260, H / 3));
         View M;
         M.W = M.H = side;
-        M.clat = M.tlat = cur.lat;
-        M.clon = M.tlon = cur.lon;
+        M.clat = cur.lat;
+        M.clon = cur.lon;
+        M.tlat = has_house ? house_lat : cur.lat;   // the red pin: the address
+        M.tlon = has_house ? house_lon : cur.lon;
         M.z = 18;
         M.cw = cw;
         M.places = false;
@@ -848,6 +1011,14 @@ struct Walk {
                     unsigned char* o = m.at(x, y);
                     o[0] = 255; o[1] = 214; o[2] = 64;
                 }
+        for (int y = -5; y <= 5; y++)   // you: a yellow dot ringed in black
+            for (int x = -5; x <= 5; x++) {
+                int r2 = x * x + y * y, px = (int)cx + x, py = (int)cy + y;
+                if (r2 > 25 || px < 0 || py < 0 || px >= side || py >= side) continue;
+                unsigned char* o = m.at(px, py);
+                bool rim = r2 > 13;
+                o[0] = rim ? 0 : 255; o[1] = rim ? 0 : 214; o[2] = rim ? 0 : 64;
+            }
         int ox = f.w - side - 12, oy = 12;
         for (int y = -2; y < side + 2; y++)
             for (int x = -2; x < side + 2; x++) {
@@ -896,14 +1067,14 @@ void walk_run(Tiles& T, double& lat, double& lon, int cw, int ch, HANDLE hin, DW
     bool need = true, quit = false;
     ULONGLONG last = 0;
     while (!quit) {
-        if (need || (T.fresh && GetTickCount64() - last > 400)) {
+        if (need || (T.fresh && GetTickCount64() - last > 400) || (K.waiting && K.photo_ready())) {
             T.fresh = false;
             K.draw();
-            K.message.clear();
+            if (!K.waiting) K.message.clear();
             last = GetTickCount64();
             need = false;
         }
-        if (WaitForSingleObject(hin, 80) != WAIT_OBJECT_0) continue;
+        if (WaitForSingleObject(hin, K.waiting ? 15 : 80) != WAIT_OBJECT_0) continue;
         INPUT_RECORD recs[32];
         DWORD got = 0;
         if (!ReadConsoleInputW(hin, recs, 32, &got)) break;
@@ -974,23 +1145,36 @@ bool satview_run(double lat, double lon, const std::string& label, int zoom, boo
     bool need = true, quit = false, drag = false;
     int dx0 = 0, dy0 = 0;
     double cx0 = 0, cy0 = 0;
-    ULONGLONG last = 0;
+    ULONGLONG last = 0, moved = 0;   // the last frame; the last time the view moved
+    bool still = true;                // the last frame drawn was the full-quality one
     while (!quit) {
         ULONGLONG t = GetTickCount64();
-        if ((need || (T.fresh && t - last > 180))) {
+        bool moving = t - moved < 150;
+        if (need || (T.fresh && t - last > (moving ? 0u : 150u)) || (!moving && !still)) {
             T.fresh = false;
-            V.draw(T);
+            V.draw(T, moving);   // light frames while moving, the sharp one once it stops
+            still = !moving;
             last = GetTickCount64();
             need = false;
             V.message.clear();
         }
-        if (WaitForSingleObject(hin, 60) != WAIT_OBJECT_0) {
-            if (!T.fresh && T.pending() == 0 && t - last > 400 && t - last < 520) V.status(0);   // "loading" done
+        if (V.lookup_arrived()) { V.status(T.pending()); fflush(stdout); }
+        if (WaitForSingleObject(hin, moving || !still ? 8 : 50) != WAIT_OBJECT_0) {
+            if (!T.fresh && T.pending() == 0 && t - last > 400 && t - last < 520) { V.status(0); fflush(stdout); }   // "loading" done
             continue;
         }
-        INPUT_RECORD recs[64];
-        DWORD got = 0;
-        if (!ReadConsoleInputW(hin, recs, 64, &got)) break;
+        std::vector<INPUT_RECORD> recs;   // everything queued: a burst of mouse moves costs one frame
+        DWORD avail = 0;
+        while (GetNumberOfConsoleInputEvents(hin, &avail) && avail) {
+            size_t o = recs.size();
+            recs.resize(o + avail);
+            DWORD n = 0;
+            if (!ReadConsoleInputW(hin, &recs[o], avail, &n)) { quit = true; break; }
+            recs.resize(o + n);
+        }
+        DWORD got = (DWORD)recs.size();
+        double bx = V.cx(), by = V.cy();
+        int bz = V.z;
         for (DWORD i = 0; i < got && !quit; i++) {
             auto& r = recs[i];
             if (r.EventType == WINDOW_BUFFER_SIZE_EVENT) {
@@ -1000,8 +1184,9 @@ bool satview_run(double lat, double lon, const std::string& label, int zoom, boo
             } else if (r.EventType == MOUSE_EVENT) {
                 auto& m = r.Event.MouseEvent;
                 int mx = m.dwMousePosition.X, my = m.dwMousePosition.Y;
-                if (m.dwEventFlags == MOUSE_WHEELED) {
-                    V.zoom_at((short)HIWORD(m.dwButtonState) > 0 ? 1 : -1, mx, my);
+                if (m.dwEventFlags == MOUSE_WHEELED) {   // a fast spin arrives as one event of several notches
+                    int delta = (short)HIWORD(m.dwButtonState), notches = std::max(1, std::abs(delta) / 120);
+                    V.zoom_at(delta > 0 ? notches : -notches, mx, my);
                     need = true;
                 } else if (m.dwEventFlags == MOUSE_MOVED && drag && (m.dwButtonState & FROM_LEFT_1ST_BUTTON_PRESSED)) {
                     double sx = V.use_sixel ? V.cw : 4, sy = V.use_sixel ? V.ch : 8;
@@ -1021,7 +1206,7 @@ bool satview_run(double lat, double lon, const std::string& label, int zoom, boo
                 auto& k = r.Event.KeyEvent;
                 WORD vk = k.wVirtualKeyCode;
                 wchar_t chh = k.uChar.UnicodeChar;
-                double stepx = V.W / 4.0, stepy = V.H / 4.0;
+                double stepx = V.W / 8.0, stepy = V.H / 8.0;   // small steps: held arrows glide
                 need = true;
                 if (chh == L'q' || chh == L'Q' || chh == 3) quit = true;
                 else if (vk == VK_ESCAPE) { if (V.has_pick) V.has_pick = false; else quit = true; }
@@ -1077,7 +1262,10 @@ bool satview_run(double lat, double lon, const std::string& label, int zoom, boo
                         CONF.mapillary_token = tok;
                         CONF.save();
                     }
-                    double la = V.has_pick ? V.plat : V.clat, lo = V.has_pick ? V.plon : V.clon;
+                    double la = V.clat, lo = V.clon;
+                    double px = lon_px(V.tlon, V.z) - (V.cx() - V.W / 2.0), py = lat_px(V.tlat, V.z) - (V.cy() - V.H / 2.0);
+                    if (V.has_pick) { la = V.plat; lo = V.plon; }
+                    else if (px >= 0 && py >= 0 && px < V.W && py < V.H) { la = V.tlat; lo = V.tlon; }   // the address is in view
                     walk_run(T, la, lo, V.cw, V.ch, hin, mode);
                     V.clat = la;
                     V.clon = lo;
@@ -1091,6 +1279,7 @@ bool satview_run(double lat, double lon, const std::string& label, int zoom, boo
                 else need = false;
             }
         }
+        if (V.z != bz || std::fabs(V.cx() - bx) + std::fabs(V.cy() - by) > 0.5) moved = GetTickCount64();
     }
     fputs("\x1b[2J\x1b[H\x1b[?25h", stdout);
     if (own_screen) fputs("\x1b[?1049l", stdout);
