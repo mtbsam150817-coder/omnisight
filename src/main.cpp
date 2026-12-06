@@ -987,7 +987,7 @@ struct App {
                 std::string x = ask(dim("Paste your Censys personal access token (blank = remove):"), false);
                 CONF.censys_token = str::trim(x);
             } else if (v == "w") {
-                std::string x = ask_secret(dim("Paste your Mapillary client token (blank = remove):"));
+                std::string x = ask_secret(dim("Paste your Mapillary access token (Ctrl+V or right-click; blank = remove):"));
                 CONF.mapillary_token = str::trim(x);
             } else if (v == "t") tool_paths();
             else if (v == "a") CONF.auto_update = !CONF.auto_update;

@@ -444,20 +444,87 @@ std::string href(const std::string& url, const std::string& text) {
     return "\x1b]8;;" + url + "\x1b\\" + text + "\x1b]8;;\x1b\\";
 }
 
-std::string ask_secret(const std::string& prompt) {
-    if (ASKER || !g_console_in) return ask(prompt, false);
+static std::wstring clipboard_text() {
+    std::wstring w;
+    if (!OpenClipboard(nullptr)) return w;
+    if (HANDLE d = GetClipboardData(CF_UNICODETEXT)) {
+        if (const wchar_t* p = (const wchar_t*)GlobalLock(d)) {
+            w = p;
+            GlobalUnlock(d);
+        }
+    }
+    CloseClipboard();
+    return w;
+}
+
+// Reads a hidden line key by key: a dot per character, so a paste visibly lands. Ctrl+V,
+// Shift+Insert and right-click paste from the clipboard themselves, because a view that has
+// captured the mouse (or a console without QuickEdit) never delivers right-click pastes.
+// Enter accepts; Esc or Ctrl+C gives "".
+std::string read_secret() {
+    fflush(stdout);
     HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
     DWORD old = 0;
     bool got = GetConsoleMode(h, &old);
-    if (got) SetConsoleMode(h, old & ~(DWORD)ENABLE_ECHO_INPUT);
-    std::string v;
-    try {
-        v = ask(prompt, false);
-    } catch (...) {
-        if (got) SetConsoleMode(h, old);
-        throw;
+    if (!got) return str::trim(read_line());
+    SetConsoleMode(h, ENABLE_EXTENDED_FLAGS | ENABLE_MOUSE_INPUT | ENABLE_WINDOW_INPUT);
+    std::wstring w;
+    fputs("\x1b" "7\x1b[?25h", stdout);   // remember where the dots start
+    auto show = [&] {
+        std::string m(std::min<size_t>(w.size(), 40) * 3, 0);
+        for (size_t i = 0; i < std::min<size_t>(w.size(), 40); ++i) memcpy(&m[i * 3], "\xe2\x80\xa2", 3);
+        if (!w.empty()) m += "  " + dim(std::to_string(w.size()) + " characters");
+        fputs(("\x1b" "8\x1b[K" + m + fg(WHITE)).c_str(), stdout);
+        fflush(stdout);
+    };
+    auto paste = [&] {
+        for (wchar_t c : clipboard_text())
+            if (c >= 32) w += c;   // drop the line break a copied token often carries
+        show();
+    };
+    bool ok = false;
+    for (;;) {
+        INPUT_RECORD r;
+        DWORD n = 0;
+        if (!ReadConsoleInputW(h, &r, 1, &n) || !n) break;
+        if (r.EventType == MOUSE_EVENT) {
+            if (r.Event.MouseEvent.dwEventFlags == 0 && (r.Event.MouseEvent.dwButtonState & RIGHTMOST_BUTTON_PRESSED)) paste();
+            continue;
+        }
+        if (r.EventType != KEY_EVENT || !r.Event.KeyEvent.bKeyDown) continue;
+        const KEY_EVENT_RECORD& k = r.Event.KeyEvent;
+        bool ctrl = k.dwControlKeyState & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED);
+        bool shift = k.dwControlKeyState & SHIFT_PRESSED;
+        wchar_t c = k.uChar.UnicodeChar;
+        if (k.wVirtualKeyCode == VK_RETURN || c == L'\r' || c == L'\n') { ok = true; break; }
+        if (k.wVirtualKeyCode == VK_ESCAPE || c == 3) break;
+        if ((ctrl && k.wVirtualKeyCode == 'V') || c == 0x16 || (shift && k.wVirtualKeyCode == VK_INSERT)) { paste(); continue; }
+        if (k.wVirtualKeyCode == VK_BACK || c == 8) {
+            if (!w.empty()) w.pop_back();
+            show();
+            continue;
+        }
+        if (ctrl && k.wVirtualKeyCode == 'U') { w.clear(); show(); continue; }
+        if (c >= 32) {
+            for (WORD i = 0; i < std::max<WORD>(k.wRepeatCount, 1); ++i) w += c;
+            show();
+        }
     }
-    if (got) SetConsoleMode(h, old);
+    SetConsoleMode(h, old);
+    fputs(RESET, stdout);
+    fflush(stdout);
+    return ok ? str::trim(w2u(w)) : "";
+}
+
+std::string ask_secret(const std::string& prompt) {
+    if (ASKER || !g_console_in) return ask(prompt, false);
+    {
+        std::lock_guard<std::mutex> g(OUT_MX);
+        std::string p = std::string(SHOW) + "  " + acc("›", true) + " " + prompt + " " + fg(WHITE);
+        fputs(p.c_str(), stdout);
+        fflush(stdout);
+    }
+    std::string v = read_secret();
     fputs("\n", stdout);
     return v;
 }

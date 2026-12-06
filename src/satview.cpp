@@ -1065,13 +1065,12 @@ bool satview_run(double lat, double lon, const std::string& label, int zoom, boo
                 } else if (chh == L' ' || vk == VK_RETURN) {   // down to street level
                     if (!V.use_sixel) { V.message = "walking needs a terminal that shows images (Windows Terminal 1.22+)"; continue; }
                     if (CONF.mapillary_token.empty()) {
-                        SetConsoleMode(hin, mode | ENABLE_LINE_INPUT | ENABLE_PROCESSED_INPUT);   // no echo: it is a token
                         printf("\x1b[%d;1H\x1b[2K\x1b[%d;1H\x1b[2K\x1b[?25h", V.rows - 1, V.rows);
                         printf("\x1b[%d;1H %s", V.rows - 1, (acc("Street level", true) + dim(" uses Mapillary's street photos. Get a free client token at ") +
-                                                             c("mapillary.com/dashboard/developers", TEXT) + dim(" (register an app, copy its client token)")).c_str());
-                        printf("\x1b[%d;1H %s", V.rows, (acc("Token", true) + dim(" (hidden; Enter cancels): ")).c_str());
+                                                             c("mapillary.com/dashboard/developers", TEXT) + dim(" (register an app, copy its Access Token)")).c_str());
+                        printf("\x1b[%d;1H %s", V.rows, (acc("Token", true) + dim(" (Ctrl+V or right-click pastes; Esc cancels): ")).c_str());
                         fflush(stdout);
-                        std::string tok = str::trim(read_line());
+                        std::string tok = read_secret();
                         fputs("\x1b[?25l", stdout);
                         SetConsoleMode(hin, mode);
                         if (tok.empty()) { V.message = "street level needs a Mapillary token (Settings \xe2\x86\x92 W)"; continue; }

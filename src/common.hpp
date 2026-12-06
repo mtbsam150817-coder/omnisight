@@ -60,6 +60,7 @@ std::string read_line();                                 // UTF-8 aware console 
 std::string ask(const std::string& prompt, bool allow_q = true);
 void pause(const std::string& msg = "Enter back · q main menu");
 bool confirm(const std::string& question);
+std::string read_secret();                             // hidden line: dots, Ctrl+V / right-click paste, Esc = ""
 std::string ask_secret(const std::string& prompt);       // like ask(), but the typing is not shown
 bool key_pressed();
 void flush_keys();
