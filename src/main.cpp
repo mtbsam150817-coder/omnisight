@@ -15,12 +15,14 @@
 
 #include "anim.hpp"
 #include "bot.hpp"
+#include "case.hpp"
 #include "common.hpp"
 #include "http.hpp"
 #include "library.hpp"
 #include "lookup.hpp"
 #include "modules.hpp"
 #include "report.hpp"
+#include "ticker.hpp"
 #include "update.hpp"
 
 using namespace ui;
@@ -437,7 +439,8 @@ struct App {
     }
     // where the clock sits on the home screen (1-based); 0 = not shown. A thread repaints it
     // every second while the home prompt waits for input.
-    std::atomic<int> clock_row{0}, clock_col{0};
+    std::atomic<int> clock_row{0}, clock_col{0}, ticker_row{0}, ticker_w{100};
+    ticker::Seg case_seg() { return {"\xe2\x9c\xbf", ACCENT, "Case", cases::summary()}; }
     std::atomic<bool> at_home{false};
     void start_clock() {
         std::thread([this] {
@@ -445,11 +448,14 @@ struct App {
                 SYSTEMTIME st;
                 GetSystemTime(&st);
                 Sleep(1000 - st.wMilliseconds + 5);   // on the second
-                if (!at_home || !clock_row) continue;
-                auto rows = clock_lines();
+                if (!at_home || (!clock_row && !ticker_row)) continue;
                 std::string s = "\x1b" "7";
-                for (size_t i = 0; i < rows.size(); i++)
-                    s += "\x1b[" + std::to_string(clock_row + (int)i) + ";" + std::to_string(clock_col) + "H" + rows[i] + RESET;
+                if (clock_row) {
+                    auto rows = clock_lines();
+                    for (size_t i = 0; i < rows.size(); i++)
+                        s += "\x1b[" + std::to_string(clock_row + (int)i) + ";" + std::to_string(clock_col) + "H" + rows[i] + RESET;
+                }
+                if (ticker_row) s += "\x1b[" + std::to_string(ticker_row) + ";1H" + ticker::line(ticker_w, case_seg()) + RESET + "\x1b[K";
                 s += "\x1b" "8";
                 std::lock_guard<std::mutex> g(OUT_MX);
                 if (!at_home) continue;
@@ -520,7 +526,8 @@ struct App {
         static const std::vector<Item> c3 = {{"O", "Eyes", "Email → profiles"}, {"T", "Phunter", "Phone intel"},
                                              {"Z", "GhostTrack", "IP, phone, user"}, {"GV", "Live map", "God's Eye View"},
                                              {"RN", "recon-ng", "Recon framework"}, {"L", "Tool library", "1,900+ tools"}, {"F", "Find a tool", "Search the library"},
-                                             {"R", "Results", "This session"}, {"S", "Save report", "HTML graph + JSON"},
+                                             {"CB", "Case board", "Live link graph"}, {"CF", "Case files", "Timeline, notes"},
+                                             {"S", "Save report", "HTML graph + JSON"},
                                              {"C", "Settings", "Keys, proxy, tools"}, {"H", "Help", "All commands"},
                                              {"U", "Update data", "Refresh databases"}, {"0", "Exit", "End session"}};
         auto item = [&](const Item& it) {
@@ -530,14 +537,10 @@ struct App {
         std::vector<std::string> lines = header(w, paths);
         lines.push_back(pad(" " + acc("✿ ", true) + wht("Core search", true), col) + pad(" " + acc("✿ ", true) + wht("Recon arsenal", true), col) +
                         " " + acc("✿ ", true) + wht("More tools & session", true));
-        int hits = 0;
-        for (auto& r : results) hits += r->hits;
-        std::string res_line = results.empty() ? dim("Results: none yet")
-                                               : dim("Results: ") + acc(std::to_string(results.size()) + " searches · " + std::to_string(hits) + " hits");
         for (size_t i = 0; i < 14; i++) {
             std::string a = i < c1.size() ? item(c1[i]) : "";
             std::string b = i < c2.size() ? item(c2[i]) : "";
-            std::string c = i < c3.size() ? item(c3[i]) : (i == c3.size() ? " " + res_line : "");
+            std::string c = i < c3.size() ? item(c3[i]) : "";
             lines.push_back(pad(trunc_ansi(a, col), col) + pad(trunc_ansi(b, col), col) + c);
         }
         // one prompt, one status line
@@ -559,12 +562,19 @@ struct App {
                                              : faint("lawful use only \xc2\xb7 ") + dim("v" + std::string(VERSION));
         if ((int)vlen(left) + (int)vlen(right) + 2 > w) left = trunc_ansi(left, std::max(10, w - (int)vlen(right) - 2));
         lines.push_back(left + std::string(std::max(1, w - (int)vlen(left) - (int)vlen(right)), ' ') + right);
+        // the live ticker: the open case, then one live item at a time (when the window has the room)
+        ticker_row = 0;
+        if ((int)lines.size() + 1 < th) {
+            lines.push_back(ticker::line(w, case_seg()));
+            ticker_row = (int)lines.size();
+            ticker_w = w;
+        }
         clear();
         {
             std::lock_guard<std::mutex> g(OUT_MX);
             std::string all = str::join(lines, "\n");
             fputs(all.c_str(), stdout);
-            if (console_input()) fputs("\x1b[2A\x1b[6G", stdout);   // into the prompt box
+            if (console_input()) fputs(ticker_row ? "\x1b[3A\x1b[6G" : "\x1b[2A\x1b[6G", stdout);   // into the prompt box
             else fputs("\n", stdout);
             fputs(SHOW, stdout);
             fputs(fg(WHITE).c_str(), stdout);
@@ -585,7 +595,14 @@ struct App {
     }
 
     // ── running modules ──────────────────────────────────────────────────────
-    void run(const std::string& kind, std::string target = "") {
+    // every search goes into this session and the open case file
+    void record(ResultPtr res, const std::string& from_node = "", const std::string& from_label = "") {
+        if (!res) return;
+        results.push_back(res);
+        cases::add(res, from_node, from_label);
+    }
+
+    void run(const std::string& kind, std::string target = "", const std::string& from_node = "", const std::string& from_label = "") {
         const mod::Module* m = mod::get(kind);
         if (!m) return;
         if (target.empty() && kind != "holmes" && kind != "osintgram" && kind != "godseye") {   // those ask for their target themselves
@@ -614,7 +631,7 @@ struct App {
         ResultPtr res = m->fn(target, o);
         if (ui::CANCEL) out("\n  " + c("Interrupted.", WARN));
         ui::CANCEL = false;
-        results.push_back(res);
+        record(res, from_node, from_label);
         status = "Ready";
         after(res, kind);
     }
@@ -689,9 +706,10 @@ struct App {
         bot::Investigation inv(seed);
         inv.run();
         auto rs = inv.all_results();
-        results.insert(results.end(), rs.begin(), rs.end());
+        for (auto& r : rs) record(r);
         auto lk = inv.links();
         links.insert(links.end(), lk.begin(), lk.end());
+        cases::add_links(lk);
         status = "Ready";
         if (inv.entities.empty()) {
             pause();
@@ -742,7 +760,7 @@ struct App {
             if (kind.empty()) { summary.push_back({items[n], "?", 0}); continue; }
             status = "Bulk " + std::to_string(n + 1) + "/" + std::to_string(items.size());
             auto res = mod::get(kind)->fn(items[n], mod::Opt{});
-            results.push_back(res);
+            record(res);
             summary.push_back({items[n], kind, res->hits});
         }
         mod::BULK = false;
@@ -913,6 +931,123 @@ struct App {
             else if (v == "m") { maltego(); pause(); }
             else if (v == "x") { results.clear(); links.clear(); }
             else if (str::is_digits(v) && std::stoi(v) >= 1 && std::stoi(v) <= (int)results.size()) replay(*results[std::stoi(v) - 1]);
+        }
+    }
+
+    // ── cases ────────────────────────────────────────────────────────────────
+    void case_board() {
+        status = "Case board";
+        cases::board(
+            [this](const std::string& kind, const std::string& target, const std::string& from_node, const std::string& from_label) {
+                clear();
+                run(kind, target, from_node, from_label);
+            },
+            [this](const Result& r) { replay(r); });
+        status = "Ready";
+    }
+
+    void case_files() {
+        for (;;) {
+            clear();
+            int w = width();
+            auto list = cases::list();
+            std::string open_slug;
+            std::vector<ResultPtr> rs;
+            std::vector<cases::Note> notes;
+            std::string name, created;
+            {
+                std::lock_guard<std::mutex> g(cases::mx());
+                auto& cs = cases::cur();
+                open_slug = cs.slug;
+                rs = cs.results;
+                notes = cs.notes;
+                name = cs.name;
+                created = cs.created;
+            }
+            // the open case: a timeline of what was found, when
+            std::vector<std::string> top;
+            int hits = 0;
+            for (auto& r : rs) hits += r->hits;
+            top.push_back(acc("\xe2\x9c\xbf ", true) + wht(name, true) + dim("   started " + str::replace_all(created.substr(0, 16), "T", " ") + " \xc2\xb7 " +
+                                                                        std::to_string(rs.size()) + " searches \xc2\xb7 " + std::to_string(hits) + " hits \xc2\xb7 " +
+                                                                        std::to_string(notes.size()) + " notes"));
+            top.push_back("");
+            if (rs.empty() && notes.empty()) top.push_back(dim("  Nothing here yet. Every search you run goes into this case automatically."));
+            // merge searches and notes into one timeline, newest last
+            struct Ev { std::string time; std::string line; };
+            std::vector<Ev> ev;
+            for (auto& r : rs) {
+                char hh[16];
+                snprintf(hh, sizeof hh, "%4d", r->hits);
+                ev.push_back({r->time, c("\xe2\x97\x8f ", r->hits ? OK : DIM) + wht(pad(trunc(mod::title_of(r->kind), 14), 15)) +
+                                           c(pad(trunc(r->target, (size_t)std::max(20, w - 57)), (size_t)std::max(20, w - 56)), TEXT) + c(hh, r->hits ? OK : DIM) + dim(" hits")});
+            }
+            for (auto& n : notes) ev.push_back({n.time, c("\xe2\x9d\x9d ", WARN) + c(trunc(n.text, (size_t)w - 26), TEXT)});
+            std::sort(ev.begin(), ev.end(), [](const Ev& a, const Ev& b) { return a.time < b.time; });
+            size_t from = ev.size() > 12 ? ev.size() - 12 : 0;
+            if (from) top.push_back(faint("  \xe2\x80\xa6 " + std::to_string(from) + " earlier"));
+            std::string lastday;
+            for (size_t i = from; i < ev.size(); i++) {
+                std::string d = ev[i].time.substr(0, 10), t = ev[i].time.size() >= 16 ? ev[i].time.substr(11, 5) : "";
+                top.push_back("  " + faint(d != lastday ? d + " " : std::string(11, ' ')) + dim(t) + c("  \xe2\x94\x82 ", RGB{70, 40, 58}) + ev[i].line);
+                lastday = d;
+            }
+            outl(box(top, w, "Open case"));
+            // every case on disk
+            std::vector<std::string> rows;
+            char h[160];
+            snprintf(h, sizeof h, "  #   %-40s %9s %6s %6s   %s", "Case", "Searches", "Hits", "Notes", "Last change");
+            rows.push_back(dim(h));
+            for (size_t i = 0; i < list.size(); i++) {
+                auto& k = list[i];
+                bool on = k.slug == open_slug;
+                char num[8], nums[64];
+                snprintf(num, sizeof num, "%3zu", i + 1);
+                snprintf(nums, sizeof nums, "%9d %6d %6d", k.searches, k.hits, k.notes);
+                rows.push_back(acc(num) + (on ? acc("  \xe2\x96\xb8 ", true) : "    ") + (on ? wht(pad(trunc(k.name, 38), 38), true) : c(pad(trunc(k.name, 38), 38), TEXT)) +
+                               c(nums, TEXT) + "   " + dim(str::replace_all(k.updated.substr(0, 16), "T", " ")));
+            }
+            outl(box(rows, w, "Case files"));
+            out("  " + dim("Saved in ") + c(cases::dir(), TEXT));
+            std::string v = ask(acc("b", true) + dim(" board \xc2\xb7 ") + acc("#", true) + dim(" open a case \xc2\xb7 ") + acc("n", true) + dim(" new case \xc2\xb7 ") + acc("a", true) +
+                                dim(" add a note \xc2\xb7 ") + acc("r", true) + dim(" rename \xc2\xb7 ") + acc("e", true) + dim(" HTML report \xc2\xb7 ") + acc("d#", true) +
+                                dim(" delete \xc2\xb7 Enter back:"));
+            std::string lv = str::lower(v);
+            if (lv.empty()) return;
+            if (lv == "b") case_board();
+            else if (lv == "n") {
+                std::string nm = ask(dim("Name for the new case (blank = today's date):"), false);
+                cases::create(nm);
+                status = "New case: " + cases::summary();
+            } else if (lv == "a") {
+                std::string t = ask(dim("Note:"), false);
+                if (!t.empty()) cases::note("", t);
+            } else if (lv == "r") {
+                std::string nm = ask(dim("New name:"), false);
+                if (cases::rename(nm)) status = "Renamed the case";
+            } else if (lv == "e") {
+                if (rs.empty()) { out("  " + c("Nothing to report yet.", WARN)); pause(); continue; }
+                std::vector<report::Link> lk;
+                {
+                    std::lock_guard<std::mutex> g(cases::mx());
+                    lk = cases::cur().links;
+                }
+                auto p = report::save(rs, lk, CONF.reports);
+                out("  " + c("Saved ", OK) + c(p.first, TEXT));
+                fsx::open_url(p.first);
+                pause();
+            } else if (lv.size() > 1 && lv[0] == 'd' && str::is_digits(lv.substr(1))) {
+                int n = std::stoi(lv.substr(1));
+                if (n < 1 || n > (int)list.size()) continue;
+                auto& k = list[(size_t)n - 1];
+                if (confirm("Delete the case \"" + k.name + "\" (" + std::to_string(k.searches) + " searches)? It moves to data\\cases\\deleted")) {
+                    if (cases::remove(k.slug)) status = "Deleted " + k.name;
+                    else status = "That case has no file yet";
+                }
+            } else if (str::is_digits(lv)) {
+                int n = std::stoi(lv);
+                if (n >= 1 && n <= (int)list.size() && cases::open(list[(size_t)n - 1].slug)) status = "Opened " + cases::summary();
+            }
         }
     }
 
@@ -1230,7 +1365,7 @@ struct App {
             {"/geo <image|lat,lon>", "Netryx / EXIF geolocation"}, {"/maltego", "Export session to Maltego"},
             {"/hitta <name[, town]>", "hitta.se: Swedish address, phone, age"},
             {"/bulk <file|a,b,c>", "Bulk search"}, {"/tools · /find <kw>", "Tool library · search it"},
-            {"/status", "External tools installed?"}, {"/results · /save", "Session results · HTML report"},
+            {"/status", "External tools installed?"}, {"/results · /save", "Session results · HTML report"}, {"/board · /case", "Case board · case files"}, {"/note text", "Add a note to the open case"},
             {"/settings · /update", "Settings · update the app and databases"},
             {"/upgrade", "Check for a new OMNISIGHT release now"}, {"/repo /bellingcat /framework", "Open OSINT collections"},
             {"/intro · /clear · /exit", "Replay intro · clear session · quit"}};
@@ -1352,6 +1487,8 @@ struct App {
         if (lv == "l") { library_browser(); return true; }
         if (lv == "f") { find(); return true; }
         if (lv == "r") { view_results(); return true; }
+        if (lv == "cb") { case_board(); return true; }
+        if (lv == "cf") { case_files(); return true; }
         if (lv == "c") { settings(); return true; }
         if (lv == "h") { help(); return true; }
         if (lv == "u") { update_data(); return true; }
@@ -1371,6 +1508,9 @@ struct App {
             else if (cmd == "tools" || cmd == "library") library_browser();
             else if (cmd == "find" || cmd == "search") find(arg);
             else if (cmd == "results") view_results();
+            else if (cmd == "board" || cmd == "graph") case_board();
+            else if (cmd == "case" || cmd == "cases") case_files();
+            else if (cmd == "note" && !arg.empty()) { cases::note("", arg); status = "Note added to the case"; }
             else if (cmd == "save") { save_report(); pause(); }
             else if (cmd == "maltego") { maltego(); pause(); }
             else if (cmd == "settings") settings();
@@ -1560,7 +1700,10 @@ int main(int argc, char** argv) {
     bool no_intro = false;
     for (int i = 1; i < argc; i++)
         if (std::string(argv[i]) == "--no-intro") no_intro = true;
+    if (console_input()) ticker::start();   // live items for the home screen, fetched in the background
     App app;
+    for (int i = 1; i < argc; i++)   // omnisight.exe --board: straight onto the open case's board, then home
+        if (std::string(argv[i]) == "--board") { no_intro = true; app.case_board(); }
     if (CONF.intro && !no_intro && console_input()) anim::play([&app] { return app.stats_line(); });
     app.loop();
     out(std::string(RESET) + SHOW);

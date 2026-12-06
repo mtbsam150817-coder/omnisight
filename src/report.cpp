@@ -9,6 +9,7 @@ namespace report {
 
 // ── graph ────────────────────────────────────────────────────────────────────
 static std::string kind_type(const std::string& kind, const std::string& target) {
+    if (kind.size() > 1 && kind[0] == '@') return kind.substr(1);   // a node type given directly (case board pivots)
     static const std::map<std::string, std::string> M = {{"username", "username"}, {"email", "email"}, {"phone", "phone"},
                                                          {"domain", "domain"}, {"harvester", "domain"}, {"ip", "ip"},
                                                          {"url", "url"}, {"image", "file"}, {"geolocate", "file"},
@@ -48,6 +49,8 @@ struct Builder {
     }
 };
 
+std::string type_of(const std::string& kind, const std::string& target) { return kind_type(kind, target); }
+
 Graph build_graph(const std::vector<ResultPtr>& results, const std::vector<Link>& links) {
     Builder B;
     for (auto& r : results) {
@@ -80,6 +83,11 @@ Graph build_graph(const std::vector<ResultPtr>& results, const std::vector<Link>
             else if (k == "ASN") n = B.node("org", v), lbl = "ASN";
             else if (k == "Domain" && r->kind == "wireshark") n = B.node("dns", str::split(v, ' ')[0]), lbl = "DNS query";
             else if (k == "SNI") n = B.node("dns", str::split(v, ' ')[0]), lbl = "TLS SNI";
+            else if (k == "Server IP" && mod::is_ip(str::split(v, ' ')[0])) n = B.node("ip", str::split(v, ' ')[0]), lbl = "hosted on";
+            else if (k == "Hosted by" || k == "Operator") n = B.node("org", v), lbl = k == "Operator" ? "operator" : "hosted by";
+            else if ((k == "Server location" || k == "Region") && v.size() < 60) n = B.node("location", v), lbl = "location";
+            else if (k == "Name" && f.hit && r->kind == "hitta") n = B.node("person", v), lbl = "person";
+            else if (k == "Listed to" && f.hit) n = B.node("person", v), lbl = "listed to";
             if (!n.empty()) {
                 B.edge(root, n, lbl);
                 added++;

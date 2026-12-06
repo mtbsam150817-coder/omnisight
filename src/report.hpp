@@ -23,6 +23,7 @@ struct Graph {
     std::vector<Edge> edges;
 };
 
+std::string type_of(const std::string& kind, const std::string& target);   // the graph node type a search target gets
 Graph build_graph(const std::vector<ResultPtr>& results, const std::vector<Link>& links);
 // returns {html, json}
 std::pair<std::string, std::string> save(const std::vector<ResultPtr>& results, const std::vector<Link>& links, const std::string& dir);

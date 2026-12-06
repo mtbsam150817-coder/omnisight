@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <iostream>
@@ -549,7 +550,6 @@ void flush_keys() {
     FlushConsoleInputBuffer(GetStdHandle(STD_INPUT_HANDLE));
 }
 
-static const char* FRAMES[] = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"};
 
 Spinner::Spinner(const std::string& label) : label_(label) {
     if (STATUS) {
@@ -565,6 +565,7 @@ Spinner::Spinner(const std::string& label) : label_(label) {
     }
     t_ = std::thread([this] {
         int i = 0;
+        auto t0 = std::chrono::steady_clock::now();
         while (!stop_) {
             std::string l;
             {
@@ -573,12 +574,35 @@ Spinner::Spinner(const std::string& label) : label_(label) {
             }
             {
                 std::lock_guard<std::mutex> g(OUT_MX);
-                std::string s = "\r  " + acc(FRAMES[i % 10]) + " " + dim(trunc(l, width() - 8)) + "\x1b[K";
+                // a radar sweep: a bright beam bouncing across a 14-cell scope, with a fading trail,
+                // and the odd blip lighting up where it has passed
+                const int N = 14;
+                double ph = std::fmod(i * 0.09, 2.0);
+                double beam = (ph < 1 ? ph : 2 - ph) * (N - 1);
+                int dir = ph < 1 ? 1 : -1;
+                std::string scope = c("\xe2\x96\x95", FAINT);
+                for (int k = 0; k < N; k++) {
+                    double behind = (beam - k) * dir;   // how far the beam has gone past this cell
+                    const char* g = "\xc2\xb7";
+                    RGB col = RGB{60, 38, 52};
+                    if (std::fabs(beam - k) < 0.5) { g = "\xe2\x96\x88"; col = WHITE; }
+                    else if (behind > 0 && behind < 5) {
+                        static const char* TR[4] = {"\xe2\x96\x93", "\xe2\x96\x92", "\xe2\x96\x91", "\xe2\x96\x91"};
+                        g = TR[std::min(3, (int)behind)];
+                        col = lerp(ACCENT, RGB{60, 38, 52}, behind / 5.0);
+                    } else if ((k * 7 + i / 25) % 11 == 0) { g = "\xe2\x80\xa2"; col = OK; }
+                    scope += c(g, col);
+                }
+                scope += c("\xe2\x96\x8f", FAINT);
+                double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                char el[16];
+                snprintf(el, sizeof el, " %4.1fs ", secs);
+                std::string s = "\r  " + scope + faint(el) + dim(trunc(l, std::max(10, width() - 32))) + "\x1b[K";
                 fputs(s.c_str(), stdout);
                 fflush(stdout);
             }
             i++;
-            std::this_thread::sleep_for(std::chrono::milliseconds(80));
+            std::this_thread::sleep_for(std::chrono::milliseconds(45));
         }
     });
 }
