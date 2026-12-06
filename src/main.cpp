@@ -521,8 +521,7 @@ struct App {
         static const std::vector<Item> c3 = {{"O", "Eyes", "Email → profiles"}, {"T", "Phunter", "Phone intel"},
                                              {"Z", "GhostTrack", "IP, phone, user"}, {"GV", "Live map", "God's Eye View"},
                                              {"RN", "recon-ng", "Recon framework"}, {"L", "Tool library", "1,900+ tools"}, {"F", "Find a tool", "Search the library"},
-                                             {"CB", "Case board", "Live link graph"}, {"CF", "Case files", "Timeline, notes"},
-                                             {"S", "Save report", "HTML graph + JSON"},
+                                             {"R", "Results", "This session"}, {"S", "Save report", "HTML graph + JSON"},
                                              {"C", "Settings", "Keys, proxy, tools"}, {"H", "Help", "All commands"},
                                              {"U", "Update data", "Refresh databases"}, {"0", "Exit", "End session"}};
         auto item = [&](const Item& it) {
@@ -532,10 +531,14 @@ struct App {
         std::vector<std::string> lines = header(w, paths);
         lines.push_back(pad(" " + acc("✿ ", true) + wht("Core search", true), col) + pad(" " + acc("✿ ", true) + wht("Recon arsenal", true), col) +
                         " " + acc("✿ ", true) + wht("More tools & session", true));
+        int hits = 0;
+        for (auto& r : results) hits += r->hits;
+        std::string res_line = results.empty() ? dim("Results: none yet")
+                                               : dim("Results: ") + acc(std::to_string(results.size()) + " searches · " + std::to_string(hits) + " hits");
         for (size_t i = 0; i < 14; i++) {
             std::string a = i < c1.size() ? item(c1[i]) : "";
             std::string b = i < c2.size() ? item(c2[i]) : "";
-            std::string c = i < c3.size() ? item(c3[i]) : "";
+            std::string c = i < c3.size() ? item(c3[i]) : (i == c3.size() ? " " + res_line : "");
             lines.push_back(pad(trunc_ansi(a, col), col) + pad(trunc_ansi(b, col), col) + c);
         }
         // one prompt, one status line
