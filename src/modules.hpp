@@ -30,6 +30,8 @@ struct Config {
     bool shortcuts = true;
     bool shortcuts_made = false;
     bool arsenal_offered = false;   // first-run offer to install the recon tools, asked once
+    bool auto_install = true;       // install the recon tools in the background on first start
+    bool arsenal_auto_done = false; // that background install has been started once
     // external tools / keys (all optional)
     std::string shodan_key;
     std::string censys_token;   // Censys Platform personal access token

@@ -11,6 +11,9 @@ set "ROOT=%~dp0"
 set "TOOLS=%ROOT%tools"
 set "FAILS="
 set "OKS="
+rem /quiet: started hidden by OMNISIGHT on first start; output goes to data\install.log
+set "QUIET="
+if /i "%~2"=="/quiet" set "QUIET=1"
 
 echo.
 echo   ==========================================================
@@ -44,7 +47,8 @@ if errorlevel 1 (
     echo.
     echo   [!!] winget was not found. Install "App Installer" from the Microsoft Store,
     echo        then run install.bat again.
-    pause
+    if defined QUIET echo   [DONE] winget missing
+    if not defined QUIET pause
     exit /b 1
 )
 
@@ -53,7 +57,8 @@ echo   ---- 1/3  System apps -------------------------------------
 call :winget Git.Git "Git"
 call :winget Python.Python.3.12 "Python 3.12"
 call :winget Python.Python.3.14 "Python 3.14"
-call :winget_ui Insecure.Nmap "Nmap + Npcap"
+rem in the background the Nmap + Npcap window (Npcap needs clicks) waits until the end
+if not defined QUIET call :winget_ui Insecure.Nmap "Nmap + Npcap"
 call :winget WiresharkFoundation.Wireshark "Wireshark"
 call :winget Maltego.Maltego "Maltego"
 where node >nul 2>&1 || call :winget OpenJS.NodeJS.LTS "Node.js LTS"
@@ -88,6 +93,7 @@ call :godseye
 echo.
 echo   ---- 3/3  Netryx Astra V2 ---------------------------------
 call :netryx
+if defined QUIET call :winget_ui Insecure.Nmap "Nmap + Npcap"
 
 :summary
 cd /d "%ROOT%"
@@ -105,6 +111,10 @@ if defined FAILS (
 echo.
 echo   In OMNISIGHT, press I to check what it detected.
 echo.
+if defined QUIET (
+    echo   [DONE] ok=%OKS% fail=%FAILS%
+    exit /b 0
+)
 pause
 exit /b 0
 

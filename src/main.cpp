@@ -116,8 +116,23 @@ static std::string installer_text() {
 
 // Write install.bat next to the program (refreshing an older copy) and start it in its own
 // window, so OMNISIGHT stays usable while the tools install.
-static bool run_installer(std::string& err) {
-    std::string bat = fsx::join(fsx::app_dir(), "install.bat"), text = installer_text();
+// ── background install ───────────────────────────────────────────────────────
+// On the first start the installer runs hidden while the intro plays, writing to
+// data\install.log. Only Windows' own UAC prompts and the Nmap + Npcap installer (Npcap's
+// licence wants clicks; it comes last) show up. It keeps going if OMNISIGHT is closed.
+static HANDLE BG_PROC = nullptr;
+static std::string install_log() { return fsx::join(fsx::app_dir(), "data\\install.log"); }
+
+static std::wstring wstr(const std::string& s) {
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
+    std::wstring o((size_t)std::max(0, n - 1), L'\0');
+    if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &o[0], n);
+    return o;
+}
+
+static bool write_installer(std::string& bat, std::string& err) {
+    bat = fsx::join(fsx::app_dir(), "install.bat");
+    std::string text = installer_text();
     if (text.empty() && !fsx::is_file(bat)) {
         err = "the installer is missing from this build";
         return false;
@@ -126,12 +141,104 @@ static bool run_installer(std::string& err) {
         err = "could not write " + bat + " (is the folder writable?)";
         return false;
     }
-    auto w = [](const std::string& s) {
-        int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
-        std::wstring o((size_t)std::max(0, n - 1), L'\0');
-        if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &o[0], n);
-        return o;
-    };
+    return true;
+}
+
+// Seconds since the log was last written, or -1 when there is none.
+static long long log_age() {
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    if (!GetFileAttributesExW(wstr(install_log()).c_str(), GetFileExInfoStandard, &a)) return -1;
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    auto q = [](FILETIME f) { return ((long long)f.dwHighDateTime << 32) | f.dwLowDateTime; };
+    return (q(now) - q(a.ftLastWriteTime)) / 10'000'000;
+}
+
+static std::string log_tail() {
+    std::string s = fsx::read(install_log(), 4'000'000);
+    return s.size() > 200'000 ? s.substr(s.size() - 200'000) : s;
+}
+
+// A hidden installer is running: ours, or one an earlier session started that is still writing.
+static bool bg_running() {
+    if (BG_PROC) return WaitForSingleObject(BG_PROC, 0) == WAIT_TIMEOUT;
+    long long age = log_age();
+    return age >= 0 && age < 20 * 60 && log_tail().find("[DONE]") == std::string::npos;
+}
+
+static bool start_background_install(std::string& err) {
+    if (bg_running()) return true;
+    std::string bat;
+    if (!write_installer(bat, err)) return false;
+    fsx::mkdirs(fsx::join(fsx::app_dir(), "data"));
+    SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
+    HANDLE log = CreateFileW(wstr(install_log()).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE nul = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
+    if (log == INVALID_HANDLE_VALUE || nul == INVALID_HANDLE_VALUE) {
+        if (log != INVALID_HANDLE_VALUE) CloseHandle(log);
+        if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+        err = "could not write " + install_log();
+        return false;
+    }
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    si.hStdInput = nul;
+    si.hStdOutput = log;
+    si.hStdError = log;
+    std::wstring cmd = L"cmd.exe /d /s /c \"\"" + wstr(bat) + L"\" /auto /quiet\"";
+    PROCESS_INFORMATION pi{};
+    BOOL ok = CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, nullptr,
+                             wstr(fsx::app_dir()).c_str(), &si, &pi);
+    CloseHandle(log);
+    CloseHandle(nul);
+    if (!ok) {
+        err = "Windows would not start the installer";
+        return false;
+    }
+    CloseHandle(pi.hThread);
+    BG_PROC = pi.hProcess;
+    return true;
+}
+
+static size_t count(const std::string& s, const std::string& what) {
+    size_t n = 0;
+    for (size_t p = s.find(what); p != std::string::npos; p = s.find(what, p + what.size())) n++;
+    return n;
+}
+
+// One short line for the status bar and the intro: what the installer is doing, or how it ended.
+// Empty when no background install has ever run.
+std::string install_progress() {
+    if (!BG_PROC && log_age() < 0) return "";
+    std::string t = log_tail();
+    if (t.empty()) return bg_running() ? "Installing the recon arsenal…" : "";
+    size_t ok = count(t, "[OK]"), bad = count(t, "[!!]");
+    if (!bg_running()) {
+        if (t.find("[DONE]") == std::string::npos) return "";   // an old, interrupted run: say nothing
+        if (BG_PROC == nullptr && log_age() > 6 * 3600) return "";   // finished long ago
+        return "Recon arsenal: " + std::to_string(ok) + " ready" + (bad ? " · " + std::to_string(bad) + " problems (I)" : "");
+    }
+    std::string step;
+    for (size_t p = t.rfind("[..]"); p != std::string::npos;) {
+        size_t e = t.find_first_of("\r\n", p);
+        step = str::trim(t.substr(p + 4, e == std::string::npos ? std::string::npos : e - p - 4));
+        break;
+    }
+    if (step.rfind("installing ", 0) == 0) step = step.substr(11);
+    size_t cut = step.find("  ");
+    if (cut != std::string::npos) step = step.substr(0, cut);
+    cut = step.find(" - ");
+    if (cut != std::string::npos) step = step.substr(0, cut);
+    if (step.empty()) step = "system apps";   // the winget checks print no [..] when all is there
+    return "Installing tools · " + std::to_string(ok + bad) + " done" + (step.empty() ? "" : " · " + step);
+}
+
+static bool run_installer(std::string& err) {
+    std::string bat;
+    if (!write_installer(bat, err)) return false;
+    auto w = wstr;
     std::wstring args = L"/c \"\"" + w(bat) + L"\" /auto\"";
     HINSTANCE h = ShellExecuteW(nullptr, L"open", L"cmd.exe", args.c_str(), w(fsx::app_dir()).c_str(), SW_SHOWNORMAL);
     if ((INT_PTR)h <= 32) {
@@ -175,12 +282,27 @@ static void fetch_data() {
 
 static int missing_tools() {
     int n = 0;
-    for (auto& t : mod::tool_status())
-        if (t.path.empty()) n++;
+    for (auto& t : mod::tool_status())   // API keys are typed in Settings, not installed
+        if (t.path.empty() && t.install.rfind("Settings", 0) != 0) n++;
     return n;
 }
 
+// Every person who starts OMNISIGHT gets the whole arsenal: the first time tools are missing,
+// the installer starts hidden right away, so it works while the databases download and the
+// intro plays. Settings → I turns this off; Tool status (I) → i runs it again in a window.
+static void start_arsenal() {
+    if (!console_input() || !CONF.auto_install || CONF.arsenal_auto_done) return;   // a person, once
+    if (missing_tools() == 0) return;
+    std::string err;
+    if (start_background_install(err)) {
+        CONF.arsenal_auto_done = true;
+        CONF.arsenal_offered = true;
+        CONF.save();
+    }
+}
+
 static void first_run() {
+    start_arsenal();                                    // hidden installer first, so it overlaps
     if (!have_data()) fetch_data();                     // needed by every search, scripted or not
     if (!console_input() || CONF.arsenal_offered) return;   // the install offer is for a person, once
     CONF.arsenal_offered = true;
@@ -249,6 +371,8 @@ struct App {
 
     std::string stats_line() {
         auto cs = lookup::stats();
+        std::string inst = setup::install_progress();
+        if (!inst.empty()) return inst;
         return "Sherlock " + std::to_string(cs.sherlock) + " + Maigret " + str::fmt_int(cs.maigret) + " + Consensus " + str::fmt_int(cs.consensus + cs.user_rules + cs.email_rules) +
                " checks · " + str::fmt_int(lib.tools.size()) + " tools · " + std::to_string(mod::all().size()) + " modules";
     }
@@ -345,8 +469,10 @@ struct App {
         snprintf(sess, sizeof sess, "Session %02d:%02d:%02d", up / 3600, up % 3600 / 60, up % 60);
         std::string s1l = " " + acc("[●]") + acc(" Status: ") + c(trunc(status, w / 2), TEXT);
         std::string pending = upd::ready();
-        std::string s1r = pending.empty() ? dim("v" + std::string(VERSION))
-                                          : c("v" + pending + " ready — restart", OK);
+        std::string inst = setup::install_progress();
+        std::string s1r = !pending.empty() ? c("v" + pending + " ready — restart", OK)
+                          : !inst.empty()  ? c(trunc(inst, std::max(20, w / 2 - 22)), setup::bg_running() ? WARN : OK) + dim("  v" + std::string(VERSION))
+                                           : dim("v" + std::string(VERSION));
         std::string mid = dim(sess);
         std::string s2l = " " + acc("Public IP: ") + c(shown_ip(), TEXT) + dim("   Shodan key: ") + (CONF.shodan_key.empty() ? dim("none") : c("set", OK));
         std::string s2r = acc("Proxy: ") + (CONF.proxy.empty() ? dim("off") : c("on", OK));
@@ -751,7 +877,9 @@ struct App {
             if (v.empty()) return;
             if (v == "i") {
                 std::string err;
-                if (setup::run_installer(err)) out("  " + c("The installer is running in its own window.", OK) + dim(" Come back here when it finishes."));
+                if (setup::bg_running()) out("  " + c("The installer is already running in the background: ", WARN) + c(setup::install_progress(), TEXT) +
+                                             dim("  (log: data\\install.log)"));
+                else if (setup::run_installer(err)) out("  " + c("The installer is running in its own window.", OK) + dim(" Come back here when it finishes."));
                 else out("  " + c("Could not start the installer: ", BAD) + c(err, TEXT));
                 pause();
                 continue;
@@ -796,6 +924,7 @@ struct App {
                 row("A", "Automatic updates", on(CONF.auto_update)),
                 row("B", "Update source", CONF.update_url.empty() ? dim("not set") : wht(trunc(CONF.update_url, 54))),
                 row("L", "Start menu + desktop icon", on(CONF.shortcuts)),
+                row("I", "Install tools on first start", on(CONF.auto_install) + dim("  (hidden, in the background)")),
                 row("R", "Replay intro now", "")};
             outl(box(rows, width(), "Settings"));
             std::string v = str::lower(ask(dim("# / letter to change · Enter back · q menu:")));
@@ -829,6 +958,7 @@ struct App {
                 CONF.censys_token = str::trim(x);
             } else if (v == "t") tool_paths();
             else if (v == "a") CONF.auto_update = !CONF.auto_update;
+            else if (v == "i") CONF.auto_install = !CONF.auto_install;
             else if (v == "l") {
                 CONF.shortcuts = !CONF.shortcuts;
                 CONF.shortcuts_made = true;
