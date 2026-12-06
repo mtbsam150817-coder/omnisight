@@ -1046,7 +1046,7 @@ ResultPtr username(const std::string& in, const Opt& opt) {
     auto st = lookup::stats();
     std::string sc = opt.scope.empty() ? lookup::CFG.scope : opt.scope;
     banner("Username search", user,
-           "Sherlock " + std::to_string(st.sherlock) + " sites + Consensus " + str::fmt_int(st.consensus + st.user_rules) +
+           "Sherlock " + std::to_string(st.sherlock) + " + Maigret " + str::fmt_int(st.maigret) + " sites + Consensus " + str::fmt_int(st.consensus + st.user_rules) +
                " checks · scope: " + sc);
     std::vector<lookup::Row> rows;
     {
@@ -2449,7 +2449,7 @@ ResultPtr hitta(const std::string& in, const Opt& opt) {
 const std::vector<Module>& all() {
     static const std::vector<Module> M = {
         {"web", "Web search", "DuckDuckGo / Bing results", web, {"search engines", "universal search"}},
-        {"username", "Username", "Sherlock + Consensus checks", username, {"nicknames", "universal contact"}},
+        {"username", "Username", "Sherlock + Maigret + Consensus", username, {"nicknames", "universal contact"}},
         {"email", "Email", "MX, Gravatar, registrations", email, {"emails", "gravatar", "universal contact"}},
         {"phone", "Phone", "Country, messengers", phone, {"phone numbers", "whatsapp", "telegram"}},
         {"domain", "Domain", "WHOIS, DNS, subdomains", domain, {"domain/ip", "subdomains", "databases of domains"}},

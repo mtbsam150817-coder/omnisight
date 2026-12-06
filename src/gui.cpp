@@ -479,6 +479,7 @@ void handle(SOCKET s) {
         return reply(s, json{{"version", OMNISIGHT_VERSION},
                              {"update_ready", upd::ready()},
                              {"sherlock", cs.sherlock},
+                             {"maigret", cs.maigret},
                              {"consensus", cs.consensus + cs.user_rules + cs.email_rules},
                              {"db_built", str::human_date(cs.built)},
                              {"tools", ntools},

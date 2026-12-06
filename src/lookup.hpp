@@ -1,5 +1,6 @@
 // OMNISIGHT v2 — username / e-mail lookup engine.
 // Sherlock (MIT) is the core manifest, evaluated with Sherlock's own detection logic.
+// Maigret (MIT) adds ~15,000 more sites, evaluated with Maigret's own rules.
 // Consensus-OSINT (GPL-3.0-or-later) adds ~7,000 more site checks and request rules.
 // Every hit is re-checked with a random control name to throw out false positives.
 #pragma once
@@ -30,7 +31,7 @@ struct Row {
 };
 
 struct Stats {
-    int sites = 0, sherlock = 0, consensus = 0, user_rules = 0, email_rules = 0;
+    int sites = 0, sherlock = 0, maigret = 0, consensus = 0, user_rules = 0, email_rules = 0;
     std::string built = "unknown";
 };
 
@@ -38,7 +39,7 @@ using Progress = std::function<void(int done, int total, int found, const std::s
 
 void preload();                      // start loading the database in the background
 Stats stats();                       // waits for the load
-std::vector<std::string> update();   // pull latest Sherlock + Consensus data
+std::vector<std::string> update();   // pull latest Sherlock + Maigret + Consensus data
 std::vector<Row> search_username(const std::string& user, const Progress& progress, const std::string& scope = "");
 std::vector<Row> search_email(const std::string& email, const Progress& progress);
 

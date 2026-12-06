@@ -293,7 +293,7 @@ function renderHome() {
       <div class="warnline">Verify every finding. Lawful, ethical use only — scan only what you are authorised to test.</div>
     </div></div>
     <div class="stats">
-      <div class="stat"><b>${(INFO.sherlock||0).toLocaleString()}</b><span>Sherlock sites</span></div>
+      <div class="stat"><b>${((INFO.sherlock||0)+(INFO.maigret||0)).toLocaleString()}</b><span>Sherlock + Maigret sites</span></div>
       <div class="stat"><b>${(INFO.consensus||0).toLocaleString()}</b><span>Consensus checks</span></div>
       <div class="stat"><b>${(INFO.tools||0).toLocaleString()}</b><span>Tools in the library</span></div>
       <div class="stat"><b>${INFO.modules.length}</b><span>Modules</span></div>

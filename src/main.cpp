@@ -137,7 +137,7 @@ struct App {
 
     std::string stats_line() {
         auto cs = lookup::stats();
-        return "Sherlock " + std::to_string(cs.sherlock) + " + Consensus " + str::fmt_int(cs.consensus + cs.user_rules + cs.email_rules) +
+        return "Sherlock " + std::to_string(cs.sherlock) + " + Maigret " + str::fmt_int(cs.maigret) + " + Consensus " + str::fmt_int(cs.consensus + cs.user_rules + cs.email_rules) +
                " checks · " + str::fmt_int(lib.tools.size()) + " tools · " + std::to_string(mod::all().size()) + " modules";
     }
 
@@ -154,8 +154,8 @@ struct App {
             std::vector<std::string> info = {
                 acc("v" + std::string(VERSION), true) + dim("  OSINT console"),
                 wht(anim::TAGLINE),
-                "",
                 dim("Sherlock  ") + c(std::to_string(cs.sherlock), TEXT),
+                dim("Maigret   ") + c(str::fmt_int(cs.maigret), TEXT),
                 dim("Consensus ") + c(str::fmt_int(cs.consensus + cs.user_rules + cs.email_rules), TEXT),
                 dim("Library   ") + c(str::fmt_int(lib.tools.size()) + " tools", TEXT),
             };
@@ -172,7 +172,7 @@ struct App {
             eye[2] + "   " + wht(anim::TAGLINE),
             eye[3] + "   " + dim("Working  ") + c(ltrunc(cwd, maxp), TEXT),
             eye[4] + "   " + dim("Reports  ") + c(ltrunc(CONF.reports, maxp), TEXT),
-            std::string(16, ' ') + dim("Lookup DB: Sherlock " + std::to_string(cs.sherlock) + " + Consensus " +
+            std::string(16, ' ') + dim("Lookup DB: Sherlock " + std::to_string(cs.sherlock) + " + Maigret " + str::fmt_int(cs.maigret) + " + Consensus " +
                                        str::fmt_int(cs.consensus + cs.user_rules + cs.email_rules) + " checks · " +
                                        str::human_date(cs.built) + "   ·   Library: " + str::fmt_int(lib.tools.size()) + " tools"),
         };
@@ -183,7 +183,7 @@ struct App {
         int w = width();
         int col = (w - 2) / 3;
         struct Item { const char* k; const char* name; const char* desc; };
-        static const std::vector<Item> c1 = {{"1", "Username", "Sherlock+Consensus"}, {"2", "Email", "MX, sites, leaks"},
+        static const std::vector<Item> c1 = {{"1", "Username", "Sherlock+Maigret+…"}, {"2", "Email", "MX, sites, leaks"},
                                              {"3", "Phone", "Country, apps"}, {"4", "Domain", "WHOIS, DNS, certs"},
                                              {"5", "IP address", "Geo, ASN, rDNS"}, {"6", "Website / URL", "Tech, trackers"},
                                              {"7", "Image / File", "EXIF, GPS, hashes"}, {"8", "Crypto wallet", "Balance, activity"},
@@ -757,7 +757,7 @@ struct App {
     void examples() {
         clear();
         static const std::vector<std::pair<const char*, const char*>> ex = {
-            {"torvalds", "username → Sherlock + Consensus, verified"}, {"someone@protonmail.com", "email → MX, registrations, stealers"},
+            {"torvalds", "username → Sherlock + Maigret + Consensus, verified"}, {"someone@protonmail.com", "email → MX, registrations, stealers"},
             {"+44 20 7946 0958", "phone → country + messenger pivots"}, {"github.com", "domain → WHOIS, DNS, subdomains, harvest"},
             {"1.1.1.1", "IP → ASN, geo, Shodan ports"}, {"https://example.com", "website → redirects, tech, trackers"},
             {"/harvester kernel.org", "theHarvester passive sweep"}, {"/darkweb tesla.com", "infostealer + ransomware exposure"},
@@ -810,7 +810,7 @@ struct App {
         update_app();
         std::vector<std::string> got;
         {
-            Spinner sp("updating Sherlock + Consensus lookup database");
+            Spinner sp("updating Sherlock + Maigret + Consensus lookup database");
             got = lookup::update();
         }
         out("  " + (got.empty() ? c("Lookup database update failed (kept current data).", WARN) : c("Lookup database updated: ", OK) + c(str::join(got, ", "), TEXT)));

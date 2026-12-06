@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — Sherlock + Consensus lookup engine (port of v1 consensus.py).
+// OMNISIGHT v2 — Sherlock + Maigret + Consensus lookup engine (port of v1 consensus.py).
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -38,6 +38,7 @@ const char* st_name(St s) {
 }
 
 static const char* SHERLOCK_RAW = "https://raw.githubusercontent.com/sherlock-project/sherlock/master/sherlock_project/resources/data.json";
+static const char* MAIGRET_RAW = "https://raw.githubusercontent.com/soxoj/maigret/main/maigret/resources/data.json";
 static const char* REPO_RAW = "https://raw.githubusercontent.com/OSINT-Experts-Society/Consensus-OSINT/main/consensus_osint/data/";
 
 static std::string data_dir() { return fsx::join(fsx::app_dir(), "data"); }
@@ -208,8 +209,10 @@ struct Site {
     std::string id, name, url, url_probe, method = "GET", payload_format, regex_check, category, source, strip_chars;
     std::vector<std::pair<std::string, std::string>> headers;
     json payload;
-    bool nsfw = false, follow = true, weak = false, ignore_403 = false, sherlock = false;
+    bool nsfw = false, follow = true, weak = false, ignore_403 = false, sherlock = false, maigret = false;
     int rank = 0;
+    int m_rank = 0;                       // Maigret's popularity rank (alexaRank), for the fast scope
+    std::vector<std::string> m_errors;    // Maigret: text that means "this check could not run"
     std::vector<std::string> fail_flags;
     Detect d;
     Sher sh;
@@ -218,7 +221,7 @@ struct DB {
     std::vector<Site> sites;
     std::vector<json> rules;
     std::string built = "unknown";
-    int n_sherlock = 0;
+    int n_sherlock = 0, n_maigret = 0;
 };
 
 static std::shared_future<std::shared_ptr<DB>> g_db;
@@ -357,6 +360,89 @@ static std::shared_ptr<DB> load_db() {
             db->sites.push_back(std::move(s));
         }
     }
+    // Maigret (MIT, github.com/soxoj/maigret): ~16,000 sites. Most are forums and wikis that
+    // share an engine template (XenForo, phpBB, MediaWiki …); a site's own fields override it.
+    // Loaded after Sherlock and Consensus, so it adds the sites they do not already cover.
+    std::string mg = fsx::read(fsx::join(dd, "maigret\\data.json"));
+    if (mg.empty()) {   // a copy that updated itself has the new exe but not this file yet
+        auto r = http::get(MAIGRET_RAW, 90, 40'000'000);
+        if (r.ok() && json::parse(r.body, nullptr, false).is_object()) {
+            fsx::mkdirs(fsx::join(dd, "maigret"));
+            fsx::write(fsx::join(dd, "maigret\\data.json"), r.body);
+            mg = r.body;
+        }
+    }
+    if (!mg.empty()) {
+        json j = json::parse(mg, nullptr, false);
+        mg.clear();
+        mg.shrink_to_fit();
+        if (j.is_object() && j.contains("sites") && j["sites"].is_object()) {
+            const json engines = j.contains("engines") && j["engines"].is_object() ? j["engines"] : json::object();
+            for (auto it = j["sites"].begin(); it != j["sites"].end(); ++it) {
+                if (!it.value().is_object()) continue;
+                json e = json::object();
+                std::string eng = sval(it.value(), "engine");
+                if (!eng.empty() && engines.contains(eng) && engines[eng].is_object() && engines[eng].contains("site") &&
+                    engines[eng]["site"].is_object())
+                    e = engines[eng]["site"];
+                for (auto f = it.value().begin(); f != it.value().end(); ++f) e[f.key()] = f.value();
+                if (bval(e, "disabled")) continue;
+                std::string idt = sval(e, "type");
+                if (!idt.empty() && idt != "username") continue;   // numeric ids (vk_id, gaia_id …)
+                if (e.contains("protection") && e["protection"].is_array() && !e["protection"].empty()) continue;   // needs a real browser
+                std::string url = sval(e, "url");
+                if (url.empty()) continue;
+                std::string main_url = sval(e, "urlMain");
+                while (!main_url.empty() && main_url.back() == '/') main_url.pop_back();
+                std::string sub = sval(e, "urlSubpath");
+                auto expand = [&](std::string u) {
+                    u = str::replace_all(u, "{urlMain}", main_url);
+                    u = str::replace_all(u, "{urlSubpath}", sub);
+                    return u;
+                };
+                url = expand(url);
+                if (url.find("{username}") == std::string::npos || url.find('{') != url.find("{username}")) continue;
+                Site s;
+                s.maigret = true;
+                s.source = "maigret";
+                s.name = it.key();
+                s.id = "maigret-" + str::lower(it.key());
+                s.url = url;
+                s.url_probe = expand(sval(e, "urlProbe"));
+                std::string k = norm(s.url_probe.empty() ? s.url : s.url_probe);
+                if (seen.count(k) || seen.count("page:" + norm(s.url))) continue;
+                seen.insert(k);
+                seen.insert("page:" + norm(s.url));
+                std::string ct = sval(e, "checkType");
+                if (ct != "message" && ct != "response_url") ct = "status_code";
+                bool head = bval(e, "requestHeadOnly");
+                if (head && ct == "message") ct = "status_code";   // a HEAD answer has no text to read
+                std::string m = str::upper(sval(e, "requestMethod"));
+                s.method = head ? "HEAD" : m.empty() ? "GET" : m;
+                if (e.contains("headers") && e["headers"].is_object())
+                    for (auto h = e["headers"].begin(); h != e["headers"].end(); ++h)
+                        if (h.value().is_string()) s.headers.push_back({h.key(), h.value().get<std::string>()});
+                if (e.contains("requestPayload") && !e["requestPayload"].is_null()) s.payload = e["requestPayload"];
+                s.regex_check = sval(e, "regexCheck");
+                s.ignore_403 = bval(e, "ignore403");
+                for (auto& t : str_list(e.value("tags", json()))) {
+                    if (t == "nsfw" || t == "porn") s.nsfw = true;
+                    if (s.category.empty() && t.size() > 2) s.category = t;   // first topic tag; country codes are 2 letters
+                }
+                if (e.contains("alexaRank") && e["alexaRank"].is_number_integer()) s.m_rank = e["alexaRank"].get<int>();
+                if (e.contains("errors") && e["errors"].is_object())
+                    for (auto x = e["errors"].begin(); x != e["errors"].end(); ++x) s.m_errors.push_back(x.key());
+                s.d.types = {ct};
+                if (ct == "message") {
+                    s.d.found_strings = str_list(e.value("presenseStrs", json()));
+                    s.d.missing_strings = str_list(e.value("absenceStrs", json()));
+                }
+                s.follow = ct != "response_url";
+                db->sites.push_back(std::move(s));
+                db->n_maigret++;
+            }
+        }
+    }
     std::string rr = fsx::read(fsx::join(dd, "consensus\\rules.json"));
     if (!rr.empty()) {
         json j = json::parse(rr, nullptr, false);
@@ -386,7 +472,8 @@ Stats stats() {
     Stats s;
     s.sites = (int)d->sites.size();
     s.sherlock = d->n_sherlock;
-    s.consensus = s.sites - s.sherlock;
+    s.maigret = d->n_maigret;
+    s.consensus = s.sites - s.sherlock - s.maigret;
     for (auto& r : d->rules) {
         std::string k = sval(r, "kind");
         if (k == "username") s.user_rules++;
@@ -411,6 +498,11 @@ std::vector<std::string> update() {
     auto r = http::get(SHERLOCK_RAW, 60, 8'000'000);
     if (r.ok() && json::parse(r.body, nullptr, false).is_object() && fsx::write(fsx::join(dd, "sherlock\\data.json"), r.body))
         got.push_back("sherlock data.json");
+    auto mr = http::get(MAIGRET_RAW, 90, 40'000'000);
+    if (mr.ok() && json::parse(mr.body, nullptr, false).is_object()) {
+        fsx::mkdirs(fsx::join(dd, "maigret"));
+        if (fsx::write(fsx::join(dd, "maigret\\data.json"), mr.body)) got.push_back("maigret data.json");
+    }
     {
         std::lock_guard<std::mutex> g(g_db_mx);
         g_db = std::shared_future<std::shared_ptr<DB>>();
@@ -494,8 +586,28 @@ static St eval_sherlock(const Sher& sh, int status, const std::string& text) {
     return verdict;
 }
 
+// Maigret's own rules: a profile exists when a "presence" string shows up (or none are listed)
+// and no "absence" string does; status_code / response_url sites want a plain 2xx answer.
+static St eval_maigret(const Site& s, int status, const std::string& text) {
+    if (any_in(SHERLOCK_WAF, text)) return BLOCKED;
+    if (status == 429) return LIMITED;
+    for (auto& e : s.m_errors)
+        if (!e.empty() && text.find(e) != std::string::npos) return UNKNOWN;   // login wall, captcha, rate limit
+    if (status == 403 && !s.ignore_403) return BLOCKED;
+    if (status >= 500 || status == 0) return UNKNOWN;
+    const std::string t = s.d.types.empty() ? std::string("status_code") : s.d.types[0];
+    if (t == "message") {
+        if (any_in(s.d.missing_strings, text)) return NOT_FOUND;
+        if (!s.d.found_strings.empty() && !any_in(s.d.found_strings, text)) return NOT_FOUND;
+        if (s.d.found_strings.empty() && str::trim(text).empty()) return UNKNOWN;
+        return FOUND;
+    }
+    return status >= 200 && status < 300 ? FOUND : NOT_FOUND;
+}
+
 static St evaluate(const Site& s, int status, const std::string& text, const std::string& user) {
     if (s.sherlock) return eval_sherlock(s.sh, status, text);
+    if (s.maigret) return eval_maigret(s, status, text);
     const Detect& d = s.d;
     if (d.types.size() == 1 && d.types[0] == "profile_api") return api_contract(d.contract, status, text, user);
     St err;
@@ -851,6 +963,12 @@ std::vector<Row> search_username(const std::string& user, const Progress& progre
         std::sort(ranked.begin(), ranked.end(), [](const Site* a, const Site* b) { return a->rank < b->rank; });
         if (ranked.size() > 1500) ranked.resize(1500);
         std::unordered_set<const Site*> keep(ranked.begin(), ranked.end());
+        std::vector<const Site*> mtop;   // Maigret's own default: its 500 most popular sites
+        for (auto* s : sites)
+            if (s->maigret && s->m_rank > 0) mtop.push_back(s);
+        std::sort(mtop.begin(), mtop.end(), [](const Site* a, const Site* b) { return a->m_rank < b->m_rank; });
+        if (mtop.size() > 500) mtop.resize(500);
+        keep.insert(mtop.begin(), mtop.end());
         std::vector<const Site*> f;
         for (auto* s : sites)
             if (keep.count(s) || s->sherlock || std::find(s->d.types.begin(), s->d.types.end(), "wmn") != s->d.types.end())

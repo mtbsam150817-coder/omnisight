@@ -29,7 +29,7 @@ Settings → **L** removes the Start menu and desktop icons, or puts them back.
 
 | Key | Module | What it does |
 |---|---|---|
-| 1 | Username | Sherlock (478 sites) + Consensus (9,400+ checks), with control-name verification to drop false positives. Opens with a profile card: the account picture beside the username, real name, location and the notable sites the account was found on. On a terminal that supports sixel (Windows Terminal 1.22+, WezTerm, mintty, foot) the real photograph is drawn, five rows tall; elsewhere it falls back to half-block characters. The full-size original is always written to `reports\avatar_<name>.jpg` and embedded in the HTML report. Candidates from every site found are scored, so a real photograph beats a site's default letter tile. When no site publishes one, a marker generated from the name is shown instead, and labelled as such |
+| 1 | Username | Sherlock (478 sites) + Maigret (8,500+ more sites) + Consensus (9,400+ checks), combined into one search with duplicates removed, and every hit re-checked with a random control name to drop false positives. Each site is judged by its own project's detection rules. The fast scope runs about 3,000 checks, including Maigret's 500 most popular sites; the full scope runs all of them. Opens with a profile card: the account picture beside the username, real name, location and the notable sites the account was found on. On a terminal that supports sixel (Windows Terminal 1.22+, WezTerm, mintty, foot) the real photograph is drawn, five rows tall; elsewhere it falls back to half-block characters. The full-size original is always written to `reports\avatar_<name>.jpg` and embedded in the HTML report. Candidates from every site found are scored, so a real photograph beats a site's default letter tile. When no site publishes one, a marker generated from the name is shown instead, and labelled as such |
 | 2 | Email | MX/SPF/DMARC, provider, Gravatar, account-registration checks, hashes |
 | 3 | Phone | Country and carrier info, messenger pivots |
 | 4 | Domain | WHOIS/RDAP, DNS, certificates, subdomains |
@@ -134,6 +134,7 @@ The source is in `src/`. It is plain Win32: WinHTTP for HTTPS (with system certi
 OMNISIGHT is GPL-3.0 (see `LICENSE`). It builds on, bundles data from, or drives:
 
 - [Sherlock](https://github.com/sherlock-project/sherlock): MIT
+- [Maigret](https://github.com/soxoj/maigret): MIT (site database in `data/maigret`)
 - [Consensus OSINT](https://github.com/OSINT-Experts-Society/Consensus-OSINT): GPL-3.0
 - [osint_stuff_tool_collection](https://github.com/cipher387/osint_stuff_tool_collection): tool list
 - [theHarvester](https://github.com/laramies/theHarvester): GPL-2.0
