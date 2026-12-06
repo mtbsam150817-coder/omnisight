@@ -22,7 +22,7 @@ static const std::map<std::string, std::vector<std::string>> PLAN = {
     {"email", {"email", "darkweb", "web"}},
     {"phone", {"phone", "web"}},
     {"domain", {"domain", "url", "harvester", "darkweb", "web"}},
-    {"ip", {"ip", "shodan", "darkweb"}},
+    {"ip", {"ip", "shodan", "censys", "darkweb"}},
     {"url", {"url"}},
     {"crypto", {"crypto", "web"}},
     {"image", {"image"}},
@@ -223,6 +223,7 @@ std::vector<ResultPtr> Investigation::run_entity(Entity* ent) {
             if (m == "web" && (!CFG.web || ent->depth > 1)) continue;
             if (m == "harvester" && ent->depth > 0) continue;   // heavy: seed domain only
             if (m == "darkweb" && ent->depth > 1) continue;
+            if (m == "censys" && CONF.censys_token.empty()) continue;   // spends credits: only with the person's own token
             jobs.push_back({m, (m == "url" && ent->kind == "domain") ? "https://" + ent->value : ent->value});
         }
     if (ent->kind == "domain" && CFG.web && ent->depth <= 1) jobs.push_back({"web", "@" + ent->value});

@@ -99,6 +99,117 @@ static void first_run() {
 }
 }  // namespace shortcuts
 
+// ── first-run setup ──────────────────────────────────────────────────────────
+// A copy downloaded on its own from GitHub is just omnisight.exe. On its first start it fetches
+// the search databases it needs, then offers to install the recon arsenal (Nmap, Wireshark,
+// theHarvester, SpiderFoot …). The installer script travels inside the exe as a resource, so it
+// works without install.bat sitting next to it.
+namespace setup {
+static std::string installer_text() {
+    HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(2), MAKEINTRESOURCEW(10) /*RT_RCDATA*/);
+    if (!r) return "";
+    HGLOBAL g = LoadResource(nullptr, r);
+    DWORD n = SizeofResource(nullptr, r);
+    const char* p = g ? (const char*)LockResource(g) : nullptr;
+    return p && n ? std::string(p, n) : std::string();
+}
+
+// Write install.bat next to the program (refreshing an older copy) and start it in its own
+// window, so OMNISIGHT stays usable while the tools install.
+static bool run_installer(std::string& err) {
+    std::string bat = fsx::join(fsx::app_dir(), "install.bat"), text = installer_text();
+    if (text.empty() && !fsx::is_file(bat)) {
+        err = "the installer is missing from this build";
+        return false;
+    }
+    if (!text.empty() && fsx::read(bat, 1'000'000) != text && !fsx::write(bat, text)) {
+        err = "could not write " + bat + " (is the folder writable?)";
+        return false;
+    }
+    auto w = [](const std::string& s) {
+        int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
+        std::wstring o((size_t)std::max(0, n - 1), L'\0');
+        if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &o[0], n);
+        return o;
+    };
+    std::wstring args = L"/c \"\"" + w(bat) + L"\" /auto\"";
+    HINSTANCE h = ShellExecuteW(nullptr, L"open", L"cmd.exe", args.c_str(), w(fsx::app_dir()).c_str(), SW_SHOWNORMAL);
+    if ((INT_PTR)h <= 32) {
+        err = "Windows would not start the installer";
+        return false;
+    }
+    return true;
+}
+
+static bool have_data() {
+    std::string d = fsx::join(fsx::app_dir(), "data");
+    return fsx::is_file(fsx::join(d, "sherlock\\data.json")) && fsx::is_file(fsx::join(d, "consensus\\sites.json"));
+}
+
+// The databases: Sherlock, Maigret and Consensus for usernames, and the tool library.
+static void fetch_data() {
+    fsx::mkdirs(fsx::join(fsx::app_dir(), "data"));
+    out("");
+    out("  " + acc("First start:", true) + dim(" downloading the search databases (about 40 MB, once)."));
+    std::vector<std::string> got;
+    {
+        Spinner sp("Sherlock, Maigret and Consensus site lists");
+        got = lookup::update();
+    }
+    out("  " + (got.empty() ? c("Could not download the lookup databases — check the connection, then press U on the home screen.", WARN)
+                            : c("Lookup databases ready: ", OK) + c(str::join(got, ", "), TEXT)));
+    std::string readme = fsx::join(fsx::app_dir(), "data\\source_README.md");
+    if (!fsx::is_file(readme)) {
+        http::Resp r;
+        {
+            Spinner sp("the tool library");
+            r = http::get(library::SOURCE_URL, 30, 20'000'000);
+        }
+        if (r.ok() && r.body.find('|') != std::string::npos) {
+            fsx::write(readme, r.body);
+            out("  " + c("Tool library ready.", OK));
+        } else
+            out("  " + c("Could not download the tool library — press U later to try again.", WARN));
+    }
+}
+
+static int missing_tools() {
+    int n = 0;
+    for (auto& t : mod::tool_status())
+        if (t.path.empty()) n++;
+    return n;
+}
+
+static void first_run() {
+    if (!have_data()) fetch_data();                     // needed by every search, scripted or not
+    if (!console_input() || CONF.arsenal_offered) return;   // the install offer is for a person, once
+    CONF.arsenal_offered = true;
+    CONF.save();
+    int miss = missing_tools();
+    if (miss == 0) return;
+    out("");
+    outl(box({wht("Install the recon arsenal?", true),
+              "",
+              dim("OMNISIGHT can drive these tools. ") + c(std::to_string(miss), WARN) + dim(" of them are not installed yet:"),
+              c("  Nmap + Npcap · Wireshark (tshark) · Maltego · Git · Python 3.12 + 3.14", TEXT) + dim("   via winget"),
+              c("  theHarvester · SpiderFoot · VoidAccess · Netryx Astra V2", TEXT) + dim("   into tools\\ next to OMNISIGHT"),
+              "",
+              dim("It runs in its own window, so you can keep using OMNISIGHT meanwhile. Windows asks"),
+              dim("for permission (UAC) for each system app: click Yes. In the Nmap installer keep Npcap"),
+              dim("ticked. Takes 10–40 minutes; Netryx downloads several GB of AI models."),
+              dim("Every module works without these — you can install later from Tool status (I)."),
+             },
+             width(), "Recon arsenal", ACCENT));
+    if (str::lower(ask(dim("Install everything now? [Y/n]"), false)) == "n") {
+        out("  " + dim("Skipped. Press I on the home screen whenever you want to install them."));
+        return;
+    }
+    std::string err;
+    if (run_installer(err)) out("  " + c("The installer is running in its own window.", OK) + dim(" Press I later to see what OMNISIGHT detected."));
+    else out("  " + c("Could not start the installer: ", BAD) + c(err, TEXT));
+}
+}  // namespace setup
+
 struct App {
     library::Library lib{fsx::join(fsx::app_dir(), "data\\tools.json")};
     std::vector<ResultPtr> results;
@@ -193,7 +304,8 @@ struct App {
                                              {"N", "Nmap", "Ports & services"}, {"W", "Wireshark", "PCAP, live capture"},
                                              {"X", "Shodan", "Exposure & CVEs"}, {"V", "Dark web", "Stealers, ransom"},
                                              {"G", "Geolocate", "Netryx, EXIF, AI"}, {"M", "Maltego export", "MTGX, CSV, GraphML"},
-                                             {"I", "Tool status", "Install helpers"}, {"E", "Examples", "Try a search"}};
+                                             {"I", "Tool status", "Install helpers"}, {"E", "Examples", "Try a search"},
+                                             {"Y", "Censys", "Hosts, services, certs"}};
         static const std::vector<Item> c3 = {{"L", "Tool library", "1,900+ tools"}, {"F", "Find a tool", "Search the library"},
                                              {"R", "Results", "This session"}, {"S", "Save report", "HTML graph + JSON"},
                                              {"C", "Settings", "Keys, proxy, tools"}, {"H", "Help", "All commands"},
@@ -271,7 +383,7 @@ struct App {
                 {"image", "local file path or image URL"}, {"dorks", "domain, name or keyword"}, {"url", "URL or hostname"},
                 {"harvester", "domain"}, {"spiderfoot", "target: domain, IP, email, username or name"},
                 {"nmap", "host or IP you are authorised to scan"}, {"wireshark", ".pcap/.pcapng path, or  live"},
-                {"shodan", "IP address or domain"}, {"darkweb", "email, domain, username, IP or keyword"},
+                {"shodan", "IP address or domain"}, {"censys", "IP address, domain or certificate SHA-256"}, {"darkweb", "email, domain, username, IP or keyword"},
                 {"geolocate", "image path / URL, or  lat, lon"}, {"web", "search query"},
                 {"hitta", "Swedish full name, optionally  Name, Town"}};
             auto it = hint.find(kind);
@@ -622,10 +734,17 @@ struct App {
             }
             rows.push_back("");
             rows.push_back(dim("Every module still works without these — OMNISIGHT falls back to its built-in engines."));
-            rows.push_back(wht("Install everything at once: ") + acc("close OMNISIGHT and run install.bat") + dim(" (in the OMNISIGHT folder)."));
+            rows.push_back(wht("Install everything at once: ") + acc("type i") + dim(" (runs the installer in its own window; safe to repeat)."));
             outl(box(rows, w, "Recon arsenal · external tools"));
-            std::string v = str::lower(ask(dim("c# copy install command · o# open project page · Enter back · q menu:")));
+            std::string v = str::lower(ask(dim("i install everything · c# copy install command · o# open project page · Enter back · q menu:")));
             if (v.empty()) return;
+            if (v == "i") {
+                std::string err;
+                if (setup::run_installer(err)) out("  " + c("The installer is running in its own window.", OK) + dim(" Come back here when it finishes."));
+                else out("  " + c("Could not start the installer: ", BAD) + c(err, TEXT));
+                pause();
+                continue;
+            }
             if (v.size() > 1 && (v[0] == 'c' || v[0] == 'o') && str::is_digits(v.substr(1))) {
                 int i = std::stoi(v.substr(1)) - 1;
                 if (i < 0 || i >= (int)ts.size()) continue;
@@ -660,6 +779,7 @@ struct App {
                 row("N", "Include NSFW sites", on(CONF.nsfw)),
                 row("P", "Lookup parallelism", wht(std::to_string(CONF.lookup_threads))),
                 row("K", "Shodan API key", key),
+                row("Y", "Censys access token", CONF.censys_token.empty() ? dim("none  (free token: accounts.censys.io)") : c("set", OK)),
                 row("T", "External tool paths", dim("Nmap, tshark, theHarvester, SpiderFoot, VoidAccess, Netryx, Python")),
                 row("A", "Automatic updates", on(CONF.auto_update)),
                 row("B", "Update source", CONF.update_url.empty() ? dim("not set") : wht(trunc(CONF.update_url, 54))),
@@ -689,6 +809,9 @@ struct App {
             else if (v == "k") {
                 std::string x = ask(dim("Paste your Shodan API key (blank = remove):"), false);
                 CONF.shodan_key = str::trim(x);
+            } else if (v == "y") {
+                std::string x = ask(dim("Paste your Censys personal access token (blank = remove):"), false);
+                CONF.censys_token = str::trim(x);
             } else if (v == "t") tool_paths();
             else if (v == "a") CONF.auto_update = !CONF.auto_update;
             else if (v == "l") {
@@ -736,7 +859,7 @@ struct App {
             {"/image /crypto /dork", "File & EXIF · wallet · dork builder"}, {"/web <query>", "Web search only"},
             {"/harvester <domain>", "theHarvester (hosts, IPs, emails)"}, {"/spiderfoot <target>", "SpiderFoot scan"},
             {"/nmap <host>", "Port scan (authorised targets only)"}, {"/pcap <file> · /pcap live", "Wireshark analysis / capture"},
-            {"/shodan <ip|domain>", "Shodan exposure & CVEs"}, {"/darkweb <target>", "Stealer logs, leaks, ransomware"},
+            {"/shodan <ip|domain>", "Shodan exposure & CVEs"}, {"/censys <ip|domain|sha256>", "Censys hosts, services, certificates"}, {"/darkweb <target>", "Stealer logs, leaks, ransomware"},
             {"/geo <image|lat,lon>", "Netryx / EXIF geolocation"}, {"/maltego", "Export session to Maltego"},
             {"/hitta <name[, town]>", "hitta.se: Swedish address, phone, age"},
             {"/bulk <file|a,b,c>", "Bulk search"}, {"/tools · /find <kw>", "Tool library · search it"},
@@ -836,7 +959,7 @@ struct App {
         static const std::map<std::string, std::string> MENU = {{"1", "username"}, {"2", "email"}, {"3", "phone"}, {"4", "domain"},
                                                                {"5", "ip"}, {"6", "url"}, {"7", "image"}, {"8", "crypto"}, {"9", "dorks"},
                                                                {"a", "harvester"}, {"d", "spiderfoot"}, {"n", "nmap"}, {"w", "wireshark"},
-                                                               {"x", "shodan"}, {"v", "darkweb"}, {"g", "geolocate"},
+                                                               {"x", "shodan"}, {"y", "censys"}, {"v", "darkweb"}, {"g", "geolocate"},
                                                                {"p", "hitta"}};
         static const std::map<std::string, std::string> CMDS = {
             {"user", "username"}, {"username", "username"}, {"email", "email"}, {"mail", "email"}, {"phone", "phone"},
@@ -844,7 +967,7 @@ struct App {
             {"exif", "image"}, {"crypto", "crypto"}, {"wallet", "crypto"}, {"dork", "dorks"}, {"dorks", "dorks"}, {"web", "web"},
             {"harvester", "harvester"}, {"theharvester", "harvester"}, {"spiderfoot", "spiderfoot"}, {"sf", "spiderfoot"},
             {"nmap", "nmap"}, {"scan", "nmap"}, {"wireshark", "wireshark"}, {"pcap", "wireshark"}, {"tshark", "wireshark"},
-            {"shodan", "shodan"}, {"darkweb", "darkweb"}, {"dark", "darkweb"}, {"leaks", "darkweb"}, {"voidaccess", "darkweb"},
+            {"shodan", "shodan"}, {"censys", "censys"}, {"darkweb", "darkweb"}, {"dark", "darkweb"}, {"leaks", "darkweb"}, {"voidaccess", "darkweb"},
             {"geo", "geolocate"}, {"geolocate", "geolocate"}, {"netryx", "geolocate"},
             {"hitta", "hitta"}, {"hitta.se", "hitta"}, {"person", "hitta"}, {"people", "hitta"}, {"sweden", "hitta"}};
         std::string lv = str::lower(v);
@@ -963,6 +1086,7 @@ int main(int argc, char** argv) {
     ui::gfx();   // ask the terminal what it can draw now, while the screen is still empty
     CONF.load();
     shortcuts::first_run();          // Start menu + desktop entry, the first time only
+    setup::first_run();              // databases, then offer to install the recon arsenal
     upd::sweep();                    // clear out the build this one replaced
     upd::begin_background_check();   // and quietly fetch the next one, if there is one
     lookup::preload();

@@ -44,8 +44,8 @@ void Config::load() {
     auto S = [&](const char* k, std::string& v) { if (j.contains(k) && j[k].is_string()) v = j[k].get<std::string>(); };
     B("intro", intro); I("timeout", timeout); I("threads", threads); S("proxy", proxy); B("mask_ip", mask_ip);
     I("bot_depth", bot_depth); I("bot_max", bot_max); B("bot_web", bot_web); S("scope", scope); B("nsfw", nsfw);
-    I("lookup_threads", lookup_threads); S("reports", reports); B("auto_update", auto_update); S("update_url", update_url); B("shortcuts", shortcuts); B("shortcuts_made", shortcuts_made);
-    S("shodan_key", shodan_key); S("nmap_path", nmap_path);
+    I("lookup_threads", lookup_threads); S("reports", reports); B("auto_update", auto_update); S("update_url", update_url); B("shortcuts", shortcuts); B("shortcuts_made", shortcuts_made); B("arsenal_offered", arsenal_offered);
+    S("shodan_key", shodan_key); S("censys_token", censys_token); S("nmap_path", nmap_path);
     S("tshark_path", tshark_path); S("harvester_path", harvester_path); S("spiderfoot_path", spiderfoot_path);
     S("voidaccess_path", voidaccess_path); S("netryx_path", netryx_path); S("python_path", python_path);
     if (reports.empty()) reports = fsx::join(fsx::app_dir(), "reports");
@@ -54,8 +54,8 @@ void Config::load() {
 void Config::save() const {
     json j = {{"intro", intro}, {"timeout", timeout}, {"threads", threads}, {"proxy", proxy}, {"mask_ip", mask_ip},
               {"bot_depth", bot_depth}, {"bot_max", bot_max}, {"bot_web", bot_web}, {"scope", scope}, {"nsfw", nsfw},
-              {"lookup_threads", lookup_threads}, {"reports", reports}, {"auto_update", auto_update}, {"update_url", update_url}, {"shortcuts", shortcuts}, {"shortcuts_made", shortcuts_made},
-              {"shodan_key", shodan_key}, {"nmap_path", nmap_path},
+              {"lookup_threads", lookup_threads}, {"reports", reports}, {"auto_update", auto_update}, {"update_url", update_url}, {"shortcuts", shortcuts}, {"shortcuts_made", shortcuts_made}, {"arsenal_offered", arsenal_offered},
+              {"shodan_key", shodan_key}, {"censys_token", censys_token}, {"nmap_path", nmap_path},
               {"tshark_path", tshark_path}, {"harvester_path", harvester_path}, {"spiderfoot_path", spiderfoot_path},
               {"voidaccess_path", voidaccess_path}, {"netryx_path", netryx_path}, {"python_path", python_path}};
     fsx::mkdirs(fsx::join(fsx::app_dir(), "data"));
@@ -2464,6 +2464,7 @@ const std::vector<Module>& all() {
         {"nmap", "Nmap", "Ports, services, OS", nmap, {"iot", "domain/ip"}},
         {"wireshark", "Wireshark", "PCAP / live capture", wireshark, {"communications, internet"}},
         {"shodan", "Shodan", "Exposed services & CVEs", shodan, {"iot", "domain/ip"}},
+        {"censys", "Censys", "Hosts, services, certificates", censys, {"iot", "domain/ip", "certificates"}},
         {"darkweb", "Dark web", "Stealer logs, leaks, ransom", darkweb, {"darknet", "tor technical", "passwords", "pastebin"}},
         {"geolocate", "Geolocate", "Netryx · EXIF · AI pivots", geolocate, {"ai geolocation", "maps, geolocation", "exif"}},
     };

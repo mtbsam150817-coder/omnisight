@@ -210,15 +210,15 @@ document.addEventListener("click", e => {
 
 // ── modules and modes ───────────────────────────────────────────────────────
 const CORE = ["username","email","phone","domain","ip","url","image","crypto","dorks","hitta","web"];
-const RECON = ["harvester","spiderfoot","nmap","wireshark","shodan","darkweb","geolocate"];
+const RECON = ["harvester","spiderfoot","nmap","wireshark","shodan","censys","darkweb","geolocate"];
 const ICON = {bot:"✿",username:"@",email:"✉",phone:"☎",domain:"◎",ip:"⌖",url:"⛓",image:"▣",crypto:"₿",dorks:"⌕",hitta:"⌂",web:"⚲",
-  harvester:"⚘",spiderfoot:"✺",nmap:"⇶",wireshark:"≋",shodan:"◉",darkweb:"☾",geolocate:"⚑"};
+  harvester:"⚘",censys:"◈",spiderfoot:"✺",nmap:"⇶",wireshark:"≋",shodan:"◉",darkweb:"☾",geolocate:"⚑"};
 const HINT = {bot:"Username, email, phone, domain, IP, URL, wallet, file or full name",
   username:"Username, e.g. torvalds", email:"Email address", phone:"Phone number with country code, e.g. +44 20 7946 0958",
   domain:"Domain, e.g. example.com", ip:"IPv4 or IPv6 address", url:"URL or hostname", image:"Image path or image URL — or Browse…",
   crypto:"BTC or ETH wallet address", dorks:"Domain, name or keyword", hitta:"Swedish full name, optionally  Name, Town", web:"Search query",
   harvester:"Domain", spiderfoot:"Domain, IP, email, username or name", nmap:"Host or IP you are authorised to scan",
-  wireshark:".pcap / .pcapng path — or Browse…, or type  live", shodan:"IP address or domain", darkweb:"Email, domain, username, IP or keyword",
+  wireshark:".pcap / .pcapng path — or Browse…, or type  live", shodan:"IP address or domain", censys:"IP address, domain or certificate SHA-256", darkweb:"Email, domain, username, IP or keyword",
   geolocate:"Image path / URL, or  lat, lon"};
 const PICK = {image:"image", geolocate:"image", wireshark:"pcap"};
 let INFO = {modules: []}, MODE = "bot", VIEW = "home";
@@ -629,6 +629,8 @@ async function renderSettings() {
       ${sw("mask_ip", "Mask public IP in the sidebar")}
       <label>Shodan API key</label><div class="row"><input class="t" id="shodan" type="password" autocomplete="off" placeholder="${s.shodan_key_set ? "A key is saved — paste a new one to replace it" : "Paste your key for full host and domain data"}" style="flex:1">
         <button class="btn sm" id="shsave">Save key</button>${s.shodan_key_set ? '<button class="btn sm danger" id="shdel">Remove</button>' : ""}</div>
+      <label>Censys access token</label><div class="row"><input class="t" id="censys" type="password" autocomplete="off" placeholder="${s.censys_token_set ? "A token is saved — paste a new one to replace it" : "Free personal access token from accounts.censys.io"}" style="flex:1">
+        <button class="btn sm" id="cssave">Save token</button>${s.censys_token_set ? '<button class="btn sm danger" id="csdel">Remove</button>' : ""}</div>
     </div></div>
     <div class="card"><div class="kind" style="margin-bottom:12px">Reports &amp; updates</div><div class="form">
       ${txt("reports", "Reports folder")}
@@ -648,6 +650,8 @@ async function renderSettings() {
   });
   $("#shsave").onclick = async () => { const k = $("#shodan").value.trim(); if (!k) return; await save("shodan_key", k); renderSettings(); };
   if ($("#shdel")) $("#shdel").onclick = async () => { await save("shodan_key", ""); renderSettings(); };
+  $("#cssave").onclick = async () => { const k = $("#censys").value.trim(); if (!k) return; await save("censys_token", k); renderSettings(); };
+  if ($("#csdel")) $("#csdel").onclick = async () => { await save("censys_token", ""); renderSettings(); };
   $("#upg").onclick = async e => { e.target.disabled = true; e.target.textContent = "Checking…"; const r = await api("upgrade", {}).catch(x => ({message: x.message}));
     toast(esc(r.message), 7000); e.target.disabled = false; e.target.textContent = "Check for a new version now"; refreshInfo(); };
   $("#upd").onclick = async e => { e.target.disabled = true; e.target.textContent = "Updating… (a minute or two)"; const r = await api("update-data", {}).catch(x => ({messages: [x.message]}));

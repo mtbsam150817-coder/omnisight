@@ -290,6 +290,7 @@ json settings_json() {
             {"nsfw", CONF.nsfw},
             {"lookup_threads", CONF.lookup_threads},
             {"shodan_key_set", !CONF.shodan_key.empty()},   // the key itself never leaves the program
+            {"censys_token_set", !CONF.censys_token.empty()},
             {"auto_update", CONF.auto_update},
             {"update_url", CONF.update_url},
             {"nmap_path", CONF.nmap_path},
@@ -326,6 +327,7 @@ void apply_settings(const json& j) {
     if (j.contains("reports") && j["reports"].is_string() && !str::trim(j["reports"].get<std::string>()).empty())
         CONF.reports = str::trim(j["reports"].get<std::string>());
     if (j.contains("shodan_key") && j["shodan_key"].is_string()) CONF.shodan_key = str::trim(j["shodan_key"].get<std::string>());
+    if (j.contains("censys_token") && j["censys_token"].is_string()) CONF.censys_token = str::trim(j["censys_token"].get<std::string>());
     S("nmap_path", CONF.nmap_path);
     S("tshark_path", CONF.tshark_path);
     S("harvester_path", CONF.harvester_path);

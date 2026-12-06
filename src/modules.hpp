@@ -29,8 +29,10 @@ struct Config {
     // Start menu + desktop shortcuts, made once on first run (so deleting one sticks)
     bool shortcuts = true;
     bool shortcuts_made = false;
+    bool arsenal_offered = false;   // first-run offer to install the recon tools, asked once
     // external tools / keys (all optional)
     std::string shodan_key;
+    std::string censys_token;   // Censys Platform personal access token
     std::string nmap_path, tshark_path, harvester_path, spiderfoot_path, voidaccess_path, netryx_path, python_path;
     void load();
     void save() const;
@@ -111,6 +113,7 @@ ResultPtr spiderfoot(const std::string&, const Opt&);
 ResultPtr nmap(const std::string&, const Opt&);
 ResultPtr wireshark(const std::string&, const Opt&);
 ResultPtr shodan(const std::string&, const Opt&);
+ResultPtr censys(const std::string&, const Opt&);
 ResultPtr darkweb(const std::string&, const Opt&);
 ResultPtr geolocate(const std::string&, const Opt&);
 

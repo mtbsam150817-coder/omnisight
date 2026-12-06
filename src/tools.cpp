@@ -1071,6 +1071,256 @@ ResultPtr shodan(const std::string& in, const Opt&) {
     return res;
 }
 
+// ── Censys ───────────────────────────────────────────────────────────────────
+// Censys Platform API v3. Host, certificate and web-property lookups work on a free account with
+// a personal access token (accounts.censys.io → Personal access tokens). Search is paid-only, so
+// a domain is resolved here and its addresses are looked up one by one. Each lookup costs one
+// credit from the account's monthly allowance, so a domain is capped at three addresses.
+namespace {
+struct CensysAns {
+    int status = 0;
+    json res;          // result.resource
+    std::string err;   // plain-language reason when it did not work
+};
+
+CensysAns censys_get(const std::string& path, const char* accept) {
+    http::Req rq;
+    rq.url = "https://api.platform.censys.io/v3/global/asset/" + path;
+    rq.headers = {{"Accept", accept}, {"Authorization", "Bearer " + CONF.censys_token}, {"User-Agent", "OMNISIGHT"}};
+    rq.timeout = 25;
+    rq.limit = 8'000'000;
+    http::Resp r = http::request(rq);
+    CensysAns a;
+    a.status = r.status;
+    if (r.status == 200) {
+        json j = json::parse(r.body, nullptr, false);
+        if (j.is_object() && j.contains("result") && j["result"].is_object())
+            a.res = j["result"].contains("resource") ? j["result"]["resource"] : j["result"];
+        if (!a.res.is_object()) a.err = "Censys answered, but not in the expected format.";
+        return a;
+    }
+    std::string detail;
+    json j = json::parse(r.body, nullptr, false);
+    if (j.is_object()) {
+        if (j.contains("detail") && j["detail"].is_string()) detail = j["detail"].get<std::string>();
+        else if (j.contains("message") && j["message"].is_string()) detail = j["message"].get<std::string>();
+        else if (j.contains("error") && j["error"].is_string()) detail = j["error"].get<std::string>();
+    }
+    if (r.status == 0) a.err = "Could not reach Censys (" + r.error + ").";
+    else if (r.status == 401) a.err = "Censys rejected the token (401). Check it in Settings → Y.";
+    else if (r.status == 403) a.err = "This Censys account is not allowed to use that lookup (403).";
+    else if (r.status == 404) a.err = "Censys has no record of it.";
+    else if (r.status == 422) a.err = "Censys did not accept that value (422).";
+    else if (r.status == 429) a.err = "Censys rate limit or monthly credits used up (429). Try again later.";
+    else a.err = "Censys answered HTTP " + std::to_string(r.status) + ".";
+    if (!detail.empty() && r.status != 404) a.err += " " + str::squash(detail).substr(0, 160);
+    return a;
+}
+
+std::string js(const json& o, const char* k) {
+    if (!o.is_object() || !o.contains(k)) return "";
+    const json& v = o[k];
+    if (v.is_string()) return v.get<std::string>();
+    if (v.is_number_integer()) return std::to_string(v.get<long long>());
+    if (v.is_number()) return std::to_string(v.get<double>());
+    if (v.is_boolean()) return v.get<bool>() ? "yes" : "no";
+    return "";
+}
+const json& jo(const json& o, const char* k) {
+    static const json none;
+    return o.is_object() && o.contains(k) ? o[k] : none;
+}
+std::vector<std::string> jlist(const json& v) {
+    std::vector<std::string> out;
+    if (v.is_array())
+        for (auto& x : v)
+            if (x.is_string()) out.push_back(x.get<std::string>());
+            else if (x.is_object() && x.contains("value") && x["value"].is_string()) out.push_back(x["value"].get<std::string>());
+            else if (x.is_object() && x.contains("name") && x["name"].is_string()) out.push_back(x["name"].get<std::string>());
+            else if (x.is_object() && x.contains("id") && x["id"].is_string()) out.push_back(x["id"].get<std::string>());   // threats
+    return out;
+}
+std::string software_of(const json& sw) {
+    std::vector<std::string> parts;
+    if (sw.is_array())
+        for (auto& s : sw) {
+            std::string t = str::trim(js(s, "vendor") + " " + js(s, "product") + " " + js(s, "version"));
+            if (t.empty()) t = js(s, "cpe");
+            if (!t.empty() && std::find(parts.begin(), parts.end(), t) == parts.end()) parts.push_back(t);
+        }
+    return str::join(parts, ", ");
+}
+
+void censys_host(Result& res, const std::string& ip) {
+    res.section("Censys host " + ip);
+    CensysAns a = censys_get("host/" + http::q(ip), "application/vnd.censys.api.v3.host.v1+json");
+    if (!a.err.empty()) {
+        res.note(a.err, a.status == 404 ? DIM : WARN);
+        res.link("Censys host page", "https://platform.censys.io/hosts/" + ip);
+        return;
+    }
+    const json& h = a.res;
+    const json& as = jo(h, "autonomous_system");
+    if (as.is_object()) {
+        std::string asn = js(as, "asn");
+        res.kv("ASN", asn.empty() ? "" : "AS" + asn + (js(as, "name").empty() ? "" : " · " + js(as, "name")), ACCENT);
+        res.kv("BGP prefix", js(as, "bgp_prefix"));
+        res.kv("AS description", js(as, "description"));
+    }
+    const json& net = jo(jo(h, "whois"), "network");
+    if (net.is_object()) res.kv("Network", js(net, "name") + (js(net, "handle").empty() ? "" : " (" + js(net, "handle") + ")"));
+    if (net.is_object()) res.kv("Network range", str::join(jlist(jo(net, "cidrs")), ", "));
+    const json& org = jo(jo(h, "whois"), "organization");
+    if (org.is_object()) res.kv("Organisation", js(org, "name"));
+    const json& loc = jo(h, "location");
+    if (loc.is_object()) {
+        std::vector<std::string> place;
+        for (const char* k : {"city", "province", "country"})
+            if (!js(loc, k).empty()) place.push_back(js(loc, k));
+        res.kv("Location", str::join(place, ", "));
+        const json& co = jo(loc, "coordinates");
+        if (co.is_object() && co.contains("latitude") && co.contains("longitude") && co["latitude"].is_number() && co["longitude"].is_number()) {
+            char ll[64];
+            snprintf(ll, sizeof ll, "%.4f, %.4f", co["latitude"].get<double>(), co["longitude"].get<double>());
+            res.kv("Coordinates", ll, TEXT, std::string("https://www.openstreetmap.org/?mlat=") + std::to_string(co["latitude"].get<double>()) +
+                                                "&mlon=" + std::to_string(co["longitude"].get<double>()) + "#map=11/" +
+                                                std::to_string(co["latitude"].get<double>()) + "/" + std::to_string(co["longitude"].get<double>()));
+        }
+        res.kv("Time zone", js(loc, "timezone"));
+    }
+    const json& os = jo(h, "operating_system");
+    if (os.is_object()) res.kv("Operating system", str::trim(js(os, "vendor") + " " + js(os, "product") + " " + js(os, "version")));
+    const json& dns = jo(h, "dns");
+    std::vector<std::string> names = jlist(jo(dns, "names"));
+    for (auto& n : jlist(jo(jo(dns, "reverse_dns"), "names")))
+        if (std::find(names.begin(), names.end(), n) == names.end()) names.push_back(n);
+    size_t shown = 0;
+    for (auto& n : names)
+        if (shown++ < 20) res.kv("Hostname", n);
+    if (names.size() > 20) res.note("… " + std::to_string(names.size() - 20) + " more host names", DIM);
+    auto labels = jlist(jo(h, "labels"));
+    if (!labels.empty()) res.kv("Labels", str::join(labels, ", "), WARN);
+
+    const json& svcs = jo(h, "services");
+    int nsvc = svcs.is_array() ? (int)svcs.size() : 0;
+    if (h.contains("service_count") && h["service_count"].is_number_integer()) nsvc = std::max(nsvc, h["service_count"].get<int>());
+    res.kv("Services", nsvc ? std::to_string(nsvc) + " seen" : "none seen", nsvc ? OK : DIM, "", nsvc > 0);
+    std::vector<std::string> cves;
+    if (svcs.is_array())
+        for (auto& s : svcs) {
+            std::string port = js(s, "port"), tp = js(s, "transport_protocol");
+            std::string proto = js(s, "protocol");
+            if (proto.empty()) proto = js(s, "service_name");
+            std::vector<std::string> d;
+            if (!proto.empty()) d.push_back(proto);
+            std::string sw = software_of(jo(s, "software"));
+            if (!sw.empty()) d.push_back(sw);
+            // HTTP title lives under endpoints[].http.html_title on v3 hosts
+            const json& eps = jo(s, "endpoints");
+            if (eps.is_array())
+                for (auto& e : eps) {
+                    std::string t = js(jo(e, "http"), "html_title");
+                    if (!t.empty()) {
+                        d.push_back("title: " + str::squash(t).substr(0, 80));
+                        break;
+                    }
+                }
+            const json& cert = jo(s, "cert");
+            if (cert.is_object()) {
+                std::string sub = js(jo(cert, "parsed"), "subject_dn");
+                auto cn = jlist(jo(cert, "names"));
+                if (!cn.empty()) d.push_back("cert " + str::join(std::vector<std::string>(cn.begin(), cn.begin() + std::min<size_t>(3, cn.size())), ", "));
+                else if (!sub.empty()) d.push_back("cert " + sub);
+            }
+            if (d.size() <= 1) {
+                std::string b = str::squash(js(s, "banner"));
+                if (!b.empty()) d.push_back(b.substr(0, 90));
+            }
+            std::string label = (port.empty() ? "?" : port) + "/" + (tp.empty() ? "tcp" : str::lower(tp));
+            res.kv(label, str::join(d, " · "), OK, "", true);
+            for (const char* vk : {"vulns", "vulnerabilities"}) {
+                const json& vv = jo(s, vk);
+                if (vv.is_array())
+                    for (auto& v : vv) {
+                        std::string id = v.is_string() ? v.get<std::string>() : js(v, "id");
+                        if (id.empty()) id = js(v, "cve_id");
+                        if (!id.empty() && std::find(cves.begin(), cves.end(), id) == cves.end()) cves.push_back(id);
+                    }
+            }
+            for (auto& t : jlist(jo(s, "threats"))) res.kv("Threat", proto + " " + port + ": " + t, BAD, "", true);
+        }
+    size_t k = 0;
+    for (auto& c : cves) {
+        if (k++ < 25) res.kv("CVE", c, BAD, str::starts(c, "CVE-") ? "https://nvd.nist.gov/vuln/detail/" + c : "", true);
+        else res.findings.push_back({res.sec, "CVE", c, "", true});
+    }
+    if (cves.size() > 25) res.note("… " + std::to_string(cves.size() - 25) + " more CVEs — saved in the report", WARN);
+    res.link("Censys host page", "https://platform.censys.io/hosts/" + ip);
+}
+
+void censys_cert(Result& res, const std::string& sha) {
+    res.section("Censys certificate");
+    CensysAns a = censys_get("certificate/" + sha, "application/vnd.censys.api.v3.certificate.v1+json");
+    if (!a.err.empty()) {
+        res.note(a.err, a.status == 404 ? DIM : WARN);
+        return;
+    }
+    const json& c = a.res;
+    const json& p = jo(c, "parsed");
+    res.kv("Subject", js(p, "subject_dn"), ACCENT);
+    res.kv("Issuer", js(p, "issuer_dn"));
+    const json& vp = jo(p, "validity_period");
+    res.kv("Valid from", js(vp, "not_before"));
+    res.kv("Valid until", js(vp, "not_after"));
+    res.kv("Serial", js(p, "serial_number"));
+    auto names = jlist(jo(c, "names"));
+    size_t n = 0;
+    for (auto& x : names)
+        if (n++ < 40) res.kv("Name", x, TEXT, "", true);
+    if (names.size() > 40) res.note("… " + std::to_string(names.size() - 40) + " more names", DIM);
+    res.link("Censys certificate page", "https://platform.censys.io/certificates/" + sha);
+}
+}   // namespace
+
+ResultPtr censys(const std::string& in, const Opt&) {
+    std::string target = str::lower(str::trim(in));
+    target = str::replace_all(str::replace_all(target, "https://", ""), "http://", "");
+    target = target.substr(0, target.find('/'));
+    auto res = std::make_shared<Result>("censys", target);
+    bool key = !CONF.censys_token.empty();
+    banner("Censys", target, key ? "Censys Platform API · host, certificate and service data"
+                                 : "no token yet · add a free Censys personal access token in Settings → Y");
+    bool sha = target.size() == 64 && target.find_first_not_of("0123456789abcdef") == std::string::npos;
+    std::vector<std::string> ips;
+    if (is_ip(target)) ips.push_back(target);
+    else if (!sha && is_domain(target)) {
+        for (auto& a2 : http::dns(target, "A"))
+            if (is_ipv4(a2) && ips.size() < 3) ips.push_back(a2);
+        if (ips.empty()) res->note("That domain does not resolve to an IPv4 address.", WARN);
+    } else if (!sha) {
+        res->note("Give an IP address, a domain, or a certificate SHA-256 fingerprint.", BAD);
+        return res;
+    }
+    if (!key) {
+        res->section("Set up");
+        res->note("Censys needs a personal access token. A free account is enough for host and certificate lookups:", WARN);
+        res->note("1. sign up at accounts.censys.io  2. Personal access tokens → create one  3. paste it in Settings → Y", WARN);
+        res->link("Create a Censys token", "https://accounts.censys.io/settings/personal-access-tokens");
+    } else {
+        Spinner sp(sha ? std::string("looking up the certificate on Censys") : "asking Censys about " + std::to_string(ips.size()) + " address(es)");
+        if (sha) censys_cert(*res, target);
+        for (auto& ip : ips) {
+            if (ui::CANCEL) break;
+            censys_host(*res, ip);   // one at a time: free accounts allow one request at once
+        }
+    }
+    std::vector<std::pair<std::string, std::string>> pv;
+    for (auto& ip : ips) pv.push_back({"Censys: " + ip, "https://platform.censys.io/hosts/" + ip});
+    if (!is_ip(target) && !sha) pv.push_back({"Censys search (web)", "https://platform.censys.io/search?q=" + q("web.hostname: \"" + target + "\"")});
+    res->pivots(pv);
+    return res;
+}
+
 // ── Dark web & leaks ─────────────────────────────────────────────────────────
 static std::mutex g_tor_mx;
 static std::set<std::string> g_tor;

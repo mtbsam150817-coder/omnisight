@@ -44,6 +44,7 @@ Settings → **L** removes the Start menu and desktop icons, or puts them back.
 | N | **Nmap** | Asks you to confirm authorisation, then runs Nmap profiles and parses the XML. Without Nmap, uses a built-in TCP connect scan with banner grabbing |
 | W | **Wireshark** | Analyses `.pcap`/`.pcapng` files: protocols, talkers, conversations, DNS, TLS SNI, HTTP, cleartext credentials. With tshark installed it also does live capture and full dissection |
 | X | **Shodan** | Ports, hostnames, CPEs and CVEs via the free InternetDB. Add your API key in Settings → K for full host and domain data |
+| Y | **Censys** | Host lookups from the Censys Platform API: open services with software and versions, TLS certificate names, HTTP page titles, ASN and BGP prefix, whois network, location, host names, labels, and CVEs or threats when Censys reports them. Give an IP, a domain (its first three addresses are looked up) or a certificate SHA-256. Needs a free personal access token from [accounts.censys.io](https://accounts.censys.io/settings/personal-access-tokens), pasted in Settings → Y. Each lookup spends one credit from the account's monthly allowance; search-everything runs only use Censys when a token is set |
 | V | **Dark web** | Hudson Rock infostealer exposure, ransomware.live victim posts, AlienVault OTX, Tor exit check. Also runs VoidAccess if installed |
 | G | **Geolocate** | EXIF GPS or `lat, lon` → reverse geocode, maps, SunCalc, Sentinel, AI geolocators. Launches Netryx Astra V2 if installed |
 | M | **Maltego export** | Writes `.mtgx` (File → Open), GraphML and per-entity-type CSVs (Import → Graph from Table) |
@@ -56,7 +57,9 @@ The bot never port-scans. Nmap only runs when you start it yourself and confirm 
 
 Every module works without these, using OMNISIGHT's built-in engines. Install them for the full power of each tool.
 
-**One click:** double-click `install.bat`. It installs Git, Python 3.12 and 3.14, Nmap with Npcap, Wireshark and Maltego with winget. It puts theHarvester, SpiderFoot, VoidAccess and Netryx into a `tools\` folder next to the app, each in its own Python environment, and OMNISIGHT finds them there automatically. Run it again any time to update. Click Yes on the UAC prompts. When the Nmap installer opens, keep Npcap ticked.
+**First start:** a copy downloaded on its own from GitHub (just `omnisight.exe`) downloads the search databases it needs (about 40 MB) the first time it runs. Then it lists the recon tools that are missing and asks whether to install them all. Answer yes, and the installer runs in its own window while you keep using OMNISIGHT. It only asks once; after that, press **I** (Tool status) and type `i` to install or update everything.
+
+**By hand:** double-click `install.bat` (OMNISIGHT writes it next to itself the first time it runs the installer). It installs Git, Python 3.12 and 3.14, Nmap with Npcap, Wireshark and Maltego with winget. It puts theHarvester, SpiderFoot, VoidAccess and Netryx into a `tools\` folder next to the app, each in its own Python environment, and OMNISIGHT finds them there automatically. Run it again any time to update. Click Yes on the UAC prompts. When the Nmap installer opens, keep Npcap ticked.
 
 Press **I** in the app to see what it has detected. To install by hand instead:
 
@@ -143,7 +146,7 @@ OMNISIGHT is GPL-3.0 (see `LICENSE`). It builds on, bundles data from, or drives
 - [Wireshark](https://github.com/wireshark/wireshark): GPL-2.0
 - [VoidAccess](https://github.com/katrielmoses/voidaccess): MIT
 - [Netryx Astra V2](https://github.com/sparkyniner/Netryx-Astra-V2-Geolocation-Tool): see its repository
-- Shodan InternetDB, Hudson Rock, ransomware.live, AlienVault OTX, BigDataCloud, Photon and crt.sh: public APIs, subject to their own terms
+- Censys Platform API (your own token), Shodan InternetDB, Hudson Rock, ransomware.live, AlienVault OTX, BigDataCloud, Photon and crt.sh: public APIs, subject to their own terms
 - [Maltego](https://www.maltego.com/): OMNISIGHT exports files for it and does not bundle it
 
 The external tools are launched as separate programs and are not shipped with OMNISIGHT.

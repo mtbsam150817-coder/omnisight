@@ -31,8 +31,11 @@ echo     - Netryx downloads large AI models ^(several GB^) and wants an NVIDIA G
 echo     - Expect 10-40 minutes depending on your connection.
 echo     - A Shodan API key is optional: add it inside OMNISIGHT, Settings - K.
 echo.
+rem started by OMNISIGHT after you said yes: no second confirmation
+if /i "%~1"=="/auto" goto :start
 echo   Close this window now to cancel, or
 pause
+:start
 
 where winget >nul 2>&1
 if errorlevel 1 (
@@ -89,7 +92,7 @@ if defined FAILS (
     echo   Everything installed.
 )
 echo.
-echo   Start OMNISIGHT with omnisight.bat and press I to check what it detected.
+echo   In OMNISIGHT, press I to check what it detected.
 echo.
 pause
 exit /b 0

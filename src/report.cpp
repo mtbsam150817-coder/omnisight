@@ -14,7 +14,7 @@ static std::string kind_type(const std::string& kind, const std::string& target)
                                                          {"url", "url"}, {"image", "file"}, {"geolocate", "file"},
                                                          {"crypto", "wallet"}, {"dorks", "phrase"}, {"web", "phrase"},
                                                          {"name", "person"}, {"wireshark", "file"}};
-    if (kind == "shodan" || kind == "nmap" || kind == "darkweb" || kind == "spiderfoot") {
+    if (kind == "shodan" || kind == "censys" || kind == "nmap" || kind == "darkweb" || kind == "spiderfoot") {
         std::string d = mod::detect(target);
         if (d == "email" || d == "ip" || d == "domain" || d == "username" || d == "phone") return d;
         return d == "url" ? "url" : "phrase";
