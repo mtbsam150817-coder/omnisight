@@ -212,7 +212,7 @@ document.addEventListener("click", e => {
 const CORE = ["username","email","phone","domain","ip","url","image","crypto","dorks","hitta","hibp","holehe","eyes","phunter","ghosttrack","web"];
 const RECON = ["harvester","spiderfoot","nmap","wireshark","shodan","censys","darkweb","geolocate","amass","reconng","livemap","holmes","osintgram"];
 const ICON = {bot:"✿",username:"@",email:"✉",phone:"☎",domain:"◎",ip:"⌖",url:"⛓",image:"▣",crypto:"₿",dorks:"⌕",hitta:"⌂",web:"⚲",
-  harvester:"⚘",censys:"◈",hibp:"⚠",holehe:"✉",eyes:"◐",phunter:"☏",ghosttrack:"⌖",holmes:"⌕",osintgram:"▣",amass:"⌬",reconng:"⚙",livemap:"◉",godseye:"◉",spiderfoot:"✺",nmap:"⇶",wireshark:"≋",shodan:"◉",darkweb:"☾",geolocate:"⚑"};
+  harvester:"⚘",censys:"◈",hibp:"⚠",holehe:"✉",eyes:"◐",phunter:"☏",ghosttrack:"⌖",holmes:"⌕",osintgram:"▣",amass:"⌬",reconng:"⚙",livemap:"◉",godseye:"◉",satview:"◎",spiderfoot:"✺",nmap:"⇶",wireshark:"≋",shodan:"◉",darkweb:"☾",geolocate:"⚑"};
 const HINT = {bot:"Username, email, phone, domain, IP, URL, wallet, file or full name",
   username:"Username, e.g. torvalds", email:"Email address", phone:"Phone number with country code, e.g. +44 20 7946 0958",
   domain:"Domain, e.g. example.com", ip:"IPv4 or IPv6 address", url:"URL or hostname", image:"Image path or image URL — or Browse…",

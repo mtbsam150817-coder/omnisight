@@ -45,7 +45,7 @@ void Config::load() {
     B("intro", intro); I("timeout", timeout); I("threads", threads); S("proxy", proxy); B("mask_ip_v2", mask_ip);   // new key: the old one defaulted to masked
     I("bot_depth", bot_depth); I("bot_max", bot_max); B("bot_web", bot_web); S("scope", scope); B("nsfw", nsfw);
     I("lookup_threads", lookup_threads); S("reports", reports); B("auto_update", auto_update); S("update_url", update_url); B("shortcuts", shortcuts); B("shortcuts_made", shortcuts_made); B("arsenal_offered", arsenal_offered); B("auto_install", auto_install); B("arsenal_auto_done", arsenal_auto_done);
-    S("shodan_key", shodan_key); S("censys_token", censys_token); S("hibp_key", hibp_key); S("nmap_path", nmap_path);
+    S("shodan_key", shodan_key); S("censys_token", censys_token); S("mapillary_token", mapillary_token); S("hibp_key", hibp_key); S("nmap_path", nmap_path);
     S("tshark_path", tshark_path); S("harvester_path", harvester_path); S("spiderfoot_path", spiderfoot_path);
     S("voidaccess_path", voidaccess_path); S("netryx_path", netryx_path); S("python_path", python_path);
     if (reports.empty()) reports = fsx::join(fsx::app_dir(), "reports");
@@ -55,7 +55,7 @@ void Config::save() const {
     json j = {{"intro", intro}, {"timeout", timeout}, {"threads", threads}, {"proxy", proxy}, {"mask_ip_v2", mask_ip},
               {"bot_depth", bot_depth}, {"bot_max", bot_max}, {"bot_web", bot_web}, {"scope", scope}, {"nsfw", nsfw},
               {"lookup_threads", lookup_threads}, {"reports", reports}, {"auto_update", auto_update}, {"update_url", update_url}, {"shortcuts", shortcuts}, {"shortcuts_made", shortcuts_made}, {"arsenal_offered", arsenal_offered}, {"auto_install", auto_install}, {"arsenal_auto_done", arsenal_auto_done},
-              {"shodan_key", shodan_key}, {"censys_token", censys_token}, {"hibp_key", hibp_key}, {"nmap_path", nmap_path},
+              {"shodan_key", shodan_key}, {"censys_token", censys_token}, {"mapillary_token", mapillary_token}, {"hibp_key", hibp_key}, {"nmap_path", nmap_path},
               {"tshark_path", tshark_path}, {"harvester_path", harvester_path}, {"spiderfoot_path", spiderfoot_path},
               {"voidaccess_path", voidaccess_path}, {"netryx_path", netryx_path}, {"python_path", python_path}};
     fsx::mkdirs(fsx::join(fsx::app_dir(), "data"));
@@ -2299,7 +2299,7 @@ static std::string hitta_person(ResultPtr& res, const json& det, const json& lst
     if (!lat.empty() && !lng.empty()) {
         res->kv("Coordinates", lat + ", " + lng);
         std::string ll = lat + "," + lng;
-        res->link("Google Earth", "https://earth.google.com/web/search/" + ll, "see where they live in Google Earth");
+        res->link("Google Earth", "https://earth.google.com/web/search/" + ll, "see the neighbourhood from above, right here (g inside opens Google Earth)");
         res->link("Google Maps", "https://www.google.com/maps/search/?api=1&query=" + ll, "the address on the map");
         res->link("Street View", "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=" + ll, "the street outside");
     }
@@ -2483,6 +2483,7 @@ const std::vector<Module>& all() {
         {"amass", "OWASP Amass", "Attack-surface mapping", amass, {"subdomains", "domain/ip"}},
         {"reconng", "recon-ng", "Recon framework, workspaces", reconng, {"tools collections", "subdomains", "domain/ip"}},
         {"livemap", "Live map", "Flights, ships, satellites, quakes", livemap, {"maps, geolocation", "transport", "flights"}},
+        {"satview", "Satellite view", "Real aerial imagery in the console", satview, {"maps, geolocation"}},
         {"godseye", "God's Eye View", "Live 3D globe of public signals", godseye, {"maps, geolocation", "flights"}},
         {"darkweb", "Dark web", "Stealer logs, leaks, ransom", darkweb, {"darknet", "tor technical", "passwords", "pastebin"}},
         {"geolocate", "Geolocate", "Netryx · EXIF · AI pivots", geolocate, {"ai geolocation", "maps, geolocation", "exif"}},

@@ -1101,11 +1101,16 @@ ResultPtr livemap(const std::string& in, const Opt& opt) {
                     double la = V.has_sel ? V.sel.lat : V.clat, lo = V.has_sel ? V.sel.lon : V.clon;
                     fsx::open_url("https://earth.google.com/web/search/" + fmtd(la, 5) + "," + fmtd(lo, 5));
                     V.say("Google Earth opened in your browser");
+                } else if (ch == L'v') {   // the real aerial photo of that spot
+                    double la = V.has_sel ? V.sel.lat : V.clat, lo = V.has_sel ? V.sel.lon : V.clon;
+                    satview_run(la, lo, V.has_sel ? V.sel.label : fmtd(la, 4) + ", " + fmtd(lo, 4), 17, false);
+                    SetConsoleMode(hin, mode);
+                    fputs("\x1b[?25l\x1b[2J", stdout);
                 } else if (ch == L'w') {
                     std::string err;
                     V.say(godseye_start(err) ? "God's Eye View (3D) is starting — it opens in your browser" : err);
                 } else if (ch == L'/') V.search(hin, mode);
-                else if (ch == L'h' || ch == L'?') V.say("1 flights 2 military 3 satellites 4 quakes 5 events 6 ships 7 night · s satellite set · w full 3D God's Eye View");
+                else if (ch == L'h' || ch == L'?') V.say("1 flights 2 military 3 satellites 4 quakes 5 events 6 ships 7 night · s satellite set · v satellite photo · w full 3D God's Eye View");
                 else if (ch == L'0') { V.clat = 25; V.clon = 10; V.zoom = 1; V.clamp(); }
                 else need = false;
             }

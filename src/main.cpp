@@ -438,7 +438,7 @@ struct App {
                                              {"7", "Image / File", "EXIF, GPS, hashes"}, {"8", "Crypto wallet", "Balance, activity"},
                                              {"9", "Dork builder", "Google, GitHub"}, {"B", "Bulk search", "Many at once"},
                                              {"P", "hitta.se", "Swedish directory"}, {"J", "HaveIBeenPwned", "Breaches, passwords"},
-                                             {"K", "holehe", "Email → 120+ sites"}};
+                                             {"K", "holehe", "Email → 120+ sites"}, {"SV", "Satellite view", "Real imagery, here"}};
         static const std::vector<Item> c2 = {{"A", "theHarvester", "Hosts, IPs, emails"}, {"D", "SpiderFoot", "200+ module scan"},
                                              {"N", "Nmap", "Ports & services"}, {"W", "Wireshark", "PCAP, live capture"},
                                              {"X", "Shodan", "Exposure & CVEs"}, {"V", "Dark web", "Stealers, ransom"},
@@ -540,7 +540,7 @@ struct App {
                 {"ghosttrack", "IP address, phone number, username — or me for your own IP"},
                 {"holmes", "target to search (optional — Mr.Holmes asks again in its window)"},
                 {"osintgram", "Instagram username (optional)"}, {"amass", "domain"},
-                {"reconng", "domain (blank = open the recon-ng console)"}, {"livemap", "place or  lat, lon  to fly to (blank = whole world)"}};
+                {"reconng", "domain (blank = open the recon-ng console)"}, {"livemap", "place or  lat, lon  to fly to (blank = whole world)"}, {"satview", "place, address or  lat, lon"}};
             auto it = hint.find(kind);
             target = ask(dim("Enter " + (it != hint.end() ? it->second : str::lower(m->name)) + " (blank = back · q menu):"));
             if (target.empty() && kind != "livemap" && kind != "reconng") return;
@@ -581,6 +581,17 @@ struct App {
                 for (auto* t : tools) res->link(trunc(t->name, 22), t->url, t->desc.substr(0, 60));
             } else if (str::is_digits(v) && std::stoi(v) >= 1 && std::stoi(v) <= (int)res->links.size()) {
                 auto& l = res->links[std::stoi(v) - 1];
+                const std::string GE = "https://earth.google.com/web/search/";
+                double gla, glo;
+                if (res->kind != "satview" && str::starts(l.second, GE) &&
+                    sscanf(l.second.c_str() + GE.size(), "%lf,%lf", &gla, &glo) == 2 && console_input()) {
+                    char ll[64];
+                    snprintf(ll, sizeof ll, "%.6f,%.6f", gla, glo);
+                    std::string label = res->target.empty() ? std::string(ll) : res->target;
+                    if (!mod::satview_run(gla, glo, label, 18, true)) fsx::open_url(l.second);
+                    out("  " + dim("Back from the satellite view of ") + acc(label) + dim("   (press g in it for Google Earth)"));
+                    continue;
+                }
                 if (str::starts(l.second, "omnisight://")) {
                     std::string rest = l.second.substr(12);
                     size_t s = rest.find('/');
@@ -938,6 +949,7 @@ struct App {
                 row("K", "Shodan API key", key),
                 row("H", "Have I Been Pwned key", CONF.hibp_key.empty() ? dim("none  (needed for email searches: haveibeenpwned.com/API/Key)") : c("set", OK)),
                 row("Y", "Censys access token", CONF.censys_token.empty() ? dim("none  (free token: accounts.censys.io)") : c("set", OK)),
+                row("W", "Mapillary token", CONF.mapillary_token.empty() ? dim("none  (free, for walking street photos: mapillary.com/dashboard/developers)") : c("set", OK)),
                 row("T", "External tool paths", dim("Nmap, tshark, theHarvester, SpiderFoot, VoidAccess, Netryx, Python")),
                 row("A", "Automatic updates", on(CONF.auto_update)),
                 row("B", "Update source", CONF.update_url.empty() ? dim("not set") : wht(trunc(CONF.update_url, 54))),
@@ -974,6 +986,9 @@ struct App {
             } else if (v == "y") {
                 std::string x = ask(dim("Paste your Censys personal access token (blank = remove):"), false);
                 CONF.censys_token = str::trim(x);
+            } else if (v == "w") {
+                std::string x = ask_secret(dim("Paste your Mapillary client token (blank = remove):"));
+                CONF.mapillary_token = str::trim(x);
             } else if (v == "t") tool_paths();
             else if (v == "a") CONF.auto_update = !CONF.auto_update;
             else if (v == "i") CONF.auto_install = !CONF.auto_install;
@@ -1027,7 +1042,7 @@ struct App {
             {"/eyes <email>", "Eyes: accounts and profile details"}, {"/phunter <+number>", "Phunter phone intelligence"},
             {"/ghosttrack <ip|user|me>", "GhostTrack IP / phone / username tracker"}, {"/holmes", "open Mr.Holmes in its own window"},
             {"/osintgram [user]", "open the Osintgram web app"}, {"/amass <domain>", "OWASP Amass attack-surface mapping"},
-            {"/recon <domain>", "recon-ng modules on a domain, or its console"}, {"/map [place]", "live map: flights, ships, satellites, quakes"},
+            {"/recon <domain>", "recon-ng modules on a domain, or its console"}, {"/map [place]", "live map: flights, ships, satellites, quakes"}, {"/sat <place>", "real satellite imagery of a place, in the console"},
             {"/godseye", "God's Eye View: console map or full 3D"}, {"/darkweb <target>", "Stealer logs, leaks, ransomware"},
             {"/geo <image|lat,lon>", "Netryx / EXIF geolocation"}, {"/maltego", "Export session to Maltego"},
             {"/hitta <name[, town]>", "hitta.se: Swedish address, phone, age"},
@@ -1131,7 +1146,7 @@ struct App {
                                                                {"x", "shodan"}, {"y", "censys"}, {"v", "darkweb"}, {"g", "geolocate"},
                                                                {"p", "hitta"}, {"j", "hibp"}, {"k", "holehe"}, {"o", "eyes"},
                                                                {"t", "phunter"}, {"z", "ghosttrack"}, {"mh", "holmes"}, {"og", "osintgram"},
-                                                               {"am", "amass"}, {"rn", "reconng"}, {"gv", "godseye"}};
+                                                               {"am", "amass"}, {"rn", "reconng"}, {"gv", "godseye"}, {"sv", "satview"}};
         static const std::map<std::string, std::string> CMDS = {
             {"user", "username"}, {"username", "username"}, {"email", "email"}, {"mail", "email"}, {"phone", "phone"},
             {"domain", "domain"}, {"ip", "ip"}, {"url", "url"}, {"site", "url"}, {"image", "image"}, {"file", "image"},
@@ -1145,7 +1160,8 @@ struct App {
             {"eyes", "eyes"}, {"phunter", "phunter"}, {"ghosttrack", "ghosttrack"}, {"ghost", "ghosttrack"}, {"track", "ghosttrack"},
             {"holmes", "holmes"}, {"mrholmes", "holmes"}, {"mr.holmes", "holmes"}, {"osintgram", "osintgram"}, {"instagram", "osintgram"},
             {"amass", "amass"}, {"reconng", "reconng"}, {"recon-ng", "reconng"}, {"recon", "reconng"}, {"livemap", "livemap"}, {"map", "livemap"},
-            {"globe", "livemap"}, {"godseye", "godseye"}, {"gev", "godseye"}, {"3d", "godseye"}};
+            {"globe", "livemap"}, {"godseye", "godseye"}, {"gev", "godseye"}, {"3d", "godseye"},
+            {"sat", "satview"}, {"satellite", "satview"}, {"satview", "satview"}, {"earth", "satview"}, {"aerial", "satview"}};
         std::string lv = str::lower(v);
         auto mit = MENU.find(lv);
         if (mit != MENU.end()) { run(mit->second); return true; }
@@ -1261,6 +1277,15 @@ int main(int argc, char** argv) {
     enable_vt();
     ui::gfx();   // ask the terminal what it can draw now, while the screen is still empty
     CONF.load();
+    for (int i = 1; i + 1 < argc; i++)   // omnisight.exe --sat "place": straight into the satellite view
+        if (std::string(argv[i]) == "--sat") {
+            CONF.apply();
+            mod::Opt o;
+            o.interactive = true;
+            mod::satview(argv[i + 1], o);
+            out(std::string(RESET) + SHOW);
+            return 0;
+        }
     shortcuts::first_run();          // Start menu + desktop entry, the first time only
     setup::first_run();              // databases, then offer to install the recon arsenal
     upd::sweep();                    // clear out the build this one replaced

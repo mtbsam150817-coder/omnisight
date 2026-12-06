@@ -12,7 +12,7 @@ static std::string kind_type(const std::string& kind, const std::string& target)
     static const std::map<std::string, std::string> M = {{"username", "username"}, {"email", "email"}, {"phone", "phone"},
                                                          {"domain", "domain"}, {"harvester", "domain"}, {"ip", "ip"},
                                                          {"url", "url"}, {"image", "file"}, {"geolocate", "file"},
-                                                         {"crypto", "wallet"}, {"amass", "domain"}, {"reconng", "domain"}, {"dorks", "phrase"}, {"web", "phrase"},
+                                                         {"crypto", "wallet"}, {"amass", "domain"}, {"reconng", "domain"}, {"satview", "phrase"}, {"dorks", "phrase"}, {"web", "phrase"},
                                                          {"name", "person"}, {"wireshark", "file"}};
     if (kind == "shodan" || kind == "censys" || kind == "nmap" || kind == "darkweb" || kind == "spiderfoot" || kind == "hibp" ||
         kind == "holehe" || kind == "eyes" || kind == "phunter" || kind == "ghosttrack" || kind == "osintgram") {

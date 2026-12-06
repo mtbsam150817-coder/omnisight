@@ -35,6 +35,7 @@ struct Config {
     // external tools / keys (all optional)
     std::string shodan_key;
     std::string censys_token;   // Censys Platform personal access token
+    std::string mapillary_token;   // Mapillary client token, for walking street-level photos
     std::string hibp_key;       // Have I Been Pwned API key (email searches)
     std::string nmap_path, tshark_path, harvester_path, spiderfoot_path, voidaccess_path, netryx_path, python_path;
     void load();
@@ -129,6 +130,8 @@ ResultPtr amass(const std::string&, const Opt&);       // OWASP Amass
 ResultPtr reconng(const std::string&, const Opt&);     // lanmaster53/recon-ng
 ResultPtr godseye(const std::string&, const Opt&);     // God's Eye View launcher + live map
 ResultPtr livemap(const std::string&, const Opt&);     // live world map in the console (livemap.cpp)
+ResultPtr satview(const std::string&, const Opt&);     // real satellite imagery in the console (satview.cpp)
+bool satview_run(double lat, double lon, const std::string& label, int zoom, bool own_screen);
 ResultPtr darkweb(const std::string&, const Opt&);
 ResultPtr geolocate(const std::string&, const Opt&);
 
