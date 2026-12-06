@@ -34,6 +34,41 @@ const char* CLEAR = "\x1b[2J\x1b[3J\x1b[H";
 
 std::atomic<bool> QUIET{false};
 std::mutex OUT_MX;
+std::function<void(const std::string&)> SINK;
+std::function<void(const std::string&)> STATUS;
+std::function<std::string(const std::string&)> ASKER;
+
+// Hand printed text to the desktop app, one line at a time, without colour codes and without
+// the half-block picture rows (the app shows the real photograph itself).
+static void to_sink(const std::string& s) {
+    if (!SINK) return;
+    for (const std::string& ln : str::split(strip_ansi(s), '\n')) {
+        if (ln.find("\x1bP") != std::string::npos || ln.find("\xe2\x96\x80") != std::string::npos ||   // sixel, upper half block
+            ln.find("\xe2\x96\x84") != std::string::npos)                                              // lower half block
+            continue;
+        std::string t;
+        for (char ch : ln)
+            if ((unsigned char)ch >= 0x20 || ch == '\t') t += ch;
+        // terminal boxes (╭─ title ─╮ │ … │ ╰──╯) mean nothing in a window: keep only their text
+        size_t first = t.find_first_not_of(' ');
+        auto boxch = [&](size_t i) {   // U+2500–U+257F: E2 94 80 … E2 95 BF
+            return i + 2 < t.size() && (unsigned char)t[i] == 0xE2 && ((unsigned char)t[i + 1] == 0x94 || (unsigned char)t[i + 1] == 0x95);
+        };
+        if (first != std::string::npos && boxch(first)) {
+            std::string k;
+            for (size_t i = 0; i < t.size();) {
+                if (boxch(i)) {
+                    i += 3;
+                    continue;
+                }
+                k += t[i++];
+            }
+            t = str::trim(k);
+            if (t.empty()) continue;
+        }
+        SINK(t);
+    }
+}
 
 std::string fg(RGB c) {
     char b[32];
@@ -305,12 +340,14 @@ std::string rule(int w, const std::string& label) {
 }
 
 void clear() {
+    if (SINK) return;
     std::lock_guard<std::mutex> g(OUT_MX);
     fputs(CLEAR, stdout);
     fflush(stdout);
 }
 
 void out(const std::string& s) {
+    if (SINK) return to_sink(s);
     std::lock_guard<std::mutex> g(OUT_MX);
     fputs(s.c_str(), stdout);
     fputc('\n', stdout);
@@ -318,6 +355,10 @@ void out(const std::string& s) {
 }
 
 void outl(const std::vector<std::string>& lines) {
+    if (SINK) {
+        for (auto& l : lines) to_sink(l);
+        return;
+    }
     std::lock_guard<std::mutex> g(OUT_MX);
     for (auto& l : lines) {
         fputs(l.c_str(), stdout);
@@ -366,6 +407,11 @@ std::string read_line() {
 }
 
 std::string ask(const std::string& prompt, bool allow_q) {
+    if (ASKER) {
+        std::string v = str::trim(ASKER(str::trim(strip_ansi(prompt))));
+        if (allow_q && (v == "q" || v == "Q")) throw Back{};
+        return v;
+    }
     {
         std::lock_guard<std::mutex> g(OUT_MX);
         std::string p = std::string(SHOW) + "  " + acc("›", true) + " " + prompt + " " + fg(WHITE);
@@ -410,6 +456,11 @@ void flush_keys() {
 static const char* FRAMES[] = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"};
 
 Spinner::Spinner(const std::string& label) : label_(label) {
+    if (STATUS) {
+        STATUS(strip_ansi(label));
+        silent_ = true;
+        return;
+    }
     silent_ = QUIET.load();
     if (silent_) return;
     {
@@ -447,6 +498,7 @@ Spinner::~Spinner() {
 }
 
 void Spinner::update(const std::string& label) {
+    if (STATUS) STATUS(strip_ansi(label));
     std::lock_guard<std::mutex> g(mx_);
     label_ = label;
 }

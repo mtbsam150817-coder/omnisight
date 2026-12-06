@@ -4,6 +4,8 @@
 #include <windows.h>
 
 #include <shellapi.h>
+#include <shlobj.h>
+#include <shobjidl.h>
 
 #include <algorithm>
 #include <atomic>
@@ -38,6 +40,64 @@ static void set_clipboard(const std::string& s) {
     }
     CloseClipboard();
 }
+
+// ── app shortcuts ────────────────────────────────────────────────────────────
+// "OMNISIGHT" in the Start menu (so Windows search finds it) and on the desktop, with the
+// app's own icon. Clicking one opens the console. Made once on first run; after that the
+// person decides (Settings → L), so a shortcut they delete stays deleted.
+namespace shortcuts {
+static std::wstring known(REFKNOWNFOLDERID id) {
+    PWSTR p = nullptr;
+    std::wstring out;
+    if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &p))) out = p;
+    CoTaskMemFree(p);
+    return out;
+}
+static std::vector<std::wstring> paths() {
+    std::vector<std::wstring> v;
+    std::wstring a = known(FOLDERID_Programs), b = known(FOLDERID_Desktop);
+    if (!a.empty()) v.push_back(a + L"\\OMNISIGHT.lnk");
+    if (!b.empty()) v.push_back(b + L"\\OMNISIGHT.lnk");
+    return v;
+}
+static bool make() {
+    wchar_t self[MAX_PATH * 2];
+    DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH * 2);
+    if (!n || n >= MAX_PATH * 2) return false;
+    std::wstring exe(self, n), dir = exe.substr(0, exe.find_last_of(L"\\/"));
+    HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    bool ok = true;
+    for (const std::wstring& lnk : paths()) {
+        IShellLinkW* sl = nullptr;
+        if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, (void**)&sl))) {
+            ok = false;
+            continue;
+        }
+        sl->SetPath(exe.c_str());
+        sl->SetWorkingDirectory(dir.c_str());
+        sl->SetIconLocation(exe.c_str(), 0);
+        sl->SetDescription(L"OMNISIGHT OSINT console");
+        IPersistFile* pf = nullptr;
+        if (SUCCEEDED(sl->QueryInterface(IID_IPersistFile, (void**)&pf))) {
+            if (FAILED(pf->Save(lnk.c_str(), TRUE))) ok = false;
+            pf->Release();
+        } else
+            ok = false;
+        sl->Release();
+    }
+    if (SUCCEEDED(init)) CoUninitialize();
+    return ok;
+}
+static void remove() {
+    for (const std::wstring& lnk : paths()) DeleteFileW(lnk.c_str());
+}
+static void first_run() {
+    if (CONF.shortcuts_made || !CONF.shortcuts || !console_input()) return;   // a person, not a script
+    make();
+    CONF.shortcuts_made = true;
+    CONF.save();
+}
+}  // namespace shortcuts
 
 struct App {
     library::Library lib{fsx::join(fsx::app_dir(), "data\\tools.json")};
@@ -603,6 +663,7 @@ struct App {
                 row("T", "External tool paths", dim("Nmap, tshark, theHarvester, SpiderFoot, VoidAccess, Netryx, Python")),
                 row("A", "Automatic updates", on(CONF.auto_update)),
                 row("B", "Update source", CONF.update_url.empty() ? dim("not set") : wht(trunc(CONF.update_url, 54))),
+                row("L", "Start menu + desktop icon", on(CONF.shortcuts)),
                 row("R", "Replay intro now", "")};
             outl(box(rows, width(), "Settings"));
             std::string v = str::lower(ask(dim("# / letter to change · Enter back · q menu:")));
@@ -630,6 +691,12 @@ struct App {
                 CONF.shodan_key = str::trim(x);
             } else if (v == "t") tool_paths();
             else if (v == "a") CONF.auto_update = !CONF.auto_update;
+            else if (v == "l") {
+                CONF.shortcuts = !CONF.shortcuts;
+                CONF.shortcuts_made = true;
+                if (CONF.shortcuts) shortcuts::make();
+                else shortcuts::remove();
+            }
             else if (v == "b")
                 CONF.update_url = str::trim(ask(dim("GitHub repo as owner/name, or an https URL to update.json (blank = none):")));
             else if (v == "r") anim::play([this] { return stats_line(); });
@@ -856,6 +923,7 @@ struct App {
     }
 };
 
+
 // The old console host cannot draw images at all. When Windows Terminal is installed and we
 // are not already inside it, start there instead, so profile pictures render as real photos.
 // OMNISIGHT_NOWT=1 keeps it here.
@@ -882,11 +950,19 @@ static bool hop_to_windows_terminal(int argc, char** argv) {
     return (INT_PTR)rc > 32;
 }
 
+int gui_main();   // gui.cpp: the optional windowed front end (omnisight.exe --window)
+
 int main(int argc, char** argv) {
+    for (int i = 1; i < argc; i++)
+        if (std::string(argv[i]) == "--window") {
+            FreeConsole();   // the window needs no console behind it
+            return gui_main();
+        }
     if (hop_to_windows_terminal(argc, argv)) return 0;
     enable_vt();
     ui::gfx();   // ask the terminal what it can draw now, while the screen is still empty
     CONF.load();
+    shortcuts::first_run();          // Start menu + desktop entry, the first time only
     upd::sweep();                    // clear out the build this one replaced
     upd::begin_background_check();   // and quietly fetch the next one, if there is one
     lookup::preload();

@@ -1,6 +1,6 @@
 # OMNISIGHT v2
 
-An all-in-one OSINT console for `cmd`, PowerShell and Windows Terminal. It is a native C++ app (a single `omnisight.exe`, no Python needed) and writes interactive HTML reports.
+An all-in-one OSINT console for Windows, opened like any other app. It is a native C++ program (a single `omnisight.exe`, no Python needed) and writes interactive HTML reports.
 
 Type anything (a username, email, phone, domain, IP, URL, crypto wallet, file or full name) and the **search-everything bot** will:
 
@@ -11,14 +11,19 @@ Type anything (a username, email, phone, domain, IP, URL, crypto wallet, file or
 
 ## Run
 
-Double-click `omnisight.bat` or run:
+Double-click `omnisight.exe`. The first time, it also puts an **OMNISIGHT** icon in the Start menu
+(so you can find it with Windows search) and on the desktop; after that, open it from either one
+like any other app. It opens the OMNISIGHT console in Windows Terminal (or the classic console
+when Windows Terminal is not installed).
 
 ```
 omnisight.exe              (intro animation, then the console)
 omnisight.exe --no-intro
+omnisight.exe --window     (optional: the same engine in a clickable window instead)
 ```
 
 Typing `q` at any prompt returns to the main menu. Ctrl+C stops a running search. Type `/help` for all commands.
+Settings → **L** removes the Start menu and desktop icons, or puts them back.
 
 ## Modules
 
@@ -122,7 +127,7 @@ You need a C++17 MinGW g++. LLVM-MinGW works: `winget install -e --id MartinStor
 build.bat
 ```
 
-The source is in `src/`. It is plain Win32: WinHTTP for HTTPS (with system certificate validation), bcrypt for hashes, Winsock for the port scanner, and nlohmann/json plus stb_image, which are vendored.
+The source is in `src/`. It is plain Win32: WinHTTP for HTTPS (with system certificate validation), bcrypt for hashes, Winsock for the port scanner and the app's local server, and nlohmann/json plus stb_image, which are vendored. The app's page is `src/gui_page.hpp`, its server is `src/gui.cpp`, and the icon, manifest and version details are in `src/app.rc`.
 
 ## Credits and licences
 

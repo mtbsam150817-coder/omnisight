@@ -65,6 +65,14 @@ void flush_keys();
 extern std::atomic<bool> QUIET;                          // bot mode silences module printing
 extern std::atomic<bool> CANCEL;                         // set by Ctrl+C
 extern std::mutex OUT_MX;
+
+// Desktop-app hooks. Set once at startup by the windowed app, before any search runs.
+//   SINK    receives every line the modules print (colour codes stripped)
+//   STATUS  receives spinner labels ("checking 2,500 sites…")
+//   ASKER   answers ask()/confirm()/pause() — the app shows the question in its window
+extern std::function<void(const std::string&)> SINK;
+extern std::function<void(const std::string&)> STATUS;
+extern std::function<std::string(const std::string&)> ASKER;
 bool console_input();
 bool input_eof();
 

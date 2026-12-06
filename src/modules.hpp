@@ -26,6 +26,9 @@ struct Config {
     // self-update: "owner/repo" for GitHub releases, or an https URL to a manifest
     bool auto_update = true;
     std::string update_url = "mtbsam150817-coder/omnisight";
+    // Start menu + desktop shortcuts, made once on first run (so deleting one sticks)
+    bool shortcuts = true;
+    bool shortcuts_made = false;
     // external tools / keys (all optional)
     std::string shodan_key;
     std::string nmap_path, tshark_path, harvester_path, spiderfoot_path, voidaccess_path, netryx_path, python_path;
@@ -48,6 +51,7 @@ struct Result {
     int hits = 0;
     std::string sec;
     std::string avatar, avatar_from;   // raw image bytes of the profile picture, for the HTML report
+    std::vector<std::pair<std::string, std::string>> notes;   // (section, text): printed remarks, kept for the app
 
     Result(std::string k, std::string t);
     void section(const std::string& name);
