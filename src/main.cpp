@@ -218,7 +218,14 @@ std::string install_progress() {
     if (!bg_running()) {
         if (t.find("[DONE]") == std::string::npos) return "";   // an old, interrupted run: say nothing
         if (BG_PROC == nullptr && log_age() > 6 * 3600) return "";   // finished long ago
-        return "Recon arsenal: " + std::to_string(ok) + " ready" + (bad ? " · " + std::to_string(bad) + " problems (I)" : "");
+        size_t d = t.rfind("[DONE]"), f = t.find("fail=", d);
+        if (f != std::string::npos) {   // the summary lists each tool once: "ok= A, B, fail= C,"
+            size_t e = t.find_first_of("\r\n", f);
+            std::string okl = t.substr(d, f - d), fl = t.substr(f + 5, e == std::string::npos ? std::string::npos : e - f - 5);
+            ok = count(okl, ",");
+            bad = count(fl, ",");
+        }
+        return "Recon arsenal: " + std::to_string(ok) + " ready" + (bad ? " · " + std::to_string(bad) + (bad == 1 ? " problem (I)" : " problems (I)") : "");
     }
     std::string step;
     for (size_t p = t.rfind("[..]"); p != std::string::npos;) {

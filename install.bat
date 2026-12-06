@@ -122,14 +122,14 @@ exit /b 0
 rem ---------------------------------------------------------------------------
 :winget
 winget list -e --id %1 --accept-source-agreements >nul 2>&1
-if not errorlevel 1 (
+if "%errorlevel%"=="0" (
     echo   [OK] %~2 already installed
     set "OKS=%OKS% %~2,"
     exit /b 0
 )
 echo   [..] installing %~2
 winget install -e --id %1 --source winget --accept-package-agreements --accept-source-agreements
-if errorlevel 1 (
+if not "%errorlevel%"=="0" (
     echo   [!!] %~2 failed
     set "FAILS=%FAILS% %~2,"
 ) else (
@@ -140,14 +140,14 @@ exit /b 0
 
 :winget_ui
 winget list -e --id %1 --accept-source-agreements >nul 2>&1
-if not errorlevel 1 (
+if "%errorlevel%"=="0" (
     echo   [OK] %~2 already installed
     set "OKS=%OKS% %~2,"
     exit /b 0
 )
 echo   [..] installing %~2 - follow the installer window, keep Npcap ticked
 winget install -e --id %1 --source winget --interactive --accept-package-agreements --accept-source-agreements
-if errorlevel 1 (
+if not "%errorlevel%"=="0" (
     echo   [!!] %~2 failed
     set "FAILS=%FAILS% %~2,"
 ) else (
@@ -179,8 +179,11 @@ if exist "%TOOLS%\%~2\.git" (
 exit /b %errorlevel%
 
 :harvester
-echo   [..] theHarvester  ^(Python 3.14^)
-call :mkvenv venv-harvester 3.14 || goto :harvester_fail
+echo   [..] theHarvester  ^(Python 3.14 or newer^)
+set "HPY="
+for %%v in (3.14 3.15 3.16 3.17) do if not defined HPY (py -%%v -c "import sys" >nul 2>&1 && set "HPY=%%v")
+if not defined HPY set "HPY=3.14"
+call :mkvenv venv-harvester %HPY% || goto :harvester_fail
 "%TOOLS%\venv-harvester\Scripts\python.exe" -m pip install --upgrade "git+https://github.com/laramies/theHarvester.git" || goto :harvester_fail
 echo   [OK] theHarvester
 set "OKS=%OKS% theHarvester,"
