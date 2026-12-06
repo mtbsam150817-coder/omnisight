@@ -521,24 +521,28 @@ struct App {
         static const std::vector<Item> c3 = {{"O", "Eyes", "Email → profiles"}, {"T", "Phunter", "Phone intel"},
                                              {"Z", "GhostTrack", "IP, phone, user"}, {"GV", "Live map", "God's Eye View"},
                                              {"RN", "recon-ng", "Recon framework"}, {"L", "Tool library", "1,900+ tools"}, {"F", "Find a tool", "Search the library"},
-                                             {"R", "Results", "This session"}, {"S", "Save report", "HTML graph + JSON"},
+                                             {"R", "Results", ""}, {"CB", "Case board", "Live link graph"}, {"CF", "Case files", "Timeline, notes"},
+                                             {"S", "Save report", "HTML graph + JSON"},
                                              {"C", "Settings", "Keys, proxy, tools"}, {"H", "Help", "All commands"},
                                              {"U", "Update data", "Refresh databases"}, {"0", "Exit", "End session"}};
+        int hits = 0;
+        for (auto& r : results) hits += r->hits;
+        std::string res_desc = results.empty() ? "none yet" : std::to_string(results.size()) + " searches \xc2\xb7 " + std::to_string(hits) + " hits";
         auto item = [&](const Item& it) {
             int dw = col - 19;
-            return " " + acc(it.k, true) + (it.k[1] ? " " : "  ") + wht(pad(it.name, 15)) + (dw > 4 ? faint(trunc(it.desc, dw)) : "");
+            bool res = it.k[0] == 'R' && !it.k[1];   // Results shows this session's count
+            std::string desc = res ? res_desc : it.desc;
+            return " " + acc(it.k, true) + (it.k[1] ? " " : "  ") + wht(pad(it.name, 15)) +
+                   (dw > 4 ? (res && !results.empty() ? acc(trunc(desc, dw)) : faint(trunc(desc, dw))) : "");
         };
         std::vector<std::string> lines = header(w, paths);
         lines.push_back(pad(" " + acc("✿ ", true) + wht("Core search", true), col) + pad(" " + acc("✿ ", true) + wht("Recon arsenal", true), col) +
                         " " + acc("✿ ", true) + wht("More tools & session", true));
-        int hits = 0;
-        for (auto& r : results) hits += r->hits;
-        std::string res_line = results.empty() ? dim("Results: none yet")
-                                               : dim("Results: ") + acc(std::to_string(results.size()) + " searches · " + std::to_string(hits) + " hits");
-        for (size_t i = 0; i < 14; i++) {
+        size_t menu_rows = std::max({c1.size(), c2.size(), c3.size()});
+        for (size_t i = 0; i < menu_rows; i++) {
             std::string a = i < c1.size() ? item(c1[i]) : "";
             std::string b = i < c2.size() ? item(c2[i]) : "";
-            std::string c = i < c3.size() ? item(c3[i]) : (i == c3.size() ? " " + res_line : "");
+            std::string c = i < c3.size() ? item(c3[i]) : "";
             lines.push_back(pad(trunc_ansi(a, col), col) + pad(trunc_ansi(b, col), col) + c);
         }
         // one prompt, one status line
