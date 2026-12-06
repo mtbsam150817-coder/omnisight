@@ -410,7 +410,7 @@ struct App {
         FileTimeToSystemTime(&ft, &st);
         return st;
     }
-    // HH:MM:SS in three-row block digits (25 columns), then a line with the day and date
+    // HH:MM in three-row block digits (16 columns), then a line with the day and date
     static std::vector<std::string> clock_lines() {
         static const char* D[10][3] = {{"█▀█", "█ █", "▀▀▀"}, {"▀█ ", " █ ", "▀▀▀"}, {"▀▀█", "█▀▀", "▀▀▀"}, {"▀▀█", " ▀█", "▀▀▀"},
                                        {"█ █", "▀▀█", "  ▀"}, {"█▀▀", "▀▀█", "▀▀▀"}, {"█▀▀", "█▀█", "▀▀▀"}, {"▀▀█", "  █", "  ▀"},
@@ -419,20 +419,20 @@ struct App {
         static const char* DAY[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
         static const char* MON[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
         SYSTEMTIME t = stockholm_now();
-        int v[6] = {t.wHour / 10, t.wHour % 10, t.wMinute / 10, t.wMinute % 10, t.wSecond / 10, t.wSecond % 10};
+        int v[4] = {t.wHour / 10, t.wHour % 10, t.wMinute / 10, t.wMinute % 10};
         std::vector<std::string> rows(3);
         for (int r = 0; r < 3; r++) {
             std::string s;
-            for (int i = 0; i < 6; i++) {
+            for (int i = 0; i < 4; i++) {
                 s += D[v[i]][r];
                 if (i % 2 == 0) s += " ";
-                else if (i < 5) s += std::string(" ") + COLON[r];
+                else if (i < 3) s += std::string(" ") + COLON[r];
             }
             rows[r] = gradient(s, ACCENT, WHITE, true);
         }
         char date[48];
         snprintf(date, sizeof date, "%s %d %s %d", DAY[t.wDayOfWeek], t.wDay, MON[t.wMonth - 1], t.wYear);
-        rows.push_back(dim("Sweden  ") + c(date, TEXT));
+        rows.push_back(dim(date));
         return rows;
     }
     // where the clock sits on the home screen (1-based); 0 = not shown. A thread repaints it
@@ -471,16 +471,14 @@ struct App {
             auto logo = anim::logo_lines();
             std::string sep = c("│ ", FAINT);
             auto clk = clock_lines();   // the database counts live on the status line now
-            std::vector<std::string> info = {acc("v" + std::string(VERSION), true) + dim("  OSINT console"), wht(anim::TAGLINE),
-                                             clk[0], clk[1], clk[2], clk[3]};
+            std::vector<std::string> info = {acc("v" + std::string(VERSION), true), "", clk[0], clk[1], clk[2], clk[3]};
             clock_row = 4;                        // box top on row 1, logo rows from 2: the digits are logo rows 2–4
             clock_col = 4 + anim::LOGO_W + 4;     // " │ " + logo + "  │ "
             std::vector<std::string> rows;
             for (size_t i = 0; i < logo.size(); i++) rows.push_back(logo[i] + "  " + sep + info[i]);
             int half = (w - 26) / 2;
             if (paths)
-            rows.push_back(c("✿ ", ACCENT) + dim("Working ") + c(ltrunc(cwd, half), TEXT) + dim("   Reports ") + c(ltrunc(CONF.reports, half), TEXT) +
-                           dim("   DB " + str::human_date(cs.built)));
+            rows.push_back(c("✿ ", ACCENT) + dim("Working ") + c(ltrunc(cwd, half), TEXT) + dim("   Reports ") + c(ltrunc(CONF.reports, half), TEXT));
             return box(rows, w);
         }
         std::vector<std::string> rows = {
