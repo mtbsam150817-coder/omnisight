@@ -1,4 +1,4 @@
-# OMNISIGHT v2
+# OMNISIGHT v3
 
 An all-in-one OSINT console for Windows, opened like any other app. It is a native C++ program (a single `omnisight.exe`, no Python needed) and writes interactive HTML reports.
 
