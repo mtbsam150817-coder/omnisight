@@ -61,6 +61,10 @@ Settings → **L** removes the Start menu and desktop icons, or puts them back.
 | M | **Maltego export** | Writes `.mtgx` (File → Open), GraphML and per-entity-type CSVs (Import → Graph from Table) |
 | L / F | Tool library | 1,900+ tools from cipher387/osint_stuff_tool_collection, with similar tools combined |
 | S | Save report | Self-contained HTML (overview, interactive force-directed link graph, filterable findings) plus JSON |
+| AS | **ASN & BGP** | An AS number, IP address or domain → who owns the network, its country and registry, every IPv4 and IPv6 prefix it announces (with the total address space), and its BGP upstreams and downstreams with the biggest ones named. From RIPEstat, no key needed |
+| PG | **PGP keys** | An email address, name or key ID → public PGP keys on the Ubuntu keyserver with their user IDs, algorithm, creation and expiry dates and whether they are revoked, plus whether keys.openpgp.org holds a key whose owner confirmed the address. Names and emails found in the keys become pivots. No key needed |
+| TY | **Lookalike domains** | A domain → hundreds of typo, swapped-letter, look-alike-character (`rn`→`m`, `l`→`1`), added-word (`-login`, `-secure`) and other-TLD variants, checked in DNS. Shows which are registered, their IP, mail server and name servers, and marks parked ones. Look-alikes that can send email come first, since those are the ones used for phishing |
+| HL | **Hash lookup** | An MD5, SHA-1 or SHA-256 hash, or a file (it is hashed locally) → whether it is a known file from published software (NIST NSRL and Linux distributions, via CIRCL hashlookup), with its name, product and package. Links to VirusTotal, MalwareBazaar and Hybrid Analysis for malware verdicts. No key needed |
 
 The bot never port-scans. Nmap only runs when you start it yourself and confirm you are authorised to scan the target.
 

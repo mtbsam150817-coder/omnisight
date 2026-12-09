@@ -2876,6 +2876,10 @@ const std::vector<Module>& all() {
         {"ship", "Ship", "MMSI → flag, live AIS", ship, {"maritime", "transport"}},
         {"plate", "Swedish plate", "Plate → vehicle, registers", plate, {"vehicles", "transport"}},
         {"wigle", "WiGLE Wi-Fi", "SSID/BSSID → where seen", wigle, {"wifi", "maps, geolocation"}},
+        {"asn", "ASN & BGP", "Network owner, prefixes, peers", asn, {"domain/ip", "ip address"}},
+        {"pgp", "PGP keys", "Email/name → public keys", pgp, {"emails", "pgp"}},
+        {"typo", "Lookalike domains", "Typosquats that are registered", typo, {"domain/ip", "phishing"}},
+        {"hash", "Hash lookup", "Hash/file → known software", hashlookup, {"malware", "files"}},
     };
     return M;
 }

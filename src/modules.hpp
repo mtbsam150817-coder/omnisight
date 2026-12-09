@@ -130,6 +130,10 @@ ResultPtr aircraft(const std::string&, const Opt&);     // adsbdb + adsb.lol
 ResultPtr ship(const std::string&, const Opt&);         // MMSI / IMO, Digitraffic AIS
 ResultPtr plate(const std::string&, const Opt&);        // Swedish number plates
 ResultPtr wigle(const std::string&, const Opt&);        // WiGLE Wi-Fi locator
+ResultPtr asn(const std::string&, const Opt&);          // ASN & BGP (RIPEstat)
+ResultPtr pgp(const std::string&, const Opt&);          // PGP keyservers
+ResultPtr typo(const std::string&, const Opt&);         // lookalike domains
+ResultPtr hashlookup(const std::string&, const Opt&);   // file hash lookup (CIRCL)
 bool doc_fields(ResultPtr& res, const std::string& data);   // document metadata into res; false when not a document
 
 // recon arsenal (tools.cpp)

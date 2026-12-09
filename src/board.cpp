@@ -51,13 +51,13 @@ Style style(const std::string& t) {
 struct Pivot { const char* kind; const char* label; const char* desc; };
 std::vector<Pivot> pivots_for(const std::string& t) {
     if (t == "email") return {{"email", "Email lookup", "MX, sites, leaks"}, {"hibp", "Have I Been Pwned", "breaches, pastes"},
-                              {"holehe", "holehe", "120+ sites it's signed up to"}, {"eyes", "Eyes", "linked profiles"}, {"darkweb", "Dark web", "stealer logs, leaks"}};
+                              {"holehe", "holehe", "120+ sites it's signed up to"}, {"eyes", "Eyes", "linked profiles"}, {"pgp", "PGP keys", "public keys, names"}, {"darkweb", "Dark web", "stealer logs, leaks"}};
     if (t == "username") return {{"username", "Username", "Sherlock + Maigret, 3,000+ sites"}, {"ghosttrack", "GhostTrack", "social sites"},
                                  {"darkweb", "Dark web", "stealer logs, leaks"}, {"web", "Web search", "the name anywhere"}};
     if (t == "domain" || t == "dns") return {{"domain", "Domain", "WHOIS, DNS, certificates"}, {"url", "Website", "hosting, tech, exposed files"},
                                              {"harvester", "theHarvester", "hosts, IPs, emails"}, {"shodan", "Shodan", "open ports, CVEs"},
-                                             {"censys", "Censys", "services, certificates"}, {"dorks", "Dorks", "Google, GitHub"}, {"darkweb", "Dark web", "leaks"}};
-    if (t == "ip") return {{"ip", "IP address", "geo, ASN, reverse DNS"}, {"shodan", "Shodan", "open ports, CVEs"},
+                                             {"censys", "Censys", "services, certificates"}, {"typo", "Lookalike domains", "typosquats"}, {"dorks", "Dorks", "Google, GitHub"}, {"darkweb", "Dark web", "leaks"}};
+    if (t == "ip") return {{"ip", "IP address", "geo, ASN, reverse DNS"}, {"asn", "ASN & BGP", "network owner, prefixes"}, {"shodan", "Shodan", "open ports, CVEs"},
                            {"censys", "Censys", "services, certificates"}, {"ghosttrack", "GhostTrack", "IP tracker"}};
     if (t == "url" || t == "account") return {{"url", "Website", "hosting, tech, trackers"}, {"web", "Web search", "mentions"}};
     if (t == "phone") return {{"phone", "Phone", "country, operator, hitta.se"}, {"phunter", "Phunter", "phone intel"}, {"ghosttrack", "GhostTrack", "phone tracker"}};
@@ -65,7 +65,7 @@ std::vector<Pivot> pivots_for(const std::string& t) {
     if (t == "location") return {{"satview", "Satellite view", "the place from above"}, {"web", "Web search", "the place"}};
     if (t == "wallet") return {{"crypto", "Crypto wallet", "balance, activity"}};
     if (t == "org") return {{"company", "Company", "owners, people, HQ"}, {"sanctions", "Sanctions & PEP", "OFAC, UN"}, {"web", "Web search", "mentions"}};
-    if (t == "file") return {{"docmeta", "Document metadata", "authors, software, paths"}, {"image", "Image / File", "EXIF, hashes"}};
+    if (t == "file") return {{"docmeta", "Document metadata", "authors, software, paths"}, {"image", "Image / File", "EXIF, hashes"}, {"hash", "Hash lookup", "known software"}};
     if (t == "aircraft") return {{"aircraft", "Aircraft", "owner, route, live position"}};
     if (t == "vessel") return {{"ship", "Ship", "flag, live AIS"}};
     if (t == "vehicle") return {{"plate", "Swedish plate", "vehicle, registers"}};

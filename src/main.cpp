@@ -625,7 +625,7 @@ struct App {
                                              {"9", "Dork builder", "Google, GitHub"}, {"B", "Bulk search", "Many at once"},
                                              {"P", "hitta.se", "Swedish directory"}, {"J", "HaveIBeenPwned", "Breaches, passwords"},
                                              {"K", "holehe", "Email → 120+ sites"}, {"SV", "Satellite view", "Real imagery, here"},
-                                             {"MM", "More modules", "11 new: WB CO SA AC…"}};
+                                             {"MM", "More modules", "15 new: WB CO AS TY…"}};
         static const std::vector<Item> c2 = {{"A", "theHarvester", "Hosts, IPs, emails"}, {"D", "SpiderFoot", "200+ module scan"},
                                              {"N", "Nmap", "Ports & services"}, {"W", "Wireshark", "PCAP, live capture"},
                                              {"X", "Shodan", "Exposure & CVEs"}, {"V", "Dark web", "Stealers, ransom"},
@@ -736,7 +736,9 @@ struct App {
                 {"sanctions", "person's or company's full name"}, {"mailheader", ".eml / .txt path (blank = read the headers from the clipboard)"},
                 {"docmeta", "drag a PDF / Word / Excel / PowerPoint file here, or a path / URL"}, {"threat", "IP, domain, URL or file hash"},
                 {"activity", "username (Reddit, GitHub or Bluesky)"}, {"aircraft", "registration, Mode S hex or callsign"},
-                {"ship", "MMSI (9 digits) or IMO number"}, {"plate", "Swedish number plate, e.g. ABC123"}, {"wigle", "Wi-Fi name (SSID) or router MAC (BSSID)"}};
+                {"ship", "MMSI (9 digits) or IMO number"}, {"plate", "Swedish number plate, e.g. ABC123"}, {"wigle", "Wi-Fi name (SSID) or router MAC (BSSID)"},
+                {"asn", "AS number, IP address or domain"}, {"pgp", "email address, name or key ID"},
+                {"typo", "domain, e.g. example.com"}, {"hash", "MD5 / SHA-1 / SHA-256 hash, or drag a file here"}};
             auto it = hint.find(kind);
             target = ask(dim("Enter " + (it != hint.end() ? it->second : str::lower(m->name)) + " (blank = back · q menu):"));
             if (target.empty() && kind != "livemap" && kind != "reconng" && kind != "mailheader") return;
@@ -1057,7 +1059,9 @@ struct App {
         static const MM L[] = {{"WB", "wayback", "example.com"}, {"CO", "company", "Spotify AB"}, {"SA", "sanctions", "full name"},
                                {"EH", "mailheader", "clipboard / .eml"}, {"DM", "docmeta", "report.pdf, cv.docx"}, {"TI", "threat", "IP, domain, hash"},
                                {"AP", "activity", "username"}, {"AC", "aircraft", "SE-RSE, SAS1427"}, {"SH", "ship", "MMSI"},
-                               {"PL", "plate", "ABC123"}, {"WF", "wigle", "SSID or MAC"}};
+                               {"PL", "plate", "ABC123"}, {"WF", "wigle", "SSID or MAC"},
+                               {"AS", "asn", "AS13335, 1.1.1.1"}, {"PG", "pgp", "email or name"}, {"TY", "typo", "example.com"},
+                               {"HL", "hash", "hash or file"}};
         clear();
         int w = width();
         std::vector<std::string> rows;
@@ -1068,7 +1072,7 @@ struct App {
         }
         rows.push_back("");
         rows.push_back(dim("The keys also work straight from the home screen, and as / commands: /wayback /company /sanctions /headers"));
-        rows.push_back(dim("/docmeta /threat /activity /aircraft /ship /plate /wigle. Keys for VirusTotal, AbuseIPDB, WiGLE and"));
+        rows.push_back(dim("/docmeta /threat /activity /aircraft /ship /plate /wigle /asn /pgp /typo /hash. Keys for VirusTotal, AbuseIPDB, WiGLE and"));
         rows.push_back(dim("OpenSanctions are optional: Tool status (I) has a guide for each."));
         outl(box(rows, w, "More modules"));
         std::string v = str::lower(ask(dim("Module key (blank = back):")));
@@ -1539,7 +1543,9 @@ struct App {
             {"/docmeta <file|url>", "PDF / Office metadata: authors, software, local paths"}, {"/threat <ip|domain|url|hash>", "OTX, urlscan, AbuseIPDB, VirusTotal"},
             {"/activity <user>", "Reddit / GitHub / Bluesky activity, likely time zone"}, {"/aircraft <reg|hex|callsign>", "Owner, route, live position"},
             {"/ship <mmsi|imo>", "Vessel, flag, live AIS"}, {"/plate <ABC123>", "Swedish plate: format, vehicle, registers"},
-            {"/wigle <ssid|mac>", "WiGLE: where a Wi-Fi network was seen"}, {"/more", "All new modules on one screen (MM)"},
+            {"/wigle <ssid|mac>", "WiGLE: where a Wi-Fi network was seen"},
+            {"/asn <as|ip|domain>", "ASN & BGP: owner, prefixes, neighbours"}, {"/pgp <email|name>", "PGP keys on public keyservers"},
+            {"/typo <domain>", "Lookalike domains that are registered"}, {"/hash <hash|file>", "Hash lookup: known software, malware links"}, {"/more", "All new modules on one screen (MM)"},
             {"/bulk <file|a,b,c>", "Bulk search"}, {"/tools · /find <kw>", "Tool library · search it"},
             {"/status", "External tools installed?"}, {"/results · /save", "Session results · HTML report"}, {"/board · /case", "Case board · case files"}, {"/note text", "Add a note to the open case"},
             {"/settings · /update", "Settings · update the app and databases"},
@@ -1712,7 +1718,8 @@ struct App {
                                                                {"am", "amass"}, {"rn", "reconng"}, {"gv", "godseye"}, {"sv", "satview"},
                                                                {"wb", "wayback"}, {"co", "company"}, {"sa", "sanctions"}, {"eh", "mailheader"},
                                                                {"dm", "docmeta"}, {"ti", "threat"}, {"ap", "activity"}, {"ac", "aircraft"},
-                                                               {"sh", "ship"}, {"pl", "plate"}, {"wf", "wigle"}};
+                                                               {"sh", "ship"}, {"pl", "plate"}, {"wf", "wigle"},
+                                                               {"as", "asn"}, {"pg", "pgp"}, {"ty", "typo"}, {"hl", "hash"}};
         static const std::map<std::string, std::string> CMDS = {
             {"user", "username"}, {"username", "username"}, {"email", "email"}, {"mail", "email"}, {"phone", "phone"},
             {"domain", "domain"}, {"ip", "ip"}, {"url", "url"}, {"site", "url"}, {"image", "image"}, {"file", "image"},
@@ -1734,7 +1741,9 @@ struct App {
             {"threat", "threat"}, {"ti", "threat"}, {"intel", "threat"}, {"vt", "threat"}, {"activity", "activity"}, {"ap", "activity"},
             {"reddit", "activity"}, {"aircraft", "aircraft"}, {"plane", "aircraft"}, {"flight", "aircraft"}, {"ac", "aircraft"},
             {"ship", "ship"}, {"vessel", "ship"}, {"mmsi", "ship"}, {"sh", "ship"}, {"plate", "plate"}, {"regnr", "plate"}, {"pl", "plate"},
-            {"wigle", "wigle"}, {"wifi", "wigle"}, {"ssid", "wigle"}, {"wf", "wigle"}};
+            {"wigle", "wigle"}, {"wifi", "wigle"}, {"ssid", "wigle"}, {"wf", "wigle"},
+            {"asn", "asn"}, {"bgp", "asn"}, {"as", "asn"}, {"pgp", "pgp"}, {"gpg", "pgp"}, {"pg", "pgp"},
+            {"typo", "typo"}, {"typosquat", "typo"}, {"lookalike", "typo"}, {"ty", "typo"}, {"hash", "hash"}, {"hashlookup", "hash"}, {"hl", "hash"}};
         std::string lv = str::lower(v);
         auto mit = MENU.find(lv);
         if (mit != MENU.end()) { run(mit->second); return true; }
@@ -1864,7 +1873,8 @@ static int selftest(const std::string& path) {
         {"dorks", "example.com"}, {"hitta", "Anna Svensson, Malmo"}, {"hibp", "latest"}, {"holehe", "noreply@github.com"},
         {"eyes", "noreply@github.com"}, {"phunter", "+46 8 405 10 00"}, {"ghosttrack", "1.1.1.1"}, {"harvester", "example.com"},
         {"nmap", "scanme.nmap.org"}, {"wireshark", "test.pcap"}, {"shodan", "1.1.1.1"}, {"censys", "1.1.1.1"}, {"amass", "example.com"},
-        {"darkweb", "example.com"}, {"geolocate", "59.3293, 18.0686"}, {"satview", "Stockholm"}};
+        {"darkweb", "example.com"}, {"geolocate", "59.3293, 18.0686"}, {"satview", "Stockholm"},
+        {"asn", "1.1.1.1"}, {"pgp", "torvalds@kernel.org"}, {"typo", "example.com"}, {"hash", "FFFFFDAC1B1B4C513896C805C2C698D9688BE69F"}};
     FILE* f = fopen(path.c_str(), "w");
     if (!f) return 1;
     QUIET = true;

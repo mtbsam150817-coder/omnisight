@@ -1,7 +1,8 @@
 // OMNISIGHT v3.2 — eleven more modules: Wayback history, company lookup, sanctions & PEP screening,
 // e-mail header analysis, document metadata, threat intel, activity profile, aircraft, ships,
-// Swedish number plates and WiGLE Wi-Fi.
+// Swedish number plates, WiGLE Wi-Fi, ASN & BGP, PGP keys, lookalike domains and file hash lookup.
 #include "modules.hpp"
+#include "pool.hpp"
 
 #include "platform.hpp"
 
@@ -2228,6 +2229,368 @@ ResultPtr wigle(const std::string& in, const Opt&) {
     res->pivots({{"WiGLE map", mac ? "https://wigle.net/search?netid=" + q(t) : "https://wigle.net/search?ssid=" + q(t)},
                  {"WiGLE API key", "https://wigle.net/account"},
                  {"MAC vendor lookup", "https://maclookup.app/search/result?mac=" + q(t)}});
+    return res;
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 12. ASN & BGP (RIPEstat, no key)
+// ═════════════════════════════════════════════════════════════════════════════
+ResultPtr asn(const std::string& in, const Opt&) {
+    std::string t = str::trim(unquote(in));
+    std::string asnum, ip;
+    {
+        std::string u = str::upper(t);
+        if (str::starts(u, "AS")) u = u.substr(2);
+        if (!u.empty() && str::is_digits(u)) asnum = u;
+        else if (is_ip(t)) ip = t;
+        else if (is_domain(t)) {
+            auto a = http::dns(t, "A");
+            for (auto& x : a) if (is_ipv4(x)) { ip = x; break; }
+        }
+    }
+    auto res = std::make_shared<Result>("asn", asnum.empty() ? t : "AS" + asnum);
+    banner("ASN & BGP", asnum.empty() ? t : "AS" + asnum, "network owner \xc2\xb7 announced prefixes \xc2\xb7 BGP neighbours (RIPEstat)");
+    if (asnum.empty() && ip.empty()) {
+        res->note("Give an AS number (AS13335 or 13335), an IP address or a domain.", BAD);
+        return res;
+    }
+    const std::string R = "https://stat.ripe.net/data/";
+    std::string prefix;
+    if (asnum.empty()) {
+        json N;
+        { Spinner sp("routing table for " + ip); N = http::get_json(R + "network-info/data.json?resource=" + q(ip), 20); }
+        auto& d = jo(N, "data");
+        prefix = js(d, "prefix");
+        auto& as = jo(d, "asns");
+        if (as.is_array() && !as.empty()) asnum = as[0].is_string() ? as[0].get<std::string>() : std::to_string(as[0].get<long long>());
+        res->section("Address");
+        res->kv("IP", ip, ACCENT, "", true);
+        res->kv("Routed prefix", prefix.empty() ? "not announced in BGP" : prefix, prefix.empty() ? DIM : TEXT);
+        if (asnum.empty()) {
+            res->note("No network announces this address (private, reserved or unrouted).", WARN);
+            return res;
+        }
+    }
+    json O, P, Nb, C;
+    {
+        Spinner sp("AS" + asnum + " \xc2\xb7 overview, prefixes, neighbours");
+        auto f1 = std::async(std::launch::async, [&] { return http::get_json(R + "as-overview/data.json?resource=AS" + asnum, 20); });
+        auto f2 = std::async(std::launch::async, [&] { return http::get_json(R + "announced-prefixes/data.json?resource=AS" + asnum, 30); });
+        auto f3 = std::async(std::launch::async, [&] { return http::get_json(R + "asn-neighbours/data.json?resource=AS" + asnum, 40); });
+        auto f4 = std::async(std::launch::async, [&] { return http::get_json(R + "rir-stats-country/data.json?resource=AS" + asnum, 20); });
+        O = f1.get(); P = f2.get(); Nb = f3.get(); C = f4.get();
+    }
+    auto& od = jo(O, "data");
+    res->section("Autonomous system");
+    res->kv("ASN", "AS" + asnum, ACCENT, "https://bgp.he.net/AS" + asnum, true);
+    std::string holder = js(od, "holder");
+    res->kv("Holder", holder.empty() ? "unknown" : holder, holder.empty() ? DIM : OK);
+    auto& lr = jo(jo(C, "data"), "located_resources");
+    if (lr.is_array() && !lr.empty()) res->kv("Country", js(lr[0], "location"));
+    std::string reg = js(jo(od, "block"), "desc");
+    if (!reg.empty()) res->kv("Registry", reg);
+    res->kv("Announcing", js(od, "announced") == "yes" ? "yes, routes are live" : "no live routes", js(od, "announced") == "yes" ? OK : WARN);
+
+    auto& pl = jo(jo(P, "data"), "prefixes");
+    if (pl.is_array()) {
+        std::vector<std::string> v4, v6;
+        for (auto& p : pl) { std::string s = js(p, "prefix"); (s.find(':') != npos ? v6 : v4).push_back(s); }
+        for (auto* lst : {&v4, &v6}) {
+            auto it = std::find(lst->begin(), lst->end(), prefix);
+            if (it != lst->end()) std::rotate(lst->begin(), it, it + 1);
+        }
+        long long addrs = 0;
+        for (auto& s : v4) { size_t sl = s.find('/'); if (sl != npos) { int b = atoi(s.c_str() + sl + 1); if (b >= 8 && b <= 32) addrs += 1LL << (32 - b); } }
+        res->section("Announced prefixes (" + str::fmt_int((long long)v4.size()) + " IPv4 \xc2\xb7 " + str::fmt_int((long long)v6.size()) + " IPv6)");
+        if (addrs) res->kv("IPv4 space", str::fmt_int(addrs) + " addresses");
+        int k = 0;
+        for (auto* lst : {&v4, &v6})
+            for (auto& s : *lst) {
+                if (k++ >= 20) break;
+                res->kv(s == prefix ? "\xe2\x96\xb8 prefix" : "prefix", s, s == prefix ? OK : TEXT, "https://bgp.he.net/net/" + s);
+            }
+        if ((int)(v4.size() + v6.size()) > 20) res->note("+" + str::fmt_int((long long)(v4.size() + v6.size() - 20)) + " more on bgp.he.net.");
+    }
+    auto& nb = jo(jo(Nb, "data"), "neighbours");
+    if (nb.is_array() && !nb.empty()) {
+        std::vector<std::pair<long long, std::string>> up, down;
+        for (auto& n : nb) {
+            std::string ty = js(n, "type");
+            if (ty == "left") up.push_back({ji(n, "power"), js(n, "asn")});
+            else if (ty == "right") down.push_back({ji(n, "power"), js(n, "asn")});
+        }
+        std::sort(up.rbegin(), up.rend());
+        std::sort(down.rbegin(), down.rend());
+        res->section("BGP neighbours (" + str::fmt_int((long long)nb.size()) + ")");
+        auto names = [&](std::vector<std::pair<long long, std::string>>& v, size_t n) {
+            std::vector<std::string> o;
+            for (size_t i = 0; i < v.size() && i < n; i++) o.push_back("AS" + v[i].second);
+            return str::join(o, "  ");
+        };
+        if (!up.empty()) res->kv("Upstreams", str::fmt_int((long long)up.size()) + "  \xc2\xb7 top: " + names(up, 8));
+        if (!down.empty()) res->kv("Downstreams", str::fmt_int((long long)down.size()) + "  \xc2\xb7 top: " + names(down, 8));
+        // name the biggest upstreams
+        std::vector<std::string> top;
+        for (size_t i = 0; i < up.size() && i < 5; i++) top.push_back(up[i].second);
+        std::vector<std::string> hn(top.size());
+        parallel_for((int)top.size(), 5, [&](int i) { hn[i] = js(jo(http::get_json(R + "as-overview/data.json?resource=AS" + top[i], 15), "data"), "holder"); });
+        for (size_t i = 0; i < top.size(); i++)
+            if (!hn[i].empty()) res->kv("  AS" + top[i], hn[i], TEXT, "https://bgp.he.net/AS" + top[i]);
+    }
+    res->pivots({{"bgp.he.net", "https://bgp.he.net/AS" + asnum},
+                 {"RIPEstat", "https://stat.ripe.net/app/launchpad/AS" + asnum},
+                 {"PeeringDB", "https://www.peeringdb.com/asn/" + asnum},
+                 {"BGPView", "https://bgpview.io/asn/" + asnum}});
+    return res;
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 13. PGP keys (Ubuntu keyserver index + keys.openpgp.org, no key)
+// ═════════════════════════════════════════════════════════════════════════════
+ResultPtr pgp(const std::string& in, const Opt&) {
+    std::string t = str::trim(unquote(in));
+    auto res = std::make_shared<Result>("pgp", t);
+    banner("PGP keys", t, "public keyservers \xc2\xb7 names, emails, key dates");
+    if (t.size() < 3) {
+        res->note("Give an email address, a name, or a key ID / fingerprint (0x\xe2\x80\xa6).", BAD);
+        return res;
+    }
+    std::string s = t;
+    if (str::starts(str::lower(s), "0x")) s = s.substr(2);
+    bool hexid = s.size() >= 8 && s.find_first_not_of("0123456789abcdefABCDEF ") == npos;
+    if (hexid) s = "0x" + str::replace_all(s, " ", "");
+    http::Resp idx;
+    int vks = 0;
+    {
+        Spinner sp("keyserver.ubuntu.com" + std::string(is_email(t) ? " \xc2\xb7 keys.openpgp.org" : ""));
+        auto f1 = std::async(std::launch::async, [&] { return http::get("https://keyserver.ubuntu.com/pks/lookup?op=index&options=mr&fingerprint=on&search=" + q(s), 25); });
+        auto f2 = std::async(std::launch::async, [&] {
+            if (!is_email(t)) return 0;
+            return http::get("https://keys.openpgp.org/vks/v1/by-email/" + q(t), 20).status;
+        });
+        idx = f1.get(); vks = f2.get();
+    }
+    struct Key { std::string fpr, algo, created, expires, flags; int bits = 0; std::vector<std::string> uids; };
+    std::vector<Key> keys;
+    if (idx.ok()) {
+        for (auto& line : str::split(idx.body, '\n')) {
+            auto f = str::split(str::trim(line), ':');
+            if (f.empty()) continue;
+            auto ts = [](const std::string& x) { return x.empty() ? std::string() : tfmt((time_t)atoll(x.c_str())); };
+            if (f[0] == "pub" && f.size() >= 5) {
+                Key k;
+                k.fpr = f[1];
+                static const std::map<std::string, std::string> AL = {{"1", "RSA"}, {"16", "ElGamal"}, {"17", "DSA"}, {"18", "ECDH"}, {"19", "ECDSA"}, {"22", "EdDSA"}, {"27", "Ed448"}};
+                k.algo = AL.count(f[2]) ? AL.at(f[2]) : "algo " + f[2];
+                k.bits = atoi(f[3].c_str());
+                k.created = ts(f[4]);
+                if (f.size() > 5) k.expires = ts(f[5]);
+                if (f.size() > 6) k.flags = f[6];
+                keys.push_back(k);
+            } else if (f[0] == "uid" && f.size() >= 2 && !keys.empty()) {
+                keys.back().uids.push_back(str::urldec(f[1]));
+            }
+        }
+    }
+    res->section("Keys (" + std::to_string(keys.size()) + ")");
+    if (keys.empty()) res->kv("Result", idx.status == 404 || idx.ok() ? "no public key found" : "keyserver did not answer", DIM);
+    std::set<std::string> emails, names;
+    time_t now = time(nullptr);
+    for (size_t i = 0; i < keys.size() && i < 25; i++) {
+        auto& k = keys[i];
+        std::string state = k.flags.find('r') != npos ? "revoked" : (!k.expires.empty() && parse_iso(k.expires) < now ? "expired" : "valid");
+        std::string sz = k.algo + (k.bits > 0 && k.algo == "RSA" ? " " + std::to_string(k.bits) : "");
+        std::string fp = k.fpr.size() > 16 ? k.fpr.substr(k.fpr.size() - 16) : k.fpr;
+        res->kv(fp, sz + " \xc2\xb7 created " + k.created + (k.expires.empty() ? "" : " \xc2\xb7 expires " + k.expires) + " \xc2\xb7 " + state,
+                state == "valid" ? OK : DIM, "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x" + k.fpr, state == "valid");
+        for (auto& u : k.uids) {
+            res->kv("  user ID", u);
+            for (auto& e : find_emails(u)) emails.insert(str::lower(e));
+            size_t lt = u.find('<');
+            std::string nm = str::trim(lt == npos ? (find_emails(u).empty() ? u : "") : u.substr(0, lt));
+            size_t par = nm.find(" (");
+            if (par != npos) nm = str::trim(nm.substr(0, par));
+            if (nm.size() > 2 && nm.find('@') == npos) names.insert(nm);
+        }
+    }
+    if (keys.size() > 25) res->note("+" + std::to_string(keys.size() - 25) + " more keys on the keyserver.");
+    if (is_email(t)) {
+        res->section("keys.openpgp.org");
+        res->kv("Verified key", vks == 200 ? "yes: the owner confirmed this address by email" : vks == 404 ? "none (the address was never confirmed there)" : "no answer",
+                vks == 200 ? OK : DIM, vks == 200 ? "https://keys.openpgp.org/search?q=" + q(t) : "", vks == 200);
+    }
+    if (!emails.empty() || !names.empty()) {
+        res->section("Identities in the keys");
+        for (auto& e : emails) res->kv("Email", e, ACCENT, "", true);
+        for (auto& n : names) res->kv("Name", n, ACCENT, "", true);
+        res->note("Anyone can upload a key with any name on the Ubuntu keyserver: only keys.openpgp.org checks the address.", DIM);
+    }
+    res->pivots({{"Ubuntu keyserver", "https://keyserver.ubuntu.com/pks/lookup?op=index&fingerprint=on&search=" + q(s)},
+                 {"keys.openpgp.org", "https://keys.openpgp.org/search?q=" + q(t)},
+                 {"Keybase", "https://keybase.io/_/api/1.0/user/lookup.json?" + std::string(is_email(t) ? "email=" : "usernames=") + q(t)}});
+    return res;
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 14. Lookalike domains (typosquatting, DNS only)
+// ═════════════════════════════════════════════════════════════════════════════
+ResultPtr typo(const std::string& in, const Opt&) {
+    std::string t = str::lower(str::trim(unquote(in)));
+    if (str::starts(t, "http://") || str::starts(t, "https://")) { t = t.substr(t.find("://") + 3); t = t.substr(0, t.find('/')); }
+    if (str::starts(t, "www.")) t = t.substr(4);
+    auto res = std::make_shared<Result>("typo", t);
+    banner("Lookalike domains", t, "typos, swapped letters, look-alike characters, other TLDs \xe2\x86\x92 which are registered");
+    std::string base = registrable(t);
+    if (!is_domain(t) || base.empty()) {
+        res->note("Give a domain, e.g. example.com.", BAD);
+        return res;
+    }
+    size_t dot = base.find('.');
+    std::string name = base.substr(0, dot), tld = base.substr(dot);
+    std::vector<std::pair<std::string, std::string>> cand;   // {domain, kind}
+    std::set<std::string> seen{base};
+    auto add = [&](const std::string& n, const std::string& kind, const std::string& tl) {
+        if (n.empty() || n.size() > 63 || n.front() == '-' || n.back() == '-' || n.find("--") != npos) return;
+        if (n.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") != npos) return;
+        std::string d = n + tl;
+        if (seen.insert(d).second) cand.push_back({d, kind});
+    };
+    static const char* KB[] = {"1qaz", "2wsxq", "3edcw", "4rfve", "5tgbr", "6yhnt", "7ujmy", "8ikmu", "9olki", "0plo", "qwas", "wqeasd", "ewrsdf", "rtedfg", "tryfgh",
+                               "ytughj", "uyihjk", "iuojkl", "oipkl", "pol", "aqwszx", "swedazx", "derfsxc", "frtgdcv", "gtyhfvb", "hyujgbn", "jukihnm", "kiolj", "lopk",
+                               "zasx", "xsdzc", "cdfxv", "vfgcb", "bghvn", "nhjbm", "mjkn"};
+    auto near = [&](char c) { for (auto* k : KB) if (k[0] == c) return std::string(k + 1); return std::string(); };
+    static const std::vector<std::pair<std::string, std::string>> GLYPH = {{"o", "0"}, {"l", "1"}, {"i", "1"}, {"i", "l"}, {"l", "i"}, {"m", "rn"}, {"rn", "m"}, {"w", "vv"},
+                                                                          {"vv", "w"}, {"e", "3"}, {"a", "4"}, {"s", "5"}, {"b", "8"}, {"g", "9"}, {"g", "q"}, {"d", "cl"},
+                                                                          {"cl", "d"}, {"nn", "m"}, {"u", "v"}, {"0", "o"}, {"1", "l"}};
+    // ordered roughly by how often each kind is used for phishing
+    for (auto& g : GLYPH)
+        for (size_t p = name.find(g.first); p != npos; p = name.find(g.first, p + 1)) add(name.substr(0, p) + g.second + name.substr(p + g.first.size()), "look-alike", tld);
+    for (size_t i = 0; i < name.size(); i++) add(name.substr(0, i) + name.substr(i + 1), "missing letter", tld);
+    for (size_t i = 0; i + 1 < name.size(); i++) { std::string s = name; std::swap(s[i], s[i + 1]); add(s, "swapped letters", tld); }
+    for (size_t i = 0; i < name.size(); i++) add(name.substr(0, i + 1) + name[i] + name.substr(i + 1), "double letter", tld);
+    for (size_t i = 0; i < name.size(); i++) for (char c : near(name[i])) add(name.substr(0, i) + c + name.substr(i + 1), "wrong key", tld);
+    static const std::string V = "aeiou";
+    for (size_t i = 0; i < name.size(); i++) if (V.find(name[i]) != npos) for (char c : V) if (c != name[i]) add(name.substr(0, i) + c + name.substr(i + 1), "vowel swap", tld);
+    for (size_t i = 1; i < name.size(); i++) add(name.substr(0, i) + "-" + name.substr(i), "hyphen", tld);
+    for (const char* w : {"login", "secure", "account", "support", "verify", "my", "app", "online", "help", "official"}) {
+        add(name + "-" + w, "added word", tld); add(std::string(w) + "-" + name, "added word", tld); add(name + w, "added word", tld);
+    }
+    for (const char* tl : {".com", ".net", ".org", ".co", ".io", ".info", ".app", ".xyz", ".online", ".site", ".shop", ".se", ".eu", ".de", ".uk", ".us", ".me", ".top", ".live", ".support"})
+        if (tld != tl) add(name, "other TLD", tl);
+    if (tld != ".com" && tld.find('.', 1) != npos) add(name, "other TLD", ".com");
+    for (size_t i = 0; i < name.size(); i++) for (char c = 'a'; c <= 'z'; c++) add(name.substr(0, i) + c + name.substr(i), "extra letter", tld);
+    const size_t CAP = 600;
+    if (cand.size() > CAP) cand.resize(CAP);
+    struct Hit { std::string d, kind; std::vector<std::string> ns, a, mx; };
+    std::vector<Hit> hits(cand.size());
+    std::atomic<int> done{0}, failed{0};
+    {
+        Spinner sp("checking " + str::fmt_int((long long)cand.size()) + " look-alikes in DNS");
+        parallel_for((int)cand.size(), 32, [&](int i) {
+            bool ok = true;
+            auto ns = http::dns(cand[i].first, "NS", &ok);
+            if (!ok) failed++;
+            if (!ns.empty()) {
+                hits[i].ns = ns;
+                hits[i].a = http::dns(cand[i].first, "A");
+                hits[i].mx = http::dns(cand[i].first, "MX");
+            }
+            hits[i].d = cand[i].first; hits[i].kind = cand[i].second;
+            int n = ++done;
+            if (n % 25 == 0) sp.update("checked " + std::to_string(n) + " of " + std::to_string(cand.size()));
+        });
+    }
+    std::vector<Hit*> reg;
+    for (auto& h : hits) if (!h.ns.empty()) reg.push_back(&h);
+    // ones that can send or receive mail and resolve come first: those are the ones phishing uses
+    std::stable_sort(reg.begin(), reg.end(), [](Hit* x, Hit* y) { return (!x->mx.empty()) * 2 + !x->a.empty() > (!y->mx.empty()) * 2 + !y->a.empty(); });
+    res->section("Summary");
+    res->kv("Original", base, ACCENT, "https://" + base);
+    res->kv("Checked", str::fmt_int((long long)cand.size()) + " look-alikes");
+    res->kv("Registered", str::fmt_int((long long)reg.size()), reg.empty() ? OK : WARN);
+    int withmx = 0;
+    for (auto* h : reg) withmx += !h->mx.empty();
+    if (withmx) res->kv("With mail servers", std::to_string(withmx) + "  (can send or receive email as the look-alike)", BAD);
+    if (failed > (int)cand.size() / 4) res->note("Many DNS lookups failed: the list may be incomplete. Try again later.", WARN);
+    res->section("Registered look-alikes");
+    if (reg.empty()) res->kv("Result", "none of the checked look-alikes is registered", OK);
+    for (size_t i = 0; i < reg.size() && i < 80; i++) {
+        auto* h = reg[i];
+        std::string ns = h->ns[0];
+        if (!ns.empty() && ns.back() == '.') ns.pop_back();
+        std::string mx = h->mx.empty() ? "" : h->mx[0].substr(h->mx[0].find(' ') == npos ? 0 : h->mx[0].find(' ') + 1);
+        if (!mx.empty() && mx.back() == '.') mx.pop_back();
+        bool parked = str::icontains(ns, "park") || str::icontains(ns, "sedo") || str::icontains(ns, "bodis") || str::icontains(ns, "above.com") || str::icontains(ns, "dan.com") || str::icontains(ns, "abovedomains") || str::icontains(ns, "afternic");
+        res->kv(h->d, pad(h->kind, 16) + (h->a.empty() ? "no website" : h->a[0]) + (mx.empty() ? "" : " \xc2\xb7 mail " + mx) + " \xc2\xb7 NS " + ns + (parked ? " (parked)" : ""),
+                !h->mx.empty() ? BAD : (!h->a.empty() ? WARN : DIM), "https://" + h->d, !h->a.empty() || !h->mx.empty());
+    }
+    if (reg.size() > 80) res->note("+" + std::to_string(reg.size() - 80) + " more.");
+    if (!reg.empty()) res->note("Registered does not mean malicious: many are owned by the brand itself, parked, or for sale. Open the Domain module on any of them for WHOIS and certificates.", DIM);
+    res->pivots({{"dnstwist (web)", "https://dnstwist.it/"}, {"crt.sh look-alike certs", "https://crt.sh/?q=%25" + q(name) + "%25"},
+                 {"urlscan.io", "https://urlscan.io/search/#" + q(name)}});
+    return res;
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 15. File hash lookup (CIRCL hashlookup, no key)
+// ═════════════════════════════════════════════════════════════════════════════
+ResultPtr hashlookup(const std::string& in, const Opt&) {
+    std::string t = str::trim(unquote(in));
+    std::string fname, h;
+    if (t.size() > 3 && fsx::is_file(t)) {
+        fname = t;
+        std::string data;
+        { Spinner sp("hashing " + fsx::basename(t)); data = fsx::read(t); }
+        h = str::upper(hashing::sha1(data));
+    } else {
+        h = str::upper(str::replace_all(t, " ", ""));
+    }
+    auto res = std::make_shared<Result>("hash", fname.empty() ? h : fsx::basename(fname));
+    banner("File hash lookup", fname.empty() ? h : fsx::basename(fname), "known software (NSRL & distros) \xc2\xb7 malware databases");
+    std::string type = h.size() == 32 ? "md5" : h.size() == 40 ? "sha1" : h.size() == 64 ? "sha256" : "";
+    if (type.empty() || h.find_first_not_of("0123456789ABCDEF") != npos) {
+        res->note("Give an MD5, SHA-1 or SHA-256 hash, or drag a file here.", BAD);
+        return res;
+    }
+    json J;
+    int st = 0;
+    {
+        Spinner sp("CIRCL hashlookup");
+        auto r = http::get("https://hashlookup.circl.lu/lookup/" + type + "/" + h, 20, 200'000, {{"Accept", "application/json"}});
+        st = r.status;
+        try { J = json::parse(r.body); } catch (...) {}
+    }
+    res->section("Hash");
+    res->kv(str::upper(type), h, ACCENT, "", true);
+    if (!fname.empty()) res->kv("File", fname);
+    res->section("Known-file database (CIRCL)");
+    if (st == 200 && J.is_object()) {
+        res->kv("Status", "KNOWN: listed in a database of published software", OK, "https://hashlookup.circl.lu/lookup/" + type + "/" + h, true);
+        if (!js(J, "FileName").empty()) res->kv("File name", js(J, "FileName"));
+        if (!js(J, "FileSize").empty()) res->kv("Size", str::fmt_int(atoll(js(J, "FileSize").c_str())) + " bytes");
+        auto& pc = jo(J, "ProductCode");
+        if (pc.is_object()) {
+            std::string p = js(pc, "ProductName") + (js(pc, "ProductVersion").empty() ? "" : " " + js(pc, "ProductVersion"));
+            if (!str::trim(p).empty()) res->kv("Product", p);
+            if (!js(pc, "MfgCode").empty() && !js(pc, "ApplicationType").empty()) res->kv("Type", js(pc, "ApplicationType"));
+        }
+        if (!js(J, "PackageName").empty()) res->kv("Package", js(J, "PackageName") + " " + js(J, "PackageVersion"));
+        if (!js(J, "source").empty()) res->kv("Source", js(J, "source"));
+        if (!js(J, "hashlookup:trust").empty()) res->kv("Trust", js(J, "hashlookup:trust") + " / 100 (50 = neutral, higher = seen in more trusted sources)");
+        for (const char* k : {"MD5", "SHA-1", "SHA-256"}) if (!js(J, k).empty() && str::upper(js(J, k)) != h) res->kv(k, js(J, k), TEXT, "", true);
+        auto& parents = jo(J, "parents");
+        if (parents.is_array() && !parents.empty()) {
+            res->kv("Found in", std::to_string(parents.size()) + " package(s)");
+            for (size_t i = 0; i < parents.size() && i < 5; i++) res->kv("  package", js(parents[i], "FileName") + " " + js(parents[i], "PackageName"));
+        }
+    } else if (st == 404) {
+        res->kv("Status", "unknown: not in the known-software set (normal for documents, photos and new or custom files)", DIM);
+    } else {
+        res->kv("Status", "no answer from CIRCL", WARN);
+    }
+    res->note("Known files are good for ruling things out. For malware verdicts, open Threat intel (TI) with this hash, or the links below.", DIM);
+    res->pivots({{"VirusTotal", "https://www.virustotal.com/gui/search/" + h}, {"MalwareBazaar", "https://bazaar.abuse.ch/browse.php?search=" + std::string(type == "sha256" ? "sha256%3A" : type == "md5" ? "md5%3A" : "sha1%3A") + h},
+                 {"Hybrid Analysis", "https://www.hybrid-analysis.com/search?query=" + h}, {"CIRCL hashlookup", "https://hashlookup.circl.lu/lookup/" + type + "/" + h}});
     return res;
 }
 
