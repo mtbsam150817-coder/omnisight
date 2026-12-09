@@ -12,7 +12,7 @@
 // match what the manifest says before anything is written over the installed program.
 #include "update.hpp"
 
-#include <windows.h>
+#include "platform.hpp"
 
 #include <atomic>
 #include <cctype>
@@ -38,6 +38,7 @@ std::atomic<bool> g_running{false};
 std::string app(const std::string& rel) { return fsx::join(fsx::app_dir(), rel); }
 std::string state_path() { return app("data\\update_state.json"); }
 
+#ifdef _WIN32
 std::string exe_path() {
     wchar_t buf[MAX_PATH * 2];
     DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH * 2);
@@ -55,6 +56,8 @@ std::wstring wide(const std::string& s) {
     return w;
 }
 
+#endif
+
 std::vector<int> parts(const std::string& v) {
     std::vector<int> out;
     std::string cur;
@@ -71,7 +74,7 @@ std::vector<int> parts(const std::string& v) {
     return out;
 }
 
-std::string hex_sha256(const std::string& data) {
+[[maybe_unused]] std::string hex_sha256(const std::string& data) {
     std::string raw = hashing::sha256(data);
     if (raw.size() == 64) return str::lower(raw);   // already hex
     static const char* H = "0123456789abcdef";
@@ -179,6 +182,16 @@ bool check(Release& out, std::string& err) {
     return true;
 }
 
+#ifndef _WIN32
+// Linux: releases carry the Windows program, and the package manager owns this one. Say how.
+bool install(const Release& r, std::string& err) {
+    (void)r;
+    err = "on Linux OMNISIGHT is updated by your package manager (Gentoo: emerge --sync, then emerge -u net-analyzer/omnisight) "
+          "or by rebuilding from source (git pull && make)";
+    return false;
+}
+void sweep() {}
+#else
 bool install(const Release& r, std::string& err) {
     err.clear();
     std::lock_guard<std::mutex> one_at_a_time(g_install_mx);
@@ -269,12 +282,17 @@ void sweep() {
     }
 }
 
+#endif
+
 std::string ready() {
     std::lock_guard<std::mutex> g(g_mx);
     return g_ready;
 }
 
 void begin_background_check() {
+#ifndef _WIN32
+    return;   // nothing to fetch: see install()
+#endif
     if (!CONF.auto_update || source().empty()) return;
     if (g_running.exchange(true)) return;
     std::thread([] {

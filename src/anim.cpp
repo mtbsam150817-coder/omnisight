@@ -13,7 +13,7 @@
 #include <random>
 #include <thread>
 #ifdef _WIN32
-#include <windows.h>
+#include "platform.hpp"
 #endif
 
 #include "common.hpp"

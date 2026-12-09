@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<name>mtbsam150817-coder</name>
+	</maintainer>
+	<use>
+		<flag name="webp">Decode WebP satellite and profile pictures with <pkg>media-libs/libwebp</pkg></flag>
+	</use>
+	<upstream>
+		<remote-id type="github">mtbsam150817-coder/omnisight</remote-id>
+	</upstream>
+</pkgmetadata>

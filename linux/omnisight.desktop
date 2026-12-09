@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OMNISIGHT
+GenericName=OSINT Toolkit
+Comment=Terminal open-source intelligence toolkit
+Exec=omnisight
+Icon=omnisight
+Terminal=true
+Categories=Network;Security;Utility;
+Keywords=osint;recon;username;whois;dns;

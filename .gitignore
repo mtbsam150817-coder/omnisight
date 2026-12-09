@@ -5,6 +5,7 @@ release/
 *.exe.old
 *.exe.new
 *.o
+/omnisight
 
 # generated at release time by release.bat
 src/version_gen.hpp

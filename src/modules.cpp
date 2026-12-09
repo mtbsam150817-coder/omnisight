@@ -1,8 +1,10 @@
 // OMNISIGHT v2 — core search modules (each merges what many single-purpose tools do).
 #include "modules.hpp"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
+#include "platform.hpp"
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -1912,14 +1914,17 @@ static std::string magic(const std::string& d) {
 
 // What was typed or dropped: Windows Terminal turns a drag-and-drop into paths, each quoted when
 // it holds a space, several separated by spaces. A folder means the pictures in it.
+#ifdef _WIN32
 static std::wstring wide(const std::string& s) {
     int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
     std::wstring w(n > 0 ? n - 1 : 0, L'\0');
     if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &w[0], n);
     return w;
 }
+#endif
 static std::vector<std::string> dropped_items(const std::string& in) {
     std::string t = str::trim(in);
+#ifdef _WIN32
     auto is_dir = [](const std::string& d) {
         DWORD a = GetFileAttributesW(wide(d).c_str());
         return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
@@ -1941,6 +1946,26 @@ static std::vector<std::string> dropped_items(const std::string& in) {
         FindClose(h);
         return out;
     };
+#else
+    auto is_dir = [](const std::string& d) {
+        struct stat st{};
+        return stat(d.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+    };
+    auto pictures_in = [](const std::string& dir) {
+        std::vector<std::string> out;
+        for (const std::string& name : plat::list_dir(dir)) {
+            std::string full = fsx::join(dir, name), l = str::lower(name);
+            if (!fsx::is_file(full)) continue;
+            for (const char* e : {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic"})
+                if (str::ends(l, e)) { out.push_back(full); break; }
+            if (out.size() >= 25) break;
+        }
+        return out;
+    };
+    // terminals hand over dropped files as file:// URIs, or as paths with shell quoting
+    if (str::starts(t, "file://")) t = str::urldec(t.substr(7));
+    if (t.size() > 1 && t.front() == '\'' && t.back() == '\'' && t.find('\'', 1) == t.size() - 1) t = t.substr(1, t.size() - 2);
+#endif
     std::vector<std::string> items;
     std::string whole = t.size() > 1 && t.front() == '"' && t.back() == '"' && t.find('"', 1) == t.size() - 1 ? t.substr(1, t.size() - 2) : t;
     if (fsx::is_file(whole) || str::starts(str::lower(whole), "http")) return {whole};   // one path, spaces and all

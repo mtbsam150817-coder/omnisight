@@ -1,7 +1,7 @@
 // OMNISIGHT v3 — case files (data\cases\*.json). The board itself lives in board.cpp.
 #include "case.hpp"
 
-#include <windows.h>
+#include "platform.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -114,7 +114,11 @@ void save_locked() {
               {"links", lk}, {"notes", nt}, {"pos", pos}, {"hidden", CUR.hidden}, {"pinned", CUR.pinned}};
     std::string tmp = path_of(CUR.slug) + ".tmp";
     if (fsx::write(tmp, j.dump(1, ' ', false, json::error_handler_t::replace)))
+        #ifdef _WIN32
         MoveFileExA(tmp.c_str(), path_of(CUR.slug).c_str(), MOVEFILE_REPLACE_EXISTING);
+#else
+        plat::rename_file(tmp, path_of(CUR.slug));
+#endif
     fsx::write(current_file(), CUR.slug);
 }
 
@@ -182,12 +186,22 @@ void save() {
 
 std::vector<Info> list() {
     std::vector<Info> out;
+    std::vector<std::string> names;
+#ifdef _WIN32
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(fsx::join(cases_dir(), "*.json").c_str(), &fd);
     if (h != INVALID_HANDLE_VALUE) {
-        do {
-            std::string slug = fd.cFileName;
-            slug = slug.substr(0, slug.size() - 5);
+        do names.push_back(fd.cFileName);
+        while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+#else
+    for (const std::string& n : plat::list_dir(cases_dir()))
+        if (str::ends(n, ".json")) names.push_back(n);
+#endif
+    {
+        for (const std::string& name : names) {
+            std::string slug = name.substr(0, name.size() - 5);
             json j = json::parse(fsx::read(path_of(slug)), nullptr, false);
             if (!j.is_object() || !j.contains("omnisight_case")) continue;
             Info i;
@@ -201,8 +215,7 @@ std::vector<Info> list() {
             }
             if (j.contains("notes") && j["notes"].is_array()) i.notes = (int)j["notes"].size();
             out.push_back(i);
-        } while (FindNextFileA(h, &fd));
-        FindClose(h);
+        }
     }
     {
         std::lock_guard<std::mutex> g(MX);   // the open case, even before its first save
@@ -259,7 +272,11 @@ bool remove(const std::string& slug) {
     std::string bin = fsx::join(cases_dir(), "deleted");
     fsx::mkdirs(bin);
     std::string to = fsx::join(bin, slug + "-" + str::now_stamp() + ".json");
+#ifdef _WIN32
     if (!MoveFileExA(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) return false;
+#else
+    if (!plat::rename_file(from, to)) return false;
+#endif
     std::lock_guard<std::mutex> g(MX);
     if (CUR.slug == slug) {   // the open case went: start a fresh one
         LOADED = true;
@@ -267,7 +284,11 @@ bool remove(const std::string& slug) {
         CUR.name = pretty_today();
         CUR.slug = slugify(CUR.name);
         CUR.created = str::now_iso();
+#ifdef _WIN32
         DeleteFileA(current_file().c_str());
+#else
+        plat::remove_file(current_file());
+#endif
     }
     return true;
 }

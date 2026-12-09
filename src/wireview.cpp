@@ -4,7 +4,7 @@
 // Dissection is Wireshark's own: sharkd (shipped with Wireshark) answers JSON requests for the packet
 // list, display filters, the protocol tree, raw bytes and stream following. Live captures stream their
 // rows from tshark while it writes the capture file, so packets appear the moment they arrive.
-#include <windows.h>
+#include "platform.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -22,12 +22,15 @@ using namespace ui;
 namespace mod {
 namespace {
 
+#ifdef _WIN32
 std::wstring widen(const std::string& s) {
     int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
     std::wstring w((size_t)n, L'\0');
     MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], n);
     return w;
 }
+
+#endif
 
 std::string b64_decode(const std::string& in) {
     static int T[256];
@@ -50,6 +53,7 @@ std::string b64_decode(const std::string& in) {
 }
 
 // ── a child process with pipes; the whole tree dies with the job ─────────────
+#ifdef _WIN32
 struct Proc {
     HANDLE hp = nullptr, in_w = nullptr, out_r = nullptr, job = nullptr;
     std::string buf;
@@ -105,6 +109,7 @@ struct Proc {
         }
     }
     bool alive() const { return hp && WaitForSingleObject(hp, 0) == WAIT_TIMEOUT; }
+    bool started() const { return hp != nullptr; }
     void kill() {
         if (job) { TerminateJobObject(job, 0); CloseHandle(job); job = nullptr; }
         if (in_w) { CloseHandle(in_w); in_w = nullptr; }
@@ -113,6 +118,71 @@ struct Proc {
     }
     ~Proc() { kill(); }
 };
+
+#else
+struct Proc {   // POSIX: its own process group, stopped with it (and when OMNISIGHT exits)
+    long pid = -1;
+    int in_w = -1, out_r = -1;
+    std::string buf;
+    bool start(const std::string& cmd) {
+        int in[2], out[2];
+        if (pipe2(in, O_CLOEXEC) != 0) return false;
+        if (pipe2(out, O_CLOEXEC) != 0) {
+            close(in[0]);
+            close(in[1]);
+            return false;
+        }
+        pid = plat::spawn_argv(plat::split_cmdline(cmd), "", in[0], out[1], -1, true);
+        close(in[0]);
+        close(out[1]);
+        if (pid < 0) {
+            close(in[1]);
+            close(out[0]);
+            return false;
+        }
+        in_w = in[1];
+        out_r = out[0];
+        return true;
+    }
+    bool write_line(const std::string& s) {
+        std::string l = s + "\n";
+        size_t off = 0;
+        while (in_w >= 0 && off < l.size()) {
+            ssize_t w = ::write(in_w, l.data() + off, l.size() - off);
+            if (w < 0 && errno == EINTR) continue;
+            if (w <= 0) return false;
+            off += (size_t)w;
+        }
+        return in_w >= 0;
+    }
+    bool read_line(std::string& line) {   // blocking
+        for (;;) {
+            size_t p = buf.find('\n');
+            if (p != std::string::npos) {
+                line = buf.substr(0, p);
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                buf.erase(0, p + 1);
+                return true;
+            }
+            char tmp[65536];
+            if (out_r < 0) return false;
+            ssize_t got = ::read(out_r, tmp, sizeof tmp);
+            if (got < 0 && errno == EINTR) continue;
+            if (got <= 0) return false;
+            buf.append(tmp, (size_t)got);
+        }
+    }
+    bool alive() const { return pid > 0 && plat::running(pid); }
+    bool started() const { return pid > 0; }
+    void kill() {
+        if (in_w >= 0) { close(in_w); in_w = -1; }
+        if (pid > 0) { plat::stop(pid, 2000); pid = -1; }
+        if (out_r >= 0) { close(out_r); out_r = -1; }
+    }
+    ~Proc() { kill(); }
+};
+
+#endif
 
 // ── sharkd: Wireshark's dissection engine over JSON-RPC ──────────────────────
 struct Sharkd {
@@ -257,7 +327,7 @@ struct Wire {
         });
     }
     void stop_capture() {
-        if (!capturing && !cap.hp) return;
+        if (!capturing && !cap.started()) return;
         cap.kill();
         capturing = false;
         if (cap_reader.joinable()) cap_reader.join();
@@ -647,7 +717,12 @@ struct Wire {
 // The interactive view. `iface` set: live capture into `file`. Returns false if sharkd is missing.
 bool wire_view(const std::string& tshark, const std::string& file, const std::string& iface, const std::string& iface_label) {
     size_t slash = tshark.find_last_of("\\/");
+#ifdef _WIN32
     std::string sharkd = fsx::join(slash == std::string::npos ? std::string(".") : tshark.substr(0, slash), "sharkd.exe");
+#else
+    std::string sharkd = fsx::join(slash == std::string::npos ? std::string(".") : tshark.substr(0, slash), "sharkd");
+    if (!fsx::is_file(sharkd)) sharkd = fsx::find_on_path("sharkd");   // Gentoo: net-analyzer/wireshark[sharkd]
+#endif
     if (!fsx::is_file(sharkd) || !console_input()) return false;
     Wire V;
     V.tshark = tshark;

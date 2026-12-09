@@ -1,8 +1,13 @@
 // OMNISIGHT v2 — fixed thread pool. Workers get an 8 MB stack (std::regex is recursive).
 #pragma once
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <pthread.h>
+#endif
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -14,8 +19,17 @@ public:
     explicit Pool(int n) {
         n = n < 1 ? 1 : n;
         for (int i = 0; i < n; i++) {
+#ifdef _WIN32
             HANDLE h = CreateThread(nullptr, 8 << 20, &Pool::entry, this, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
             if (h) threads_.push_back(h);
+#else
+            pthread_attr_t a;
+            pthread_attr_init(&a);
+            pthread_attr_setstacksize(&a, 8 << 20);
+            pthread_t t;
+            if (pthread_create(&t, &a, &Pool::entry, this) == 0) threads_.push_back(t);
+            pthread_attr_destroy(&a);
+#endif
         }
     }
     ~Pool() {
@@ -24,10 +38,14 @@ public:
             stop_ = true;
         }
         cv_.notify_all();
+#ifdef _WIN32
         for (HANDLE h : threads_) {
             WaitForSingleObject(h, INFINITE);
             CloseHandle(h);
         }
+#else
+        for (pthread_t t : threads_) pthread_join(t, nullptr);
+#endif
     }
     void submit(std::function<void()> f) {
         {
@@ -57,10 +75,17 @@ public:
     }
 
 private:
+#ifdef _WIN32
     static DWORD WINAPI entry(LPVOID p) {
         static_cast<Pool*>(p)->loop();
         return 0;
     }
+#else
+    static void* entry(void* p) {
+        static_cast<Pool*>(p)->loop();
+        return nullptr;
+    }
+#endif
     void loop() {
         for (;;) {
             std::function<void()> f;
@@ -82,7 +107,11 @@ private:
             done_cv_.notify_all();
         }
     }
+#ifdef _WIN32
     std::vector<HANDLE> threads_;
+#else
+    std::vector<pthread_t> threads_;
+#endif
     std::deque<std::function<void()>> q_;
     std::mutex mx_;
     std::condition_variable cv_, done_cv_;

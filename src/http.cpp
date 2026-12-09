@@ -1,25 +1,32 @@
 // OMNISIGHT v2 — WinHTTP client.
 #include "http.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <winhttp.h>
+#else
+#include <curl/curl.h>
+#endif
 
 #include <chrono>
 #include <mutex>
 
 #include "common.hpp"
 
+#ifdef _WIN32
 #ifndef WINHTTP_OPTION_DECOMPRESSION
 #define WINHTTP_OPTION_DECOMPRESSION 118
 #endif
 #ifndef WINHTTP_DECOMPRESSION_FLAG_ALL
 #define WINHTTP_DECOMPRESSION_FLAG_ALL 3
 #endif
+#endif
 
 namespace http {
 
 Settings SETTINGS;
 
+#ifdef _WIN32
 static const wchar_t* UA =
     L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
@@ -78,6 +85,8 @@ void reset_sessions() {
     g_session_proxy = "\x01";
 }
 
+#endif
+
 // Percent-encode spaces and non-ASCII bytes so WinHttpCrackUrl accepts the URL.
 static std::string sanitize(const std::string& u) {
     static const char* hex = "0123456789ABCDEF";
@@ -94,6 +103,7 @@ static std::string sanitize(const std::string& u) {
     return o;
 }
 
+#ifdef _WIN32
 static std::string err_text(DWORD e) {
     switch (e) {
         case ERROR_WINHTTP_TIMEOUT: return "timed out";
@@ -109,6 +119,8 @@ static std::string err_text(DWORD e) {
     }
 }
 
+#endif
+
 json Resp::js() const { return json::parse(body, nullptr, false); }
 
 std::string Resp::header(const std::string& k) const {
@@ -116,6 +128,7 @@ std::string Resp::header(const std::string& k) const {
     return it == headers.end() ? "" : it->second;
 }
 
+#ifdef _WIN32
 Resp request(const Req& rq) {
     Resp r;
     r.url = rq.url;
@@ -239,6 +252,202 @@ Resp request(const Req& rq) {
     WinHttpCloseHandle(con);
     return r;
 }
+
+#else
+// ── libcurl (Linux and other POSIX systems) ──────────────────────────────────
+// Same behaviour as the WinHTTP client: the system's CA store, the proxy from Settings (or the
+// usual http_proxy/https_proxy variables), gzip/deflate/br, redirects on request, no cookies,
+// and a body read that stops at `limit` bytes or a time budget, keeping what arrived.
+static const char* UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+void reset_sessions() {}   // the proxy is read on every request
+
+namespace {
+struct Xfer {
+    Resp* r;
+    size_t limit;
+    bool cut = false;              // we stopped reading on purpose (limit reached)
+    std::chrono::steady_clock::time_point body_start{};
+    bool body_started = false;
+    double budget = 25;
+    bool over_budget = false;
+};
+
+size_t on_body(char* p, size_t sz, size_t n, void* ud) {
+    Xfer* x = (Xfer*)ud;
+    size_t len = sz * n;
+    if (!x->body_started) {
+        x->body_started = true;
+        x->body_start = std::chrono::steady_clock::now();
+    }
+    size_t room = x->limit > x->r->body.size() ? x->limit - x->r->body.size() : 0;
+    x->r->body.append(p, std::min(len, room));
+    if (x->r->body.size() >= x->limit) {
+        x->cut = true;
+        return 0;   // stop the transfer: we have all we wanted
+    }
+    if (std::chrono::duration<double>(std::chrono::steady_clock::now() - x->body_start).count() > x->budget) {
+        x->over_budget = true;
+        return 0;
+    }
+    return len;
+}
+
+size_t on_header(char* p, size_t sz, size_t n, void* ud) {
+    Xfer* x = (Xfer*)ud;
+    size_t len = sz * n;
+    std::string line(p, len);
+    if (str::starts(line, "HTTP/")) {   // a new response (after a redirect or 100 Continue): start over
+        x->r->headers.clear();
+        return len;
+    }
+    size_t c = line.find(':');
+    if (c == std::string::npos) return len;
+    std::string k = str::lower(str::trim(line.substr(0, c)));
+    std::string v = str::trim(line.substr(c + 1));
+    auto it = x->r->headers.find(k);
+    if (it == x->r->headers.end()) x->r->headers[k] = v;
+    else if (k == "set-cookie") it->second += "; " + v;
+    return len;
+}
+
+std::string curl_err(CURLcode e) {
+    switch (e) {
+        case CURLE_OPERATION_TIMEDOUT: return "timed out";
+        case CURLE_COULDNT_RESOLVE_HOST: return "host not found";
+        case CURLE_COULDNT_RESOLVE_PROXY: return "proxy not found";
+        case CURLE_COULDNT_CONNECT: return "cannot connect";
+        case CURLE_SEND_ERROR:
+        case CURLE_RECV_ERROR:
+        case CURLE_GOT_NOTHING: return "connection reset";
+        case CURLE_PEER_FAILED_VERIFICATION:
+        case CURLE_SSL_CONNECT_ERROR:
+        case CURLE_SSL_CERTPROBLEM:
+        case CURLE_SSL_CACERT_BADFILE: return "TLS certificate rejected";
+        case CURLE_URL_MALFORMAT: return "invalid URL";
+        case CURLE_UNSUPPORTED_PROTOCOL: return "unsupported scheme";
+        case CURLE_TOO_MANY_REDIRECTS: return "redirect failed";
+        case CURLE_WEIRD_SERVER_REPLY: return "invalid server response";
+        default: return std::string("network error: ") + curl_easy_strerror(e);
+    }
+}
+
+CURL* handle() {   // one per thread, so connections and TLS sessions are reused
+    static std::once_flag once;
+    std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
+    thread_local struct H {
+        CURL* c = curl_easy_init();
+        ~H() {
+            if (c) curl_easy_cleanup(c);
+        }
+    } h;
+    if (h.c) curl_easy_reset(h.c);
+    return h.c;
+}
+}  // namespace
+
+Resp request(const Req& rq) {
+    Resp r;
+    r.url = rq.url;
+    std::string url = sanitize(rq.url);
+    std::string scheme = str::lower(url.substr(0, url.find("://")));
+    if (url.find("://") == std::string::npos || (scheme != "http" && scheme != "https")) {
+        r.error = url.find("://") == std::string::npos ? "invalid URL" : "unsupported scheme";
+        return r;
+    }
+    CURL* c = handle();
+    if (!c) {
+        r.error = "libcurl unavailable";
+        return r;
+    }
+    int to = (rq.timeout > 0 ? rq.timeout : SETTINGS.timeout) * 1000;
+    Xfer x{&r, rq.limit};
+    x.budget = std::max(5.0, to / 1000.0 * 2.5);
+
+    curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+#if LIBCURL_VERSION_NUM >= 0x075500
+    curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "http,https");
+    curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+#else
+    curl_easy_setopt(c, CURLOPT_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
+    curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
+#endif
+    curl_easy_setopt(c, CURLOPT_SSLVERSION, (long)CURL_SSLVERSION_TLSv1_2);
+    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, rq.follow ? 1L : 0L);
+    curl_easy_setopt(c, CURLOPT_MAXREDIRS, 20L);
+    curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");   // everything this libcurl can decode
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, (long)to);
+    curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, (long)(to * 2 + x.budget * 1000));
+    curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L);   // nothing at all for `to` seconds: give up
+    curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, (long)std::max(1, to / 1000));
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, on_body);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, &x);
+    curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, on_header);
+    curl_easy_setopt(c, CURLOPT_HEADERDATA, &x);
+    if (!SETTINGS.proxy.empty()) {
+        curl_easy_setopt(c, CURLOPT_PROXY, SETTINGS.proxy.c_str());
+        curl_easy_setopt(c, CURLOPT_NOPROXY, "localhost,127.0.0.1,::1");
+    }
+
+    std::string method = str::upper(rq.method);
+    if (method == "HEAD") curl_easy_setopt(c, CURLOPT_NOBODY, 1L);
+    else if (method == "POST") {
+        curl_easy_setopt(c, CURLOPT_POST, 1L);
+        curl_easy_setopt(c, CURLOPT_POSTFIELDS, rq.body.data());
+        curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)rq.body.size());
+    } else if (method != "GET") {
+        curl_easy_setopt(c, CURLOPT_CUSTOMREQUEST, method.c_str());
+        if (!rq.body.empty()) {
+            curl_easy_setopt(c, CURLOPT_POSTFIELDS, rq.body.data());
+            curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)rq.body.size());
+        }
+    }
+
+    bool has_accept = false, has_lang = false, has_ctype = false;
+    std::string ua = UA;
+    curl_slist* hl = nullptr;
+    for (auto& h : rq.headers) {
+        std::string k = str::lower(h.first);
+        if (k == "accept") has_accept = true;
+        if (k == "accept-language") has_lang = true;
+        if (k == "content-type") has_ctype = true;
+        if (k == "accept-encoding" || k == "content-length" || k == "host") continue;
+        if (k == "user-agent") {
+            ua = h.second;
+            continue;
+        }
+        hl = curl_slist_append(hl, (h.first + ": " + h.second).c_str());
+    }
+    if (!has_accept) hl = curl_slist_append(hl, "Accept: */*");
+    if (!has_lang) hl = curl_slist_append(hl, "Accept-Language: en-US,en;q=0.8");
+    if (!has_ctype && !rq.body.empty()) hl = curl_slist_append(hl, "Content-Type:");   // as WinHTTP: none unless asked
+    hl = curl_slist_append(hl, "Expect:");
+    curl_easy_setopt(c, CURLOPT_USERAGENT, ua.c_str());
+    curl_easy_setopt(c, CURLOPT_HTTPHEADER, hl);
+
+    CURLcode rc = curl_easy_perform(c);
+    long code = 0;
+    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
+    char* eff = nullptr;
+    if (curl_easy_getinfo(c, CURLINFO_EFFECTIVE_URL, &eff) == CURLE_OK && eff) r.url = eff;
+    curl_slist_free_all(hl);
+
+    bool partial_ok = (rc == CURLE_WRITE_ERROR && (x.cut || x.over_budget)) || (rc == CURLE_OPERATION_TIMEDOUT && x.body_started) ||
+                      ((rc == CURLE_PARTIAL_FILE || rc == CURLE_RECV_ERROR) && x.body_started);
+    if (rc != CURLE_OK && !partial_ok) {
+        r.status = 0;
+        r.error = curl_err(rc);
+        r.body.clear();
+        r.headers.clear();
+        return r;
+    }
+    r.status = (int)code;
+    if (r.body.size() > rq.limit) r.body.resize(rq.limit);
+    return r;
+}
+
+#endif
 
 Resp get(const std::string& url, int timeout, size_t limit, const std::vector<std::pair<std::string, std::string>>& headers) {
     Req r;
