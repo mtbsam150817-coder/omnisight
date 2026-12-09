@@ -191,7 +191,7 @@ You can also run `./omnisight` straight from the checkout. It then keeps its dat
 
 ### Differences from Windows
 
-- **No self-update.** Update with `emerge` (or `git pull && make`).
+- **Self-update works the same as on Windows** for a copy you own (the release download, or a source checkout): `/upgrade` and the background check fetch `omnisight-linux-x86_64` from the latest GitHub release, verify its SHA-256 and swap it in. A copy installed by `emerge` into `/usr/bin` is left to the package manager.
 - **Packet capture** needs `net-analyzer/wireshark[sharkd]`, and your user must be in the `pcap` group.
 - **`--window`** opens the page in Chromium, Chrome, Brave, Edge or Vivaldi as an app window, and falls back to your default browser through `xdg-open`.
 - **Clipboard** uses `wl-copy`/`wl-paste`, `xclip` or `xsel`, and falls back to the terminal's OSC 52.

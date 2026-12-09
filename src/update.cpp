@@ -21,6 +21,10 @@
 #include <string>
 #include <thread>
 #include <vector>
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include "common.hpp"
 #include "http.hpp"
@@ -86,6 +90,13 @@ std::vector<int> parts(const std::string& v) {
     return out;
 }
 
+// The release file this build updates itself from.
+#ifdef _WIN32
+const char* const ASSET = "omnisight.exe";
+#else
+const char* const ASSET = "omnisight-linux-x86_64";
+#endif
+
 // Pull a release out of the GitHub API answer.
 bool from_github(const std::string& repo, Release& out, std::string& err) {
     std::vector<std::pair<std::string, std::string>> h{{"Accept", "application/vnd.github+json"},
@@ -104,11 +115,11 @@ bool from_github(const std::string& repo, Release& out, std::string& err) {
             if (!a.is_object() || !a.contains("name") || !a["name"].is_string()) continue;
             if (!a.contains("browser_download_url") || !a["browser_download_url"].is_string()) continue;
             std::string name = str::lower(a["name"].get<std::string>()), link = a["browser_download_url"].get<std::string>();
-            if (name == "omnisight.exe") out.url = link;
-            if (name == "omnisight.exe.sha256") sha_url = link;
+            if (name == ASSET) out.url = link;
+            if (name == std::string(ASSET) + ".sha256") sha_url = link;
         }
     if (out.url.empty()) {
-        err = "the latest release of " + repo + " has no omnisight.exe asset";
+        err = "the latest release of " + repo + " has no " + ASSET + " asset";
         return false;
     }
     if (!sha_url.empty()) {
@@ -183,14 +194,61 @@ bool check(Release& out, std::string& err) {
 }
 
 #ifndef _WIN32
-// Linux: releases carry the Windows program, and the package manager owns this one. Say how.
-bool install(const Release& r, std::string& err) {
-    (void)r;
-    err = "on Linux OMNISIGHT is updated by your package manager (Gentoo: emerge --sync, then emerge -u net-analyzer/omnisight) "
-          "or by rebuilding from source (git pull && make)";
-    return false;
+// Linux: a copy the user owns (a release download or a source checkout) swaps itself like the
+// Windows build does. A copy installed by the package manager (/usr/bin, owned by root) is
+// left to the package manager.
+bool self_updatable(std::string& why) {
+    std::string self = plat::self_exe();
+    if (self.empty()) { why = "could not locate the running program"; return false; }
+    size_t sl = self.find_last_of('/');
+    std::string dir = sl == std::string::npos ? "." : self.substr(0, sl);
+    if (access(self.c_str(), W_OK) != 0 || access(dir.c_str(), W_OK) != 0) {
+        why = "this copy is installed by your package manager, so update it there (Gentoo: emerge --sync, then emerge -u net-analyzer/omnisight)";
+        return false;
+    }
+    return true;
 }
-void sweep() {}
+
+bool install(const Release& r, std::string& err) {
+    err.clear();
+    std::lock_guard<std::mutex> one_at_a_time(g_install_mx);
+    if (ready() == r.version) return true;
+    if (!self_updatable(err)) return false;
+    if (r.empty()) { err = "nothing to install"; return false; }
+    if (!str::starts(str::lower(r.url), "https://")) { err = "refusing a download that is not HTTPS"; return false; }
+    if (r.sha256.size() != 64) { err = "the release publishes no SHA-256, so the download cannot be verified"; return false; }
+    http::Resp got = http::get(r.url, 120, 160'000'000);
+    if (!got.ok()) { err = "download failed (" + (got.status ? std::to_string(got.status) : got.error) + ")"; return false; }
+    if (got.body.size() < 200'000 || got.body.compare(0, 4, "\x7f" "ELF") != 0) { err = "the download is not a Linux program"; return false; }
+    if (hex_sha256(got.body) != r.sha256) { err = "the download did not match its published SHA-256 \xe2\x80\x94 discarded"; return false; }
+    std::string self = plat::self_exe(), staged = self + ".new";
+    if (!fsx::write(staged, got.body)) { err = "could not write " + staged + " (is the folder writable?)"; return false; }
+    chmod(staged.c_str(), 0755);
+    // rename() replaces the file atomically; the running program keeps its old copy until it exits.
+    if (rename(staged.c_str(), self.c_str()) != 0) {
+        unlink(staged.c_str());
+        err = "could not put the new program in place";
+        return false;
+    }
+    {
+        std::lock_guard<std::mutex> g(g_mx);
+        g_ready = r.version;
+    }
+    fsx::write(state_path(), json{{"checked", now_s()}, {"installed", r.version}, {"notes", r.notes}}.dump(2));
+    return true;
+}
+
+void sweep() {
+    std::string self = plat::self_exe();
+    if (!self.empty()) unlink((self + ".new").c_str());
+    std::string raw = fsx::read(state_path(), 100'000);
+    json j = json::parse(raw.empty() ? "{}" : raw, nullptr, false);
+    if (!j.is_object() || !j.contains("installed") || !j["installed"].is_string()) return;
+    if (!newer(j["installed"].get<std::string>(), OMNISIGHT_VERSION)) {
+        j.erase("installed");
+        fsx::write(state_path(), j.dump(2));
+    }
+}
 #else
 bool install(const Release& r, std::string& err) {
     err.clear();
@@ -291,7 +349,7 @@ std::string ready() {
 
 void begin_background_check() {
 #ifndef _WIN32
-    return;   // nothing to fetch: see install()
+    { std::string why; if (!self_updatable(why)) return; }   // package-managed copy: see install()
 #endif
     if (!CONF.auto_update || source().empty()) return;
     if (g_running.exchange(true)) return;
