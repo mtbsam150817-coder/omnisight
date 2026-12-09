@@ -1,6 +1,6 @@
 # OMNISIGHT v3
 
-An all-in-one OSINT console for Windows, opened like any other app. It is a native C++ program (a single `omnisight.exe`, no Python needed) and writes interactive HTML reports.
+An all-in-one OSINT console for Windows and Linux, opened like any other app. It is a native C++ program (a single `omnisight.exe`, no Python needed) and writes interactive HTML reports.
 
 Type anything (a username, email, phone, domain, IP, URL, crypto wallet, file or full name) and the **search-everything bot** will:
 
@@ -143,13 +143,56 @@ The manifest is small enough to write by hand if you prefer:
 
 ## Build from source
 
-You need a C++17 MinGW g++. LLVM-MinGW works: `winget install -e --id MartinStorsjo.LLVM-MinGW.UCRT`. Then run:
+On Windows you need a C++17 MinGW g++. LLVM-MinGW works: `winget install -e --id MartinStorsjo.LLVM-MinGW.UCRT`. Then run:
 
 ```
 build.bat
 ```
 
 The source is in `src/`. It is plain Win32: WinHTTP for HTTPS (with system certificate validation), bcrypt for hashes, Winsock for the port scanner and the app's local server, and nlohmann/json plus stb_image, which are vendored. The app's page is `src/gui_page.hpp`, its server is `src/gui.cpp`, and the icon, manifest and version details are in `src/app.rc`.
+
+## Linux and Gentoo
+
+OMNISIGHT also builds as a native Linux terminal program. The Windows parts have POSIX counterparts: libcurl replaces WinHTTP, OpenSSL replaces bcrypt, and the console input layer runs on a raw tty with xterm mouse reporting. All modules, the live map, the board and the `--window` mode work the same way.
+
+### Gentoo
+
+The repository has an ebuild overlay in `gentoo/` with a live `net-analyzer/omnisight-9999` package. See `gentoo/README.md` for how to add it. In short:
+
+```
+git clone https://github.com/mtbsam150817-coder/omnisight.git /var/db/repos/omnisight-src
+printf '[omnisight]\nlocation = /var/db/repos/omnisight-src/gentoo\n' > /etc/portage/repos.conf/omnisight.conf
+echo 'net-analyzer/omnisight **' >> /etc/portage/package.accept_keywords/omnisight
+emerge -av net-analyzer/omnisight
+```
+
+USE `webp` decodes WebP pictures with libwebp.
+
+### Other distributions
+
+You need a C++17 compiler, GNU make, pkg-config and the libcurl and OpenSSL headers (`net-misc/curl`, `dev-libs/openssl`; on Debian `libcurl4-openssl-dev libssl-dev`). Then:
+
+```
+make                     # or: make WEBP=1
+sudo make install PREFIX=/usr
+```
+
+You can also run `./omnisight` straight from the checkout. It then keeps its data in the checkout's `data/` folder, as on Windows.
+
+### Where things live
+
+- **Program data** (cases, config, the tools the installer sets up) goes in `~/.local/share/omnisight`. Set `OMNISIGHT_HOME` to use another folder. On first run it is seeded from `/usr/share/omnisight`.
+- **Window-mode state** goes in `~/.local/state/omnisight`.
+- **The tool installer** is `install.sh`. The first-run offer and `i` in the tool status screen run it, or you can run `/usr/share/omnisight/install.sh` yourself. It installs system packages with `emerge --noreplace` through sudo (on Gentoo; elsewhere it tells you what to install), then sets up the Python tools in their own venvs under `tools/`.
+
+### Differences from Windows
+
+- **No self-update.** Update with `emerge` (or `git pull && make`).
+- **Packet capture** needs `net-analyzer/wireshark[sharkd]`, and your user must be in the `pcap` group.
+- **`--window`** opens the page in Chromium, Chrome, Brave, Edge or Vivaldi as an app window, and falls back to your default browser through `xdg-open`.
+- **Clipboard** uses `wl-copy`/`wl-paste`, `xclip` or `xsel`, and falls back to the terminal's OSC 52.
+- **File picker** uses `zenity` or `kdialog`.
+- **Pictures** in the terminal use sixel where the terminal supports it (foot, WezTerm, xterm -ti vt340, konsole), and half-block characters elsewhere.
 
 ## Credits and licences
 

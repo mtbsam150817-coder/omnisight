@@ -5,7 +5,7 @@
 // Layers (all keyless):  flights (OpenSky worldwide, adsb.lol when zoomed in) · military aircraft (adsb.lol)
 //   satellites (CelesTrak elements, propagated here) · earthquakes (USGS) · natural events (NASA EONET)
 //   ships (Fintraffic Digitraffic AIS, Baltic Sea) · day/night
-#include <windows.h>
+#include "platform.hpp"
 
 #include <algorithm>
 #include <array>
@@ -66,11 +66,17 @@ struct WorldMap {
     int W = 0, H = 0;
     std::vector<uint8_t> g;   // 0 sea, 1 land, 2 border, 3 lake
     bool load() {
+#ifdef _WIN32
         HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(3), MAKEINTRESOURCEW(10));
         if (!r) return false;
         HGLOBAL hg = LoadResource(nullptr, r);
         DWORD n = SizeofResource(nullptr, r);
         const uint8_t* p = hg ? (const uint8_t*)LockResource(hg) : nullptr;
+#else
+        static const std::string res = plat::resource("worldmap.bin");
+        DWORD n = (DWORD)res.size();
+        const uint8_t* p = (const uint8_t*)res.data();
+#endif
         if (!p || n < 8 || memcmp(p, "OMAP", 4) != 0) return false;
         W = p[4] | p[5] << 8;
         H = p[6] | p[7] << 8;
@@ -318,6 +324,7 @@ json celestrak_group(const std::string& grp) {
     std::string dir = fsx::join(fsx::app_dir(), "data\\tmp");
     fsx::mkdirs(dir);
     std::string f = fsx::join(dir, "celestrak_" + grp + ".json");
+#ifdef _WIN32
     WIN32_FILE_ATTRIBUTE_DATA fa{};
     std::wstring wf(f.begin(), f.end());
     bool fresh = false;
@@ -328,6 +335,10 @@ json celestrak_group(const std::string& grp) {
         double t = u.QuadPart / 1e7 - 11644473600.0;
         fresh = now_unix() - t < 2 * 3600;
     }
+#else
+    long long age = plat::file_age_seconds(f);
+    bool fresh = age >= 0 && age < 2 * 3600;
+#endif
     if (fresh) {
         json j = json::parse(fsx::read(f, 60'000'000), nullptr, false);
         if (j.is_array()) return j;

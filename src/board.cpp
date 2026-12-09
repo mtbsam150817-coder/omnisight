@@ -5,7 +5,7 @@
 // from. Lines are braille dots (8 per cell) for smooth thin edges; nodes and labels are text on top.
 // Pick a node and press Enter to search it with the right module: the result joins the case and the
 // board grows. The side panel shows the node, the case timeline and notes.
-#include <windows.h>
+#include "platform.hpp"
 
 #include <algorithm>
 #include <chrono>

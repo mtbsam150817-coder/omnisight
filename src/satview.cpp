@@ -7,8 +7,13 @@
 // Imagery: Esri World Imagery (Maxar, Earthstar Geographics and others), with Esri's reference
 // layers for roads and place names. Keyless, attribution shown on screen. Google Earth itself
 // cannot be embedded in a console; g opens it in the browser at the same spot.
-#include <windows.h>
+#include "platform.hpp"
+#if !defined(_WIN32) && defined(OMNI_HAVE_WEBP)
+#include <webp/decode.h>
+#endif
+#ifdef _WIN32
 #include <wincodec.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -52,6 +57,7 @@ struct Img {
     const unsigned char* at(int x, int y) const { return px.data() + ((size_t)y * w + x) * ch; }
 };
 
+#ifdef _WIN32
 // WebP, TIFF, HEIC and anything else Windows can open: its own imaging component (WIC)
 std::shared_ptr<Img> decode_wic(const std::string& data, int want) {
     HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -84,6 +90,30 @@ std::shared_ptr<Img> decode_wic(const std::string& data, int want) {
     if (SUCCEEDED(co)) CoUninitialize();
     return im;
 }
+
+#else
+// WebP (the common one stb_image cannot read) through libwebp, when built with it (USE=webp).
+std::shared_ptr<Img> decode_wic(const std::string& data, int want) {
+#ifdef OMNI_HAVE_WEBP
+    int w = 0, h = 0;
+    if (!WebPGetInfo((const uint8_t*)data.data(), data.size(), &w, &h) || w <= 0 || h <= 0 || (size_t)w * h >= 200'000'000) return nullptr;
+    uint8_t* px = want == 4 ? WebPDecodeRGBA((const uint8_t*)data.data(), data.size(), &w, &h) : WebPDecodeRGB((const uint8_t*)data.data(), data.size(), &w, &h);
+    if (!px) return nullptr;
+    auto im = std::make_shared<Img>();
+    im->w = w;
+    im->h = h;
+    im->ch = want;
+    im->px.assign(px, px + (size_t)w * h * want);
+    WebPFree(px);
+    return im;
+#else
+    (void)data;
+    (void)want;
+    return nullptr;
+#endif
+}
+
+#endif
 
 std::shared_ptr<Img> decode(const std::string& data, int want) {
     int w = 0, h = 0, comp = 0;

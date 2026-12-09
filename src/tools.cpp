@@ -1,9 +1,9 @@
 // OMNISIGHT v2 — recon arsenal: theHarvester, SpiderFoot, Nmap, Wireshark, Shodan, dark web, Netryx geolocation.
 // Each module drives the real tool when it is installed and falls back to a built-in engine when it is not.
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <windows.h>
+#include "platform.hpp"
+#ifdef _WIN32
 #include <shellapi.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -39,17 +39,39 @@ static std::string first_existing(const std::vector<std::string>& c) {
     return "";
 }
 
-static std::string local_appdata() {
+[[maybe_unused]] static std::string envv(const char* name) {
+#ifdef _WIN32
     char* v = nullptr;
     size_t n = 0;
     std::string s;
-    if (_dupenv_s(&v, &n, "LOCALAPPDATA") == 0 && v) { s = v; free(v); }
+    if (_dupenv_s(&v, &n, name) == 0 && v) { s = v; free(v); }
     return s;
+#else
+    return plat::env(name);
+#endif
 }
+
+// Install hints for the system tools, in this system's terms.
+#ifdef _WIN32
+static const char* HINT_NMAP = "winget install -e --id Insecure.Nmap";
+static const char* HINT_WIRESHARK = "winget install -e --id WiresharkFoundation.Wireshark";
+static const char* SETUP_SCRIPT = "setup.bat";
+#else
+static const char* HINT_NMAP = "Gentoo: emerge --ask net-analyzer/nmap   (others: your package manager)";
+static const char* HINT_WIRESHARK = "Gentoo: emerge --ask net-analyzer/wireshark  (USE=\"sharkd\" for the console viewer; join the pcap group to capture)";
+static const char* SETUP_SCRIPT = "setup.sh";
+#endif
 
 // tools installed by install.bat live next to omnisight.exe in tools/
 static std::string local_tool(const std::string& rel) {
+#ifdef _WIN32
     std::string p = fsx::join(fsx::app_dir(), "tools\\" + rel);
+#else
+    // the module code names Windows venv paths (venv-x\Scripts\x.exe): here that is venv-x/bin/x
+    std::string r = str::replace_all(str::replace_all(rel, "\\Scripts\\", "/bin/"), "\\", "/");
+    if (str::ends(str::lower(r), ".exe")) r = r.substr(0, r.size() - 4);
+    std::string p = fsx::join(fsx::app_dir(), "tools/" + r);
+#endif
     return fsx::exists(p) ? p : "";
 }
 
@@ -85,7 +107,11 @@ static std::string find_netryx() {
     if (p.empty()) p = local_tool("netryx");
     if (p.empty()) return "";
     if (fsx::is_file(p)) return p;
+#ifdef _WIN32
     for (const char* f : {"run.bat", "netryx_hub.py"}) {
+#else
+    for (const char* f : {"run.sh", "netryx_hub.py"}) {
+#endif
         std::string c = fsx::join(p, f);
         if (fsx::is_file(c)) return c;
     }
@@ -97,10 +123,16 @@ static std::string python_cmd(const std::string& venv = "") {
         std::string v = local_tool(venv + "\\Scripts\\python.exe");
         if (!v.empty()) return quote(v);
     }
+#ifdef _WIN32
     std::string py = fsx::find_on_path("py");
     if (!py.empty()) return quote(py) + " -3";
     std::string p = fsx::find_on_path("python");
     return p.empty() ? "python" : quote(p);
+#else
+    std::string p = fsx::find_on_path("python3");
+    if (p.empty()) p = fsx::find_on_path("python");
+    return p.empty() ? "python3" : quote(p);
+#endif
 }
 
 static std::string find_holehe();
@@ -114,12 +146,12 @@ static std::string find_godseye();
 
 std::vector<ToolInfo> tool_status() {
     return {
-        {"Nmap", find_nmap(), "winget install -e --id Insecure.Nmap", "https://github.com/nmap/nmap"},
-        {"Wireshark (tshark)", find_tshark(), "winget install -e --id WiresharkFoundation.Wireshark", "https://github.com/wireshark/wireshark"},
+        {"Nmap", find_nmap(), HINT_NMAP, "https://github.com/nmap/nmap"},
+        {"Wireshark (tshark)", find_tshark(), HINT_WIRESHARK, "https://github.com/wireshark/wireshark"},
         {"theHarvester", find_harvester(), "pip install git+https://github.com/laramies/theHarvester.git", "https://github.com/laramies/theHarvester"},
         {"SpiderFoot", find_spiderfoot(), "git clone https://github.com/smicallef/spiderfoot  &&  pip install -r spiderfoot\\requirements.txt", "https://github.com/smicallef/spiderfoot"},
         {"VoidAccess", find_voidaccess(), "pip install voidaccess", "https://github.com/katrielmoses/voidaccess"},
-        {"Netryx Astra V2", find_netryx(), "git clone https://github.com/sparkyniner/Netryx-Astra-V2-Geolocation-Tool  then run setup.bat", "https://github.com/sparkyniner/Netryx-Astra-V2-Geolocation-Tool"},
+        {"Netryx Astra V2", find_netryx(), std::string("git clone https://github.com/sparkyniner/Netryx-Astra-V2-Geolocation-Tool  then run ") + SETUP_SCRIPT, "https://github.com/sparkyniner/Netryx-Astra-V2-Geolocation-Tool"},
         {"holehe", find_holehe(), "pip install holehe", "https://github.com/megadose/holehe"},
         {"Eyes", find_eyes(), "git clone https://github.com/N0rz3/Eyes  &&  pip install -r Eyes\\requirements.txt", "https://github.com/N0rz3/Eyes"},
         {"Phunter", find_phunter(), "git clone https://github.com/N0rz3/Phunter  &&  pip install -r Phunter\\requirements.txt", "https://github.com/N0rz3/Phunter"},
@@ -449,8 +481,10 @@ struct PortHit { int port; std::string service, banner; };
 
 static std::vector<PortHit> builtin_scan(const std::string& host, std::string& resolved, std::string& err, Spinner* sp) {
     std::vector<PortHit> hits;
+#ifdef _WIN32
     WSADATA w;
     WSAStartup(MAKEWORD(2, 2), &w);
+#endif
     addrinfo hints{}, *ai = nullptr;
     hints.ai_socktype = SOCK_STREAM;
     if (getaddrinfo(host.c_str(), nullptr, &hints, &ai) != 0 || !ai) {
@@ -486,16 +520,20 @@ static std::vector<PortHit> builtin_scan(const std::string& host, std::string& r
             FD_SET(s, &wf); FD_SET(s, &ef);
             timeval tv{1, 500000};
             bool open = false;
-            if (select(0, nullptr, &wf, &ef, &tv) > 0 && FD_ISSET(s, &wf)) {
+            if (select((int)s + 1, nullptr, &wf, &ef, &tv) > 0 && FD_ISSET(s, &wf)) {
+#ifdef _WIN32
                 int so = 0, sl = sizeof so;
+#else
+                int so = 0;
+                socklen_t sl = sizeof so;
+#endif
                 getsockopt(s, SOL_SOCKET, SO_ERROR, (char*)&so, &sl);
                 open = so == 0;
             }
             if (open) {
                 nb = 0;
                 ioctlsocket(s, FIONBIO, &nb);
-                DWORD to = 1500;
-                setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&to, sizeof to);
+                set_recv_timeout(s, 1500);
                 std::string service = pp.second;
                 if (service.find("http") != std::string::npos && service.find("https") == std::string::npos) {
                     std::string req = "HEAD / HTTP/1.0\r\nHost: " + host + "\r\n\r\n";
@@ -636,7 +674,7 @@ ResultPtr nmap(const std::string& in, const Opt& opt) {
             for (auto& l : str::split(out, '\n')) if (!str::trim(l).empty() && l.find('<') == std::string::npos) res->kv("nmap", str::trim(l), DIM);
         }
     } else {
-        missing_tool(*res, "Nmap", "winget install -e --id Insecure.Nmap");
+        missing_tool(*res, "Nmap", HINT_NMAP);
         std::string resolved, err;
         std::vector<PortHit> hits;
         auto t0 = std::chrono::steady_clock::now();
@@ -905,7 +943,7 @@ ResultPtr wireshark(const std::string& in, const Opt& opt) {
         if (!opt.interactive) return res;
         if (ts.empty()) {
             res->note("Live capture needs Wireshark's tshark + Npcap:", WARN);
-            res->kv("Install", "winget install -e --id WiresharkFoundation.Wireshark");
+            res->kv("Install", HINT_WIRESHARK);
             res->note("Or capture with any tool and give OMNISIGHT the .pcap/.pcapng file — the built-in analyser reads it.");
             return res;
         }
@@ -1024,7 +1062,7 @@ analyse:
         int k = 0;
         for (auto& u : uas) if (k++ < 10) res->kv("User-Agent", u);
     } else if (opt.interactive)
-        res->note("Tip: install Wireshark (winget install -e --id WiresharkFoundation.Wireshark) for full tshark dissection + live capture.", FAINT);
+        res->note(std::string("Tip: install Wireshark (") + HINT_WIRESHARK + ") for full tshark dissection + live capture.", FAINT);
     return res;
 }
 
@@ -1373,12 +1411,14 @@ ResultPtr censys(const std::string& in, const Opt&) {
 // Mr.Holmes runs right here in this console; Osintgram's server runs hidden in the background.
 // GhostTrack and Have I Been Pwned are built in.
 
+#ifdef _WIN32
 static std::wstring wide(const std::string& s) {
     int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
     std::wstring o((size_t)std::max(0, n - 1), L'\0');
     if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &o[0], n);
     return o;
 }
+#endif
 
 // the venv's python if install.bat made one, otherwise whatever Python is around
 static std::string venv_python(const std::string& venv) {
@@ -1430,6 +1470,7 @@ static ResultPtr need_install(ResultPtr res, const std::string& name, const std:
 
 // Run an interactive program right here, in this console: it shares the screen and keyboard,
 // asks its own questions, and OMNISIGHT carries on when it ends (Ctrl+C stops it).
+#ifdef _WIN32
 static int run_here(const std::string& title, const std::string& cmd, const std::string& cwd) {
     HANDLE hin = GetStdHandle(STD_INPUT_HANDLE);
     DWORD mode = 0;
@@ -1502,6 +1543,32 @@ static bool launch_window(const std::string& title, const std::string& cmd, cons
     if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
     return ok;
 }
+#else
+static int run_here(const std::string& title, const std::string& cmd, const std::string& cwd) {
+    int w = width();
+    out("");
+    out("  " + acc("✿ " + title, true) + dim(" is running here — answer its questions below. Ctrl+C stops it; you come back to OMNISIGHT when it ends."));
+    out("  " + faint(std::string((size_t)std::max(10, w - 4), '-')));
+    int code = plat::run_foreground(cmd, cwd);
+    ui::CANCEL = false;
+    flush_keys();
+    out("\x1b[0m");
+    out("  " + faint(std::string((size_t)std::max(10, w - 4), '-')));
+    if (code == -1) out("  " + c("Could not start " + title + ".", WARN));
+    out("  " + acc("✿ ", true) + dim("Back in OMNISIGHT from ") + wht(title) + dim("."));
+    return code;
+}
+
+// Servers (web apps) run hidden in the background, in their own process group, and are stopped
+// when OMNISIGHT exits. Output goes to data/logs/<name>.log.
+static bool launch_window(const std::string& title, const std::string& cmd, const std::string& cwd) {
+    std::string logdir = fsx::join(fsx::app_dir(), "data/logs");
+    fsx::mkdirs(logdir);
+    std::string name = title;
+    for (auto& ch : name) if (!isalnum((unsigned char)ch)) ch = '_';
+    return plat::spawn_background(cmd, cwd, fsx::join(logdir, name + ".log"), true) > 0;
+}
+#endif
 static std::string dir_of(const std::string& f) { return f.substr(0, f.find_last_of("\\/")); }
 
 // Google Earth / Maps / Street View for a point
@@ -2101,14 +2168,20 @@ static bool tcp_open(int port) {
     FD_ZERO(&w);
     FD_SET(s, &w);
     timeval tv{0, 400000};
-    bool ok = select(0, nullptr, &w, nullptr, &tv) == 1;
+    bool ok = select((int)s + 1, nullptr, &w, nullptr, &tv) == 1;
     closesocket(s);
     return ok;
 }
 
 static std::string find_amass() {
+#ifdef _WIN32
     std::string p = local_tool("amass\\amass_windows_amd64\\amass.exe");
     if (p.empty()) p = local_tool("amass\\amass.exe");
+#else
+    std::string p = local_tool("amass/amass_linux_amd64/amass");
+    if (p.empty()) p = local_tool("amass/amass_linux_arm64/amass");
+    if (p.empty()) p = local_tool("amass/amass");
+#endif
     return p.empty() ? fsx::find_on_path("amass") : p;
 }
 static std::string find_reconng() { return find_clone("reconng", "recon-cli"); }
@@ -2120,6 +2193,7 @@ static std::string find_godseye() {
 // ── Amass ────────────────────────────────────────────────────────────────────
 // Amass v5 runs a collection engine (a local server on port 4000). OMNISIGHT starts it hidden and
 // stops it afterwards, unless one was already running.
+#ifdef _WIN32
 struct AmassEngine {
     HANDLE proc = nullptr;
     bool start(const std::string& exe) {
@@ -2143,12 +2217,28 @@ struct AmassEngine {
     }
 };
 
+#else
+struct AmassEngine {
+    long pid = -1;
+    bool start(const std::string& exe) {
+        if (tcp_open(4000)) return true;
+        pid = plat::spawn_background(quote(exe) + " engine -silent -nocolor", "", "", true);
+        if (pid < 0) return false;
+        for (int i = 0; i < 60 && !tcp_open(4000); i++) std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        return tcp_open(4000);
+    }
+    ~AmassEngine() {
+        if (pid > 0) plat::stop(pid, 3000);
+    }
+};
+
+#endif
 static std::string amass_dir() {
-    char* v = nullptr;
-    size_t n = 0;
-    std::string s;
-    if (_dupenv_s(&v, &n, "APPDATA") == 0 && v) { s = v; free(v); }
-    return fsx::join(s, "amass");
+#ifdef _WIN32
+    return fsx::join(envv("APPDATA"), "amass");
+#else
+    return fsx::join(plat::config_home(), "amass");   // Amass's own default on Linux
+#endif
 }
 
 ResultPtr amass(const std::string& in, const Opt& opt) {
@@ -2242,7 +2332,7 @@ ResultPtr amass(const std::string& in, const Opt& opt) {
     res->kv("Names", std::to_string(hosts.size()), hosts.empty() ? DIM : OK);
     res->kv("Unique IPs", std::to_string(ips.size()));
     std::string html = fsx::join(vdir, "amass.html");
-    if (fsx::is_file(html)) res->link("Amass graph (D3)", "file:///" + str::replace_all(html, "\\", "/"), "interactive graph of names and addresses");
+    if (fsx::is_file(html)) res->link("Amass graph (D3)", (html.size() && html[0] == '/' ? "file://" : "file:///") + str::replace_all(html, "\\", "/"), "interactive graph of names and addresses");
     res->note("Results are kept in Amass's own database (" + amass_dir() + "), so later runs add to them.", FAINT);
     res->pivots({{"crt.sh", "https://crt.sh/?q=%25." + dom}, {"Amass docs", "https://owasp-amass.github.io/docs/"}});
     return res;
@@ -2252,6 +2342,11 @@ ResultPtr amass(const std::string& in, const Opt& opt) {
 // recon-ng is written for Linux paths. Two one-line fixes make its module system work on Windows;
 // they are applied to the local copy, marked OMNISIGHT-win, and re-applied after updates.
 static bool reconng_patch(const std::string& root, std::string& err) {
+#ifndef _WIN32
+    (void)root;
+    (void)err;
+    return true;   // recon-ng's own platform: nothing to change
+#endif
     std::string f = fsx::join(root, "recon\\core\\base.py"), s = fsx::read(f, 4'000'000);
     if (s.empty()) { err = "recon-ng's base.py is missing"; return false; }
     if (s.find("OMNISIGHT-win") != std::string::npos) return true;
@@ -2305,10 +2400,11 @@ ResultPtr reconng(const std::string& in, const Opt& opt) {
         return res;
     }
     // make sure the modules are there (recon-ng installs them into %USERPROFILE%\.recon-ng)
-    char* hp = nullptr;
-    size_t hn = 0;
-    std::string home;
-    if (_dupenv_s(&hp, &hn, "USERPROFILE") == 0 && hp) { home = hp; free(hp); }
+#ifdef _WIN32
+    std::string home = envv("USERPROFILE");
+#else
+    std::string home = plat::home();
+#endif
     std::string mods = fsx::join(home, ".recon-ng\\modules"), out;
     std::string inst;
     for (auto& m : RECON_MODULES)
@@ -2338,7 +2434,11 @@ ResultPtr reconng(const std::string& in, const Opt& opt) {
     }
     ui::CANCEL = false;
     std::string jf = fsx::join(temp_dir(), ws + ".json");
+#ifdef _WIN32
     DeleteFileW(wide(jf).c_str());
+#else
+    plat::remove_file(jf);
+#endif
     fsx::run(wbase + " -m reporting/json -o \"FILENAME=" + jf + "\" -o TABLES=domains,companies,netblocks,locations,vulnerabilities,ports,hosts,contacts,credentials,leaks,pushpins,profiles,repositories -x",
              out, 120, root);
     json j = json::parse(fsx::read(jf, 50'000'000), nullptr, false);
@@ -2688,6 +2788,7 @@ ResultPtr geolocate(const std::string& in, const Opt& opt) {
     if (!nx.empty()) {
         res->kv("Installed", nx, OK);
         if (opt.interactive && !QUIET && confirm(wht("Launch Netryx") + dim(" in its own window (it uses your GPU and its own UI)?"))) {
+#ifdef _WIN32
             std::wstring w;
             std::string dir = nx.substr(0, nx.find_last_of("\\/"));
             int n = MultiByteToWideChar(CP_UTF8, 0, nx.c_str(), -1, nullptr, 0);
@@ -2706,12 +2807,17 @@ ResultPtr geolocate(const std::string& in, const Opt& opt) {
                 ShellExecuteW(nullptr, L"open", L"cmd.exe", wa.c_str(), wd.c_str(), SW_SHOWNORMAL);
             } else
                 ShellExecuteW(nullptr, L"open", wf.c_str(), nullptr, wd.c_str(), SW_SHOWNORMAL);
+#else
+            std::string dir = nx.substr(0, nx.find_last_of("\\/"));
+            std::string cmd = str::ends(str::lower(nx), ".py") ? python_cmd("netryx\\venv") + " " + quote(nx) : quote(nx);
+            plat::open_terminal("Netryx", cmd, dir);
+#endif
             res->note("Netryx started in a new window — load the image there" + std::string(data.empty() ? "." : ": " + target), OK);
         }
     } else {
         res->note("Netryx locates photos from what they show (street-level matching, needs a GPU).", DIM);
         res->kv("Install", "git clone https://github.com/sparkyniner/Netryx-Astra-V2-Geolocation-Tool");
-        res->kv("Then", "run setup.bat, and set its folder in Settings (C) → T tools");
+        res->kv("Then", std::string("run ") + SETUP_SCRIPT + ", and set its folder in Settings (C) → T tools");
     }
     std::vector<std::pair<std::string, std::string>> ai = {{"GeoSpy (AI)", "https://geospy.ai/"}, {"Picarta (AI)", "https://picarta.ai/"},
                                                            {"Netryx on GitHub", "https://github.com/sparkyniner/Netryx-Astra-V2-Geolocation-Tool"}};

@@ -7,13 +7,21 @@
 // Only this machine can reach the server (it binds to loopback), and every API call must carry
 // a random token that only the page knows, so other local programs and web pages cannot drive
 // it. The Host header is checked too, which shuts out DNS-rebinding tricks.
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <windows.h>
+#include "platform.hpp"
+#ifndef _WIN32
+#include <sys/file.h>
+#include <sys/stat.h>
+#endif
 
+#ifdef _WIN32
 #include <bcrypt.h>
+#endif
+#ifdef _WIN32
 #include <commdlg.h>
+#endif
+#ifdef _WIN32
 #include <shellapi.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -42,6 +50,7 @@ using namespace ui;
 namespace {
 
 // ── small helpers ────────────────────────────────────────────────────────────
+#ifdef _WIN32
 std::wstring wide(const std::string& s) {
     int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
     std::wstring w((size_t)(n > 0 ? n - 1 : 0), L'\0');
@@ -55,12 +64,17 @@ std::string narrow(const std::wstring& w) {
     WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &s[0], n, nullptr, nullptr);
     return s;
 }
+#endif
 double now_s() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 std::string random_hex(size_t bytes) {
+#ifdef _WIN32
     std::string raw(bytes, '\0');
     BCryptGenRandom(nullptr, (PUCHAR)&raw[0], (ULONG)bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+#else
+    std::string raw = plat::random_bytes(bytes);
+#endif
     static const char* H = "0123456789abcdef";
     std::string out;
     for (unsigned char ch : raw) {
@@ -69,19 +83,34 @@ std::string random_hex(size_t bytes) {
     }
     return out;
 }
-std::string local_dir() {   // %LOCALAPPDATA%\OMNISIGHT
+std::string local_dir() {   // %LOCALAPPDATA%\OMNISIGHT, or ~/.local/state/omnisight
+#ifdef _WIN32
     wchar_t buf[MAX_PATH];
     DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH);
     std::string base = n && n < MAX_PATH ? narrow(std::wstring(buf, n)) : fsx::app_dir();
     std::string d = fsx::join(base, "OMNISIGHT");
+#else
+    std::string st = plat::env("XDG_STATE_HOME");
+    std::string d = (st.empty() || st[0] != '/' ? plat::home() + "/.local/state" : st) + "/omnisight";
+#endif
     fsx::mkdirs(d);
     return d;
 }
+#ifdef _WIN32
 std::string full_path(const std::string& p) {
     wchar_t buf[MAX_PATH * 2];
     DWORD n = GetFullPathNameW(wide(p).c_str(), MAX_PATH * 2, buf, nullptr);
     return n && n < MAX_PATH * 2 ? narrow(std::wstring(buf, n)) : p;
 }
+#else
+std::string full_path(const std::string& p) {
+    char* r = realpath(p.c_str(), nullptr);
+    if (!r) return p;
+    std::string o = r;
+    free(r);
+    return o;
+}
+#endif
 
 // ── session state ────────────────────────────────────────────────────────────
 std::string g_token;
@@ -342,6 +371,7 @@ void apply_settings(const json& j) {
 }
 
 // ── native file picker ───────────────────────────────────────────────────────
+#ifdef _WIN32
 std::string pick_file(const std::string& mode) {
     wchar_t file[MAX_PATH * 4] = L"";
     OPENFILENAMEW o{};
@@ -359,6 +389,10 @@ std::string pick_file(const std::string& mode) {
     return narrow(file);
 }
 
+#else
+std::string pick_file(const std::string& mode) { return plat::pick_file(mode == "pcap" ? "Choose a capture file" : "Choose a file"); }
+
+#endif
 // ── HTTP ─────────────────────────────────────────────────────────────────────
 struct Req {
     std::string method, path, body;
@@ -627,6 +661,9 @@ void handle(SOCKET s) {
     }
     if (api == "copy" && r.method == "POST") {   // clipboard, for install commands
         std::string t = jstr(in, "text");
+#ifndef _WIN32
+        plat::clipboard_set(t);
+#else
         std::wstring w = wide(t);
         if (OpenClipboard(nullptr)) {
             EmptyClipboard();
@@ -638,12 +675,14 @@ void handle(SOCKET s) {
             }
             CloseClipboard();
         }
+#endif
         return reply(s, json{{"ok", true}});
     }
     return fail(s, 404, "unknown call");
 }
 
 // ── the window ───────────────────────────────────────────────────────────────
+#ifdef _WIN32
 std::wstring reg_path(HKEY root, const wchar_t* exe) {
     std::wstring key = std::wstring(L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\") + exe;
     wchar_t buf[MAX_PATH * 2];
@@ -697,11 +736,46 @@ HANDLE open_window(const std::string& url) {
     return pi.hProcess;
 }
 
+#else
+// A Chromium-family browser gives an app window (--app: no tabs, no address bar); any other
+// browser still works through xdg-open, as an ordinary tab.
+std::string find_app_browser() {
+    for (const char* exe : {"chromium", "chromium-browser", "google-chrome-stable", "google-chrome", "brave-browser", "brave",
+                            "microsoft-edge-stable", "microsoft-edge", "vivaldi-stable", "vivaldi"}) {
+        std::string p = fsx::find_on_path(exe);
+        if (!p.empty()) return p;
+    }
+    return "";
+}
+
+// Opens the app window. Returns the browser's process id when it is a fresh one of our own (so
+// closing the window can end OMNISIGHT), or -1 when a tab or an existing browser took it over.
+long open_window(const std::string& url) {
+    std::string br = find_app_browser();
+    if (br.empty()) {
+        fsx::open_url(url);
+        return -1;
+    }
+    std::string profile = fsx::join(local_dir(), "window");
+    fsx::mkdirs(profile);
+    std::vector<std::string> argv = {br, "--app=" + url, "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
+                                     "--disable-sync", "--hide-crash-restore-bubble", "--disable-features=Translate", "--window-size=1440,920",
+                                     "--class=omnisight"};
+    long pid = plat::spawn_argv(argv, "", -1, -1, -1, false);
+    if (pid < 0) {
+        fsx::open_url(url);
+        return -1;
+    }
+    return pid;
+}
+
+#endif
 }   // namespace
 
 int gui_main() {
     // one copy at a time: a second double-click just brings up another window on the first
     std::string lockfile = fsx::join(local_dir(), "app.json");
+#ifdef _WIN32
     HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\OMNISIGHT_v2_app");
     if (single && GetLastError() == ERROR_ALREADY_EXISTS) {
         json j = json::parse(fsx::read(lockfile, 10'000), nullptr, false);
@@ -714,22 +788,46 @@ int gui_main() {
 
     WSADATA wd;
     WSAStartup(MAKEWORD(2, 2), &wd);
+#else
+    chmod(local_dir().c_str(), 0700);   // the token below is what keeps other users out
+    int single = open(fsx::join(local_dir(), "app.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (single >= 0 && flock(single, LOCK_EX | LOCK_NB) != 0) {   // another copy is running
+        json j = json::parse(fsx::read(lockfile, 10'000), nullptr, false);
+        if (j.is_object() && j.contains("port") && j.contains("token")) {
+            open_window("http://127.0.0.1:" + std::to_string(j["port"].get<int>()) + "/?t=" + j["token"].get<std::string>());
+            return 0;
+        }
+    }
+#endif
     SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     a.sin_port = 0;
+#ifdef _WIN32
     BOOL excl = TRUE;
     setsockopt(ls, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char*)&excl, sizeof excl);
+#endif
     if (ls == INVALID_SOCKET || bind(ls, (sockaddr*)&a, sizeof a) != 0 || listen(ls, 64) != 0) {
+#ifdef _WIN32
         MessageBoxW(nullptr, L"OMNISIGHT could not start its window (no local port was free).", L"OMNISIGHT", MB_ICONERROR);
+#else
+        fprintf(stderr, "OMNISIGHT could not start its window (no local port was free).\n");
+#endif
         return 1;
     }
+#ifdef _WIN32
     int alen = sizeof a;
+#else
+    socklen_t alen = sizeof a;
+#endif
     getsockname(ls, (sockaddr*)&a, &alen);
     g_port = ntohs(a.sin_port);
     g_token = random_hex(24);
     fsx::write(lockfile, json{{"port", g_port}, {"token", g_token}}.dump());
+#ifndef _WIN32
+    chmod(lockfile.c_str(), 0600);
+#endif
 
     CONF.load();
     apply_config();
@@ -757,8 +855,7 @@ int gui_main() {
             SOCKET c = accept(ls, nullptr, nullptr);
             if (c == INVALID_SOCKET) continue;
             std::thread([c] {
-                DWORD tmo = 30000;
-                setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tmo, sizeof tmo);
+                set_recv_timeout(c, 30000);
                 try {
                     handle(c);
                 } catch (...) {
@@ -770,14 +867,24 @@ int gui_main() {
     }).detach();
 
     double opened = now_s();
+#ifdef _WIN32
     HANDLE browser = open_window("http://127.0.0.1:" + std::to_string(g_port) + "/?t=" + g_token);
+#else
+    long browser_pid = open_window("http://127.0.0.1:" + std::to_string(g_port) + "/?t=" + g_token);
+    bool browser = browser_pid > 0;
+#endif
 
     // Stay up while the window is open. A browser process of our own ends when its last
     // window closes; when an existing one took the window, the page's heartbeat tells us.
     for (;;) {
+#ifdef _WIN32
         if (browser && WaitForSingleObject(browser, 1000) == WAIT_OBJECT_0) {
             CloseHandle(browser);
             browser = nullptr;
+#else
+        if (browser && (Sleep(1000), !plat::running(browser_pid))) {
+            browser = false;
+#endif
             if (now_s() - opened > 8) break;   // the person closed the window
         } else if (!browser)
             Sleep(1000);
@@ -787,6 +894,11 @@ int gui_main() {
             if (!g_pinged && t - opened > 120) break;        // the window never came up
         }
     }
+#ifdef _WIN32
     DeleteFileW(wide(lockfile).c_str());
     ExitProcess(0);
+#else
+    plat::remove_file(lockfile);
+    exit(0);
+#endif
 }

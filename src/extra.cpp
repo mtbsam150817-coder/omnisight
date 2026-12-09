@@ -3,8 +3,7 @@
 // Swedish number plates and WiGLE Wi-Fi.
 #include "modules.hpp"
 
-#include <winsock2.h>
-#include <windows.h>
+#include "platform.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -113,6 +112,7 @@ bool public_v4(const std::string& a) {
     if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return false;
     return true;
 }
+#ifdef _WIN32
 std::string w2u(const std::wstring& w) {
     if (w.empty()) return "";
     int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
@@ -120,7 +120,7 @@ std::string w2u(const std::wstring& w) {
     WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), &s[0], n, nullptr, nullptr);
     return s;
 }
-std::wstring u2w(const std::string& s) {
+[[maybe_unused]] std::wstring u2w(const std::string& s) {
     if (s.empty()) return L"";
     int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
     std::wstring w((size_t)n, L'\0');
@@ -146,6 +146,42 @@ double file_age_days(const std::string& p) {
     y.LowPart = now.dwLowDateTime; y.HighPart = now.dwHighDateTime;
     return (double)(y.QuadPart - x.QuadPart) / 1e7 / 86400.0;
 }
+#else
+// wchar_t holds UTF-16 code units here too (the PDF reader builds them), so pairs are joined.
+std::string w2u(const std::wstring& w) {
+    std::string o;
+    for (size_t i = 0; i < w.size(); i++) {
+        unsigned cp = (unsigned)w[i];
+        if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < w.size() && (unsigned)w[i + 1] >= 0xDC00 && (unsigned)w[i + 1] <= 0xDFFF)
+            cp = 0x10000 + ((cp - 0xD800) << 10) + ((unsigned)w[++i] - 0xDC00);
+        else if (cp >= 0xD800 && cp <= 0xDFFF) cp = 0xFFFD;
+        if (cp < 0x80) o += (char)cp;
+        else if (cp < 0x800) { o += (char)(0xC0 | (cp >> 6)); o += (char)(0x80 | (cp & 0x3F)); }
+        else if (cp < 0x10000) { o += (char)(0xE0 | (cp >> 12)); o += (char)(0x80 | ((cp >> 6) & 0x3F)); o += (char)(0x80 | (cp & 0x3F)); }
+        else { o += (char)(0xF0 | (cp >> 18)); o += (char)(0x80 | ((cp >> 12) & 0x3F)); o += (char)(0x80 | ((cp >> 6) & 0x3F)); o += (char)(0x80 | (cp & 0x3F)); }
+    }
+    return o;
+}
+[[maybe_unused]] std::wstring u2w(const std::string& s) {
+    std::wstring w;
+    for (size_t i = 0; i < s.size();) {
+        unsigned char c = (unsigned char)s[i];
+        size_t n = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 1;
+        if (i + n > s.size()) n = 1;
+        unsigned cp = n == 1 ? c : n == 2 ? ((c & 0x1F) << 6) | (s[i + 1] & 0x3F)
+                         : n == 3 ? ((c & 0x0F) << 12) | ((s[i + 1] & 0x3F) << 6) | (s[i + 2] & 0x3F)
+                                  : ((c & 0x07) << 18) | ((s[i + 1] & 0x3F) << 12) | ((s[i + 2] & 0x3F) << 6) | (s[i + 3] & 0x3F);
+        w += (wchar_t)cp;
+        i += n;
+    }
+    return w;
+}
+std::string clipboard() { return plat::clipboard_get(); }
+double file_age_days(const std::string& p) {
+    long long a = plat::file_age_seconds(fsx::join("", p));
+    return a < 0 ? -1 : a / 86400.0;
+}
+#endif
 std::string unquote(std::string s) {
     s = str::trim(s);
     if (s.size() >= 2 && (s.front() == '"' || s.front() == '\'') && s.back() == s.front()) s = s.substr(1, s.size() - 2);
@@ -166,7 +202,19 @@ std::string utf16be(const std::string& s, size_t from) {
     return w2u(w);
 }
 bool valid_utf8(const std::string& s) {
+#ifdef _WIN32
     return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), (int)s.size(), nullptr, 0) > 0 || s.empty();
+#else
+    for (size_t i = 0; i < s.size();) {
+        unsigned char c = (unsigned char)s[i];
+        size_t n = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 0;
+        if (!n || i + n > s.size() || (n == 2 && c < 0xC2)) return false;
+        for (size_t k = 1; k < n; k++)
+            if (((unsigned char)s[i + k] & 0xC0) != 0x80) return false;
+        i += n;
+    }
+    return true;
+#endif
 }
 
 // ── Wikidata ─────────────────────────────────────────────────────────────────

@@ -1,15 +1,24 @@
 // OMNISIGHT v2 — shared utilities implementation.
 #include "common.hpp"
 
-#include <windows.h>
+#include "platform.hpp"
+#ifdef _WIN32
 #include <bcrypt.h>
 #include <conio.h>
 #include <shellapi.h>
+#else
+#include <openssl/evp.h>
+#include <signal.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <poll.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <iostream>
 #include <sstream>
@@ -211,6 +220,7 @@ std::string gradient(const std::string& text, RGB a, RGB b, bool bold) {
     return o + RESET;
 }
 
+#ifdef _WIN32
 static BOOL WINAPI ctrl_handler(DWORD type) {
     if (type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT) {
         CANCEL = true;
@@ -235,6 +245,27 @@ void enable_vt() {
     static char buf[1 << 16];
     setvbuf(stdout, buf, _IOFBF, sizeof buf);
 }
+
+#else
+std::atomic<bool> CANCEL{false};
+
+static bool g_console_in = false;
+
+static void on_sigint(int) { CANCEL = true; }
+
+void enable_vt() {
+    plat::term_init();
+    g_console_in = plat::stdin_is_tty();
+    struct sigaction sa{};
+    sa.sa_handler = on_sigint;   // no SA_RESTART: Ctrl+C ends a line being typed, as on Windows
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGINT, &sa, nullptr);
+    if (plat::stdout_is_tty()) fputs("\x1b]0;OMNISIGHT v2  \xc2\xb7  OSINT console\x07", stdout);
+    static char buf[1 << 16];
+    setvbuf(stdout, buf, _IOFBF, sizeof buf);
+}
+
+#endif
 
 bool console_input() { return g_console_in; }
 
@@ -275,12 +306,20 @@ static bool probe_sixel() {
 const Gfx& gfx() {
     static Gfx g = [] {
         Gfx v;
+#ifdef _WIN32
         CONSOLE_FONT_INFOEX f{};
         f.cbSize = sizeof f;
         if (GetCurrentConsoleFontEx(GetStdHandle(STD_OUTPUT_HANDLE), FALSE, &f) && f.dwFontSize.X > 0 && f.dwFontSize.Y > 0) {
             v.cw = std::max<int>(4, std::min<int>(24, f.dwFontSize.X));
             v.ch = std::max<int>(8, std::min<int>(48, f.dwFontSize.Y));
         }
+#else
+        winsize ws{};   // most terminals fill in the window's pixel size too
+        if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col && ws.ws_row && ws.ws_xpixel && ws.ws_ypixel) {
+            v.cw = std::max<int>(4, std::min<int>(24, ws.ws_xpixel / ws.ws_col));
+            v.ch = std::max<int>(8, std::min<int>(48, ws.ws_ypixel / ws.ws_row));
+        }
+#endif
         if (const char* e = getenv("OMNISIGHT_CELL")) {   // "8x16" to override, if a terminal lies
             int a = 0, b = 0;
             if (sscanf(e, "%dx%d", &a, &b) == 2 && a > 3 && b > 7) {
@@ -295,11 +334,23 @@ const Gfx& gfx() {
 }
 
 void term_size(int& cols, int& rows) {
+#ifdef _WIN32
     CONSOLE_SCREEN_BUFFER_INFO i;
     if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &i)) {
         cols = i.srWindow.Right - i.srWindow.Left + 1;
         rows = i.srWindow.Bottom - i.srWindow.Top + 1;
     } else {
+#else
+    winsize ws{};
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 && ws.ws_row > 0) {
+        cols = ws.ws_col;
+        rows = ws.ws_row;
+    } else if (const char* c = getenv("COLUMNS")) {
+        cols = std::max(40, atoi(c));
+        const char* l = getenv("LINES");
+        rows = l ? std::max(10, atoi(l)) : 34;
+    } else {
+#endif
         cols = 120;
         rows = 34;
     }
@@ -374,6 +425,7 @@ void outl(const std::vector<std::string>& lines) {
     fflush(stdout);
 }
 
+#ifdef _WIN32
 static std::string w2u(const std::wstring& w) {
     if (w.empty()) return {};
     int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
@@ -381,12 +433,62 @@ static std::string w2u(const std::wstring& w) {
     WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), &s[0], n, nullptr, nullptr);
     return s;
 }
+#else
+static void put_cp(std::string& o, unsigned cp);
+static std::string w2u(const std::wstring& w) {   // wchar_t is a whole code point here
+    std::string s;
+    for (wchar_t c : w) put_cp(s, (unsigned)c);
+    return s;
+}
+static std::wstring u2w_ui(const std::string& s) {
+    std::wstring w;
+    for (const std::string& g : cps(s)) w += (wchar_t)decode_cp(g);
+    return w;
+}
+static void put_cp(std::string& o, unsigned cp) {
+    if (cp < 0x80) o += (char)cp;
+    else if (cp < 0x800) { o += (char)(0xC0 | (cp >> 6)); o += (char)(0x80 | (cp & 0x3F)); }
+    else if (cp < 0x10000) { o += (char)(0xE0 | (cp >> 12)); o += (char)(0x80 | ((cp >> 6) & 0x3F)); o += (char)(0x80 | (cp & 0x3F)); }
+    else { o += (char)(0xF0 | (cp >> 18)); o += (char)(0x80 | ((cp >> 12) & 0x3F)); o += (char)(0x80 | ((cp >> 6) & 0x3F)); o += (char)(0x80 | (cp & 0x3F)); }
+}
+#endif
 
 static bool g_eof = false;
 bool input_eof() { return g_eof; }
 
 std::string read_line() {
     fflush(stdout);
+#ifndef _WIN32
+    if (g_console_in) {   // a line from the terminal's own line editor (cooked mode)
+        HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+        DWORD mode = 0;
+        GetConsoleMode(h, &mode);
+        SetConsoleMode(h, ENABLE_PROCESSED_INPUT | ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT);
+        std::string line;
+        bool ok = true;
+        for (;;) {
+            char ch;
+            ssize_t n = ::read(STDIN_FILENO, &ch, 1);
+            if (n == 1) {
+                if (ch == '\n') break;
+                line += ch;
+                continue;
+            }
+            if (n < 0 && errno == EINTR && !CANCEL) continue;
+            ok = false;   // Ctrl+C or Ctrl+D: an empty answer, as ReadConsole gives on Windows
+            if (n == 0 && line.empty()) g_eof = true;
+            break;
+        }
+        if (mode != (ENABLE_PROCESSED_INPUT | ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT)) SetConsoleMode(h, mode);
+        if (!ok) {
+            CANCEL = false;
+            fputc('\n', stdout);
+            return "";
+        }
+        while (!line.empty() && line.back() == '\r') line.pop_back();
+        return line;
+    }
+#else
     if (g_console_in) {
         HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
         std::wstring acc;
@@ -403,6 +505,7 @@ std::string read_line() {
         while (!acc.empty() && (acc.back() == L'\n' || acc.back() == L'\r')) acc.pop_back();
         return w2u(acc);
     }
+#endif
     std::string s;
     if (!std::getline(std::cin, s)) {
         g_eof = true;
@@ -445,6 +548,9 @@ std::string href(const std::string& url, const std::string& text) {
     return "\x1b]8;;" + url + "\x1b\\" + text + "\x1b]8;;\x1b\\";
 }
 
+#ifndef _WIN32
+static std::wstring clipboard_text() { return u2w_ui(plat::clipboard_get()); }
+#else
 static std::wstring clipboard_text() {
     std::wstring w;
     if (!OpenClipboard(nullptr)) return w;
@@ -457,6 +563,7 @@ static std::wstring clipboard_text() {
     CloseClipboard();
     return w;
 }
+#endif
 
 // Reads a hidden line key by key: a dot per character, so a paste visibly lands. Ctrl+V,
 // Shift+Insert and right-click paste from the clipboard themselves, because a view that has
@@ -535,6 +642,25 @@ bool confirm(const std::string& question) {
     return v == "y" || v == "yes";
 }
 
+#ifndef _WIN32
+bool key_pressed() {
+    if (!g_console_in) return false;
+    HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode = 0;
+    GetConsoleMode(h, &mode);
+    if (mode & ENABLE_LINE_INPUT) SetConsoleMode(h, ENABLE_PROCESSED_INPUT | ENABLE_EXTENDED_FLAGS);   // keys arrive one by one
+    bool hit = !plat::read_raw(0).empty();
+    if (hit) while (!plat::read_raw(0).empty()) {
+        }
+    if (mode & ENABLE_LINE_INPUT) SetConsoleMode(h, mode);
+    return hit;
+}
+
+void flush_keys() {
+    if (!g_console_in) return;
+    FlushConsoleInputBuffer(GetStdHandle(STD_INPUT_HANDLE));
+}
+#else
 bool key_pressed() {
     if (!g_console_in) return false;
     if (_kbhit()) {
@@ -549,6 +675,7 @@ void flush_keys() {
     while (_kbhit()) _getwch();
     FlushConsoleInputBuffer(GetStdHandle(STD_INPUT_HANDLE));
 }
+#endif
 
 
 Spinner::Spinner(const std::string& label) : label_(label) {
@@ -838,6 +965,23 @@ bool is_digits(const std::string& s) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 namespace hashing {
+#ifndef _WIN32
+static std::string ohash(const EVP_MD* md, const std::string& data) {
+    unsigned char dig[EVP_MAX_MD_SIZE];
+    unsigned len = 0;
+    std::string out;
+    if (!md || !EVP_Digest(data.data(), data.size(), dig, &len, md, nullptr)) return out;
+    static const char* hex = "0123456789abcdef";
+    for (unsigned i = 0; i < len; i++) {
+        out += hex[dig[i] >> 4];
+        out += hex[dig[i] & 15];
+    }
+    return out;
+}
+std::string md5(const std::string& d) { return ohash(EVP_md5(), d); }
+std::string sha1(const std::string& d) { return ohash(EVP_sha1(), d); }
+std::string sha256(const std::string& d) { return ohash(EVP_sha256(), d); }
+#else
 static std::string bhash(LPCWSTR alg, const std::string& data) {
     BCRYPT_ALG_HANDLE h = nullptr;
     BCRYPT_HASH_HANDLE hh = nullptr;
@@ -862,6 +1006,7 @@ static std::string bhash(LPCWSTR alg, const std::string& data) {
 std::string md5(const std::string& d) { return bhash(BCRYPT_MD5_ALGORITHM, d); }
 std::string sha1(const std::string& d) { return bhash(BCRYPT_SHA1_ALGORITHM, d); }
 std::string sha256(const std::string& d) { return bhash(BCRYPT_SHA256_ALGORITHM, d); }
+#endif
 std::string b64_encode(const std::string& d) {
     static const char* T = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
@@ -903,6 +1048,7 @@ std::string b64url_decode(const std::string& in) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 namespace fsx {
+#ifdef _WIN32
 static std::wstring u2w(const std::string& s) {
     if (s.empty()) return {};
     int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
@@ -1048,6 +1194,168 @@ int run(const std::string& cmdline, std::string& output, int timeout_s, const st
 void open_url(const std::string& url) {
     ShellExecuteW(nullptr, L"open", u2w(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
+
+#else
+// Paths in the modules are written Windows-style ("data\\cases"); here every backslash is a
+// separator, so the same strings work unchanged.
+static std::string px(std::string p) {
+    for (auto& ch : p)
+        if (ch == '\\') ch = '/';
+    return p;
+}
+std::string exe_dir() {
+    std::string p = plat::self_exe();
+    size_t s = p.find_last_of('/');
+    return s == std::string::npos ? "." : p.substr(0, s);
+}
+// Where data/, tools/ and reports/ live:
+//   $OMNISIGHT_HOME when set;
+//   the program's own folder (or its parent) when it holds a writable data/ (a source checkout);
+//   otherwise ~/.local/share/omnisight, seeded from the packaged copy in /usr/share/omnisight.
+std::string app_dir() {
+    static std::string d;
+    if (!d.empty()) return d;
+    std::string h = plat::env("OMNISIGHT_HOME");
+    if (!h.empty()) {
+        mkdirs(h + "/data");
+        return d = h;
+    }
+    std::string e = exe_dir();
+    for (std::string c : {e, e.substr(0, std::max<size_t>(1, e.find_last_of('/')))})
+        if (exists(c + "/data") && plat::writable_dir(c + "/data")) return d = c;
+    d = plat::data_home() + "/omnisight";
+    mkdirs(d + "/data");
+    plat::copy_tree_missing(plat::system_data_dir() + "/data", d + "/data");
+    return d;
+}
+std::string join(const std::string& a, const std::string& b) {
+    if (a.empty()) return px(b);
+    return a.back() == '/' || a.back() == '\\' ? px(a + b) : px(a + "/" + b);
+}
+bool exists(const std::string& p) {
+    struct stat st{};
+    return stat(px(p).c_str(), &st) == 0;
+}
+bool is_file(const std::string& p) {
+    struct stat st{};
+    return stat(px(p).c_str(), &st) == 0 && S_ISREG(st.st_mode);
+}
+std::string read(const std::string& p, size_t max) {
+    FILE* f = fopen(px(p).c_str(), "rb");
+    if (!f) return {};
+    std::string out;
+    char buf[1 << 16];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0 && out.size() < max) out.append(buf, n);
+    fclose(f);
+    if (out.size() > max) out.resize(max);
+    return out;
+}
+bool write(const std::string& p, const std::string& data) {
+    FILE* f = fopen(px(p).c_str(), "wb");
+    if (!f) return false;
+    bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
+    ok = fclose(f) == 0 && ok;
+    return ok;
+}
+void mkdirs(const std::string& p) {
+    std::string w = px(p);
+    for (size_t i = 1; i <= w.size(); i++)
+        if (i == w.size() || w[i] == '/') mkdir(w.substr(0, i).c_str(), 0755);
+}
+std::string find_on_path(const std::string& exe) {
+    std::string name = exe;
+    if (str::ends(str::lower(name), ".exe")) name = name.substr(0, name.size() - 4);
+    if (name.find('/') != std::string::npos) return access(name.c_str(), X_OK) == 0 ? name : "";
+    std::string path = plat::env("PATH");
+    if (path.empty()) path = "/usr/local/bin:/usr/bin:/bin";
+    for (const std::string& dir : str::split(path, ':')) {
+        std::string f = (dir.empty() ? std::string(".") : dir) + "/" + name;
+        struct stat st{};
+        if (stat(f.c_str(), &st) == 0 && S_ISREG(st.st_mode) && access(f.c_str(), X_OK) == 0) return f;
+    }
+    return {};
+}
+
+// The command line is split like a Windows one and run without a shell (see plat::split_cmdline).
+int run(const std::string& cmdline, std::string& output, int timeout_s, const std::string& cwd) {
+    output.clear();
+    int p[2];
+    if (pipe2(p, O_CLOEXEC) != 0) return -1;
+    long pid = plat::spawn_argv(plat::split_cmdline(cmdline), cwd.empty() ? "" : px(cwd), -1, p[1], p[1], true);
+    close(p[1]);
+    if (pid < 0) {
+        close(p[0]);
+        return -1;
+    }
+    auto start = std::chrono::steady_clock::now();
+    char buf[8192];
+    int code = -2;
+    bool open_pipe = true;
+    for (;;) {
+        if (open_pipe) {
+            pollfd pf{p[0], POLLIN, 0};
+            if (poll(&pf, 1, 50) > 0) {
+                ssize_t n = ::read(p[0], buf, sizeof buf);
+                if (n > 0) {
+                    output.append(buf, (size_t)n);
+                    continue;
+                }
+                if (n == 0) open_pipe = false;
+            }
+        } else
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        int st = 0;
+        pid_t r = waitpid((pid_t)pid, &st, WNOHANG);
+        if (r == (pid_t)pid) {
+            while (open_pipe) {   // drain
+                pollfd pf{p[0], POLLIN, 0};
+                if (poll(&pf, 1, 100) <= 0) break;
+                ssize_t n = ::read(p[0], buf, sizeof buf);
+                if (n <= 0) break;
+                output.append(buf, (size_t)n);
+            }
+            code = WIFEXITED(st) ? WEXITSTATUS(st) : -3;
+            break;
+        }
+        double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        if (ui::CANCEL || el > timeout_s) {
+            kill(-(pid_t)pid, SIGTERM);
+            for (int i = 0; i < 40 && waitpid((pid_t)pid, &st, WNOHANG) == 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            kill(-(pid_t)pid, SIGKILL);
+            waitpid((pid_t)pid, &st, WNOHANG);
+            output += ui::CANCEL ? "\n[stopped by user]\n" : "\n[timed out]\n";
+            code = -3;
+            break;
+        }
+    }
+    close(p[0]);
+    return code;
+}
+
+void open_url(const std::string& url) {
+    if (url.empty() || url[0] == '-') return;
+    std::string u = url;
+    if (str::starts(u, "file:///") && u.size() > 9 && u[9] == ':') u = "file://" + px(u.substr(8));   // file:///C:/… never here
+    for (const char* opener : {"xdg-open", "gio", "kde-open", "sensible-browser", "firefox"}) {
+        if (find_on_path(opener).empty()) continue;
+        std::vector<std::string> argv = {opener};
+        if (std::string(opener) == "gio") argv.push_back("open");
+        argv.push_back(u);
+        long pid = plat::spawn_argv(argv, "", -1, -1, -1, false);
+        if (pid > 0) {
+            std::thread([pid] { waitpid((pid_t)pid, nullptr, 0); }).detach();
+            return;
+        }
+    }
+    if (plat::stdout_is_tty()) {   // no desktop: at least show it, clickable in most terminals
+        std::lock_guard<std::mutex> g(ui::OUT_MX);
+        fprintf(stdout, "\n  %s\n", ui::href(u, u).c_str());
+        fflush(stdout);
+    }
+}
+
+#endif
 
 std::string basename(const std::string& p) {
     size_t s = p.find_last_of("\\/");

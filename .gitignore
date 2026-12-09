@@ -5,6 +5,7 @@ release/
 *.exe.old
 *.exe.new
 *.o
+/omnisight
 
 # generated at release time by release.bat
 src/version_gen.hpp
@@ -17,3 +18,4 @@ reports/
 tools/
 data/cases/
 data/sanctions/
+data/install.log

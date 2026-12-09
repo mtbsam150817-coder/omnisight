@@ -1,11 +1,21 @@
 // OMNISIGHT v2 — all-in-one OSINT console for cmd / PowerShell / Windows Terminal.
 //   omnisight.exe              (intro animation, then the console)
 //   omnisight.exe --no-intro
-#include <windows.h>
+#include "platform.hpp"
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <cstring>
+#endif
 
+#ifdef _WIN32
 #include <shellapi.h>
+#endif
+#ifdef _WIN32
 #include <shlobj.h>
+#endif
+#ifdef _WIN32
 #include <shobjidl.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -28,6 +38,7 @@ using namespace ui;
 
 static const char* VERSION = OMNISIGHT_VERSION;
 
+#ifdef _WIN32
 static void set_clipboard(const std::string& s) {
     int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
     if (n <= 0 || !OpenClipboard(nullptr)) return;
@@ -42,10 +53,15 @@ static void set_clipboard(const std::string& s) {
     CloseClipboard();
 }
 
+#else
+static void set_clipboard(const std::string& s) { plat::clipboard_set(s); }
+#endif
+
 // ── app shortcuts ────────────────────────────────────────────────────────────
 // "OMNISIGHT" in the Start menu (so Windows search finds it) and on the desktop, with the
 // app's own icon. Clicking one opens the console. Made once on first run; after that the
 // person decides (Settings → L), so a shortcut they delete stays deleted.
+#ifdef _WIN32
 namespace shortcuts {
 static std::wstring known(REFKNOWNFOLDERID id) {
     PWSTR p = nullptr;
@@ -99,6 +115,34 @@ static void first_run() {
     CONF.save();
 }
 }  // namespace shortcuts
+#else
+// Linux: an entry in the desktop's application menu (~/.local/share/applications), the same
+// way the Start menu shortcut works on Windows. A packaged install ships its own, so a copy
+// under /usr makes none.
+namespace shortcuts {
+static std::string path() { return plat::data_home() + "/applications/omnisight.desktop"; }
+static bool make() {
+    std::string exe = plat::self_exe();
+    if (str::starts(exe, "/usr/")) return true;
+    std::string dir = exe.substr(0, exe.find_last_of('/'));
+    std::string esc;   // the Exec key quotes with "…" and escapes \ " ` $
+    for (char ch : exe) {
+        if (ch == '"' || ch == '`' || ch == '$' || ch == '\\') esc += '\\';
+        esc += ch;
+    }
+    fsx::mkdirs(plat::data_home() + "/applications");
+    return fsx::write(path(), "[Desktop Entry]\nType=Application\nName=OMNISIGHT\nComment=OMNISIGHT OSINT console\nExec=\"" + esc +
+                                  "\"\nPath=" + dir + "\nTerminal=true\nCategories=Network;Security;\nKeywords=osint;recon;\n");
+}
+static void remove() { plat::remove_file(path()); }
+static void first_run() {
+    if (CONF.shortcuts_made || !CONF.shortcuts || !console_input()) return;   // a person, not a script
+    make();
+    CONF.shortcuts_made = true;
+    CONF.save();
+}
+}  // namespace shortcuts
+#endif
 
 // ── first-run setup ──────────────────────────────────────────────────────────
 // A copy downloaded on its own from GitHub is just omnisight.exe. On its first start it fetches
@@ -106,6 +150,11 @@ static void first_run() {
 // theHarvester, SpiderFoot …). The installer script travels inside the exe as a resource, so it
 // works without install.bat sitting next to it.
 namespace setup {
+#ifndef _WIN32
+static std::string installer_text() { return plat::resource("install.sh"); }
+static const char* INSTALLER = "install.sh";
+#else
+static const char* INSTALLER = "install.bat";
 static std::string installer_text() {
     HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(2), MAKEINTRESOURCEW(10) /*RT_RCDATA*/);
     if (!r) return "";
@@ -114,6 +163,7 @@ static std::string installer_text() {
     const char* p = g ? (const char*)LockResource(g) : nullptr;
     return p && n ? std::string(p, n) : std::string();
 }
+#endif
 
 // Write install.bat next to the program (refreshing an older copy) and start it in its own
 // window, so OMNISIGHT stays usable while the tools install.
@@ -121,9 +171,14 @@ static std::string installer_text() {
 // On the first start the installer runs hidden while the intro plays, writing to
 // data\install.log. Only Windows' own UAC prompts and the Nmap + Npcap installer (Npcap's
 // licence wants clicks; it comes last) show up. It keeps going if OMNISIGHT is closed.
+#ifdef _WIN32
 static HANDLE BG_PROC = nullptr;
+#else
+static long BG_PROC = 0;   // the background installer's process id
+#endif
 static std::string install_log() { return fsx::join(fsx::app_dir(), "data\\install.log"); }
 
+#ifdef _WIN32
 static std::wstring wstr(const std::string& s) {
     int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
     std::wstring o((size_t)std::max(0, n - 1), L'\0');
@@ -131,8 +186,10 @@ static std::wstring wstr(const std::string& s) {
     return o;
 }
 
+#endif
+
 static bool write_installer(std::string& bat, std::string& err) {
-    bat = fsx::join(fsx::app_dir(), "install.bat");
+    bat = fsx::join(fsx::app_dir(), INSTALLER);
     std::string text = installer_text();
     if (text.empty() && !fsx::is_file(bat)) {
         err = "the installer is missing from this build";
@@ -142,17 +199,24 @@ static bool write_installer(std::string& bat, std::string& err) {
         err = "could not write " + bat + " (is the folder writable?)";
         return false;
     }
+#ifndef _WIN32
+    chmod(bat.c_str(), 0755);
+#endif
     return true;
 }
 
 // Seconds since the log was last written, or -1 when there is none.
 static long long log_age() {
+#ifndef _WIN32
+    return plat::file_age_seconds(install_log());
+#else
     WIN32_FILE_ATTRIBUTE_DATA a{};
     if (!GetFileAttributesExW(wstr(install_log()).c_str(), GetFileExInfoStandard, &a)) return -1;
     FILETIME now;
     GetSystemTimeAsFileTime(&now);
     auto q = [](FILETIME f) { return ((long long)f.dwHighDateTime << 32) | f.dwLowDateTime; };
     return (q(now) - q(a.ftLastWriteTime)) / 10'000'000;
+#endif
 }
 
 static std::string log_tail() {
@@ -162,7 +226,11 @@ static std::string log_tail() {
 
 // A hidden installer is running: ours, or one an earlier session started that is still writing.
 static bool bg_running() {
+#ifdef _WIN32
     if (BG_PROC) return WaitForSingleObject(BG_PROC, 0) == WAIT_TIMEOUT;
+#else
+    if (BG_PROC) return plat::running(BG_PROC);
+#endif
     long long age = log_age();
     return age >= 0 && age < 20 * 60 && log_tail().find("[DONE]") == std::string::npos;
 }
@@ -171,6 +239,7 @@ static bool start_background_install(std::string& err) {
     if (bg_running()) return true;
     std::string bat;
     if (!write_installer(bat, err)) return false;
+#ifdef _WIN32
     fsx::mkdirs(fsx::join(fsx::app_dir(), "data"));
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
     HANDLE log = CreateFileW(wstr(install_log()).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -202,6 +271,20 @@ static bool start_background_install(std::string& err) {
     BG_PROC = pi.hProcess;
     return true;
 }
+#else
+    fsx::mkdirs(fsx::join(fsx::app_dir(), "data"));
+    // keeps going if OMNISIGHT closes (not stopped with it); system packages it cannot install
+    // without a password are listed in the log with the emerge line to run
+    long pid = plat::spawn_background("/bin/sh \"" + bat + "\" --auto --quiet", fsx::app_dir(), install_log(), false);
+    if (pid < 0) {
+        err = "could not start the installer";
+        return false;
+    }
+    BG_PROC = pid;
+    return true;
+}
+
+#endif
 
 static size_t count(const std::string& s, const std::string& what) {
     size_t n = 0;
@@ -218,7 +301,7 @@ std::string install_progress() {
     size_t ok = count(t, "[OK]"), bad = count(t, "[!!]");
     if (!bg_running()) {
         if (t.find("[DONE]") == std::string::npos) return "";   // an old, interrupted run: say nothing
-        if (BG_PROC == nullptr && log_age() > 6 * 3600) return "";   // finished long ago
+        if (!BG_PROC && log_age() > 6 * 3600) return "";   // finished long ago
         size_t d = t.rfind("[DONE]"), f = t.find("fail=", d);
         if (f != std::string::npos) {   // the summary lists each tool once: "ok= A, B, fail= C,"
             size_t e = t.find_first_of("\r\n", f);
@@ -246,6 +329,7 @@ std::string install_progress() {
 static bool run_installer(std::string& err) {
     std::string bat;
     if (!write_installer(bat, err)) return false;
+#ifdef _WIN32
     auto w = wstr;
     std::wstring args = L"/c \"\"" + w(bat) + L"\" /auto\"";
     HINSTANCE h = ShellExecuteW(nullptr, L"open", L"cmd.exe", args.c_str(), w(fsx::app_dir()).c_str(), SW_SHOWNORMAL);
@@ -255,6 +339,15 @@ static bool run_installer(std::string& err) {
     }
     return true;
 }
+#else
+    if (!plat::open_terminal("OMNISIGHT installer", "/bin/sh \"" + bat + "\" --auto", fsx::app_dir())) {
+        err = "could not open a terminal for the installer";
+        return false;
+    }
+    return true;
+}
+
+#endif
 
 static bool have_data() {
     std::string d = fsx::join(fsx::app_dir(), "data");
@@ -321,13 +414,23 @@ static void first_run() {
     outl(box({wht("Install the recon arsenal?", true),
               "",
               dim("OMNISIGHT can drive these tools. ") + c(std::to_string(miss), WARN) + dim(" of them are not installed yet:"),
+#ifdef _WIN32
               c("  Nmap + Npcap · Wireshark (tshark) · Maltego · Git · Python 3.12 + 3.14", TEXT) + dim("   via winget"),
+#else
+              c("  Nmap · Wireshark (tshark) · Git · Python 3 · Node.js", TEXT) + dim("   via emerge (or your package manager)"),
+#endif
               c("  theHarvester · SpiderFoot · VoidAccess · holehe · Eyes · Phunter", TEXT) + dim("   into tools\\"),
               c("  Mr.Holmes · Osintgram · Amass · recon-ng · God's Eye View · Netryx", TEXT) + dim("   next to OMNISIGHT"),
               "",
+#ifdef _WIN32
               dim("It runs in the background, so you can keep using OMNISIGHT meanwhile. Windows asks"),
               dim("for permission (UAC) for each system app: click Yes. In the Nmap installer keep Npcap"),
               dim("ticked. Takes 10–40 minutes; Netryx downloads several GB of AI models."),
+#else
+              dim("It opens in a terminal window, so you can keep using OMNISIGHT meanwhile. System"),
+              dim("packages go through sudo emerge (it asks for your password); the Python tools go"),
+              dim("into tools/ without root. Takes 10–40 minutes; Netryx downloads several GB."),
+#endif
               dim("Every module works without these — you can install later from Tool status (I)."),
              },
              width(), "Recon arsenal", ACCENT));
@@ -336,12 +439,18 @@ static void first_run() {
         return;
     }
     std::string err;
+#ifndef _WIN32
+    if (run_installer(err)) out("  " + c("The installer opened in a terminal window.", OK) + dim(" Progress also shows on the home screen's status line."));
+    else
+#endif
     if (start_background_install(err)) out("  " + c("Installing in the background.", OK) + dim(" Progress shows on the home screen's status line."));
     else out("  " + c("Could not start the installer: ", BAD) + c(err, TEXT));
 }
 }  // namespace setup
 
 struct App {
+    // ui::pause, by name: POSIX has a pause() of its own
+    static void pause(const std::string& msg = "Enter back · q main menu") { ui::pause(msg); }
     library::Library lib{fsx::join(fsx::app_dir(), "data\\tools.json")};
     std::vector<ResultPtr> results;
     std::vector<report::Link> links;
@@ -466,8 +575,13 @@ struct App {
         auto eye = anim::eye_lines();
         auto cs = lookup::stats();
         int maxp = w - 34;
+#ifdef _WIN32
         char cwd[MAX_PATH];
         GetCurrentDirectoryA(MAX_PATH, cwd);
+#else
+        char cwd[4096] = ".";
+        if (!getcwd(cwd, sizeof cwd)) strcpy(cwd, ".");
+#endif
         if (w >= anim::LOGO_W + 30) {   // wide: blossom-eye + block wordmark, facts alongside
             auto logo = anim::logo_lines();
             std::string sep = c("│ ", FAINT);
@@ -1273,6 +1387,10 @@ struct App {
                 std::string err;
                 if (setup::bg_running()) out("  " + c("The installer is already running in the background: ", WARN) + c(setup::install_progress(), TEXT) +
                                              dim("  (log: data\\install.log)"));
+#ifndef _WIN32
+                else if (setup::run_installer(err))   // a terminal window, so sudo emerge can ask for the password
+                    out("  " + c("The installer opened in a terminal window.", OK) + dim(" Progress also shows on the home screen's status line (log: data/install.log)."));
+#endif
                 else if (setup::start_background_install(err))   // hidden, like the first-start install; progress on the status line
                     out("  " + c("Installing in the background.", OK) + dim(" Progress shows on the home screen's status line (log: data\\install.log)."));
                 else out("  " + c("Could not start the installer: ", BAD) + c(err, TEXT));
@@ -1459,6 +1577,7 @@ struct App {
     [[noreturn]] void restart_into(const std::string& version) {
         out("  " + acc("Restarting into v" + version + "\xe2\x80\xa6", true));
         cases::save();
+#ifdef _WIN32
         wchar_t self[MAX_PATH * 2];
         DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH * 2);
         std::wstring exe(self, n);
@@ -1482,7 +1601,19 @@ struct App {
         GetExitCodeProcess(pi.hProcess, &code);
         ExitProcess(code);
     }
+#else
+        setenv("OMNISIGHT_UPDATED", version.c_str(), 1);
+        fflush(stdout);
+        out(std::string(RESET) + SHOW);
+        plat::term_restore();
+        std::string exe = plat::self_exe();
+        execl(exe.c_str(), exe.c_str(), "--no-intro", (char*)nullptr);
+        out("  " + c("Could not start the new version \xe2\x80\x94 close OMNISIGHT and open it again.", WARN));
+        pause();
+        throw Back{};
+    }
 
+#endif
     // Check, install, and (when asked) restart into the new version. Returns the version that was
     // installed, or "" when nothing changed.
     std::string update_app() {
@@ -1692,6 +1823,11 @@ struct App {
 // are not already inside it, start there instead, so profile pictures render as real photos.
 // OMNISIGHT_NOWT=1 keeps it here.
 static bool hop_to_windows_terminal(int argc, char** argv) {
+#ifndef _WIN32
+    (void)argc;
+    (void)argv;
+    return false;   // Linux terminals: the one we are in already draws what it can
+#else
     if (getenv("WT_SESSION") || getenv("OMNISIGHT_NOWT")) return false;
     DWORD m = 0;   // only when a person is driving: never steal a piped or redirected run
     if (!GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &m) || !GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &m)) return false;
@@ -1712,6 +1848,7 @@ static bool hop_to_windows_terminal(int argc, char** argv) {
     SetEnvironmentVariableW(L"OMNISIGHT_NOWT", L"1");   // the child never hops again
     HINSTANCE rc = ShellExecuteW(nullptr, L"open", L"wt.exe", args.c_str(), dir.c_str(), SW_SHOWNORMAL);
     return (INT_PTR)rc > 32;
+#endif
 }
 
 int gui_main();   // gui.cpp: the optional windowed front end (omnisight.exe --window)
@@ -1772,7 +1909,9 @@ static int selftest(const std::string& path) {
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; i++)
         if (std::string(argv[i]) == "--window") {
+#ifdef _WIN32
             FreeConsole();   // the window needs no console behind it
+#endif
             return gui_main();
         }
     for (int i = 1; i + 1 < argc; i++)
@@ -1829,7 +1968,11 @@ int main(int argc, char** argv) {
     App app;
     if (const char* uv = getenv("OMNISIGHT_UPDATED")) {   // started by /upgrade
         app.status = "Updated to v" + std::string(uv) + " \xe2\x9c\x93";
+#ifdef _WIN32
         SetEnvironmentVariableW(L"OMNISIGHT_UPDATED", nullptr);
+#else
+        unsetenv("OMNISIGHT_UPDATED");
+#endif
     }
     for (int i = 1; i < argc; i++)   // omnisight.exe --board: straight onto the open case's board, then home
         if (std::string(argv[i]) == "--board") { no_intro = true; app.case_board(); }
