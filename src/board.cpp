@@ -56,9 +56,9 @@ std::vector<Pivot> pivots_for(const std::string& t) {
                                  {"darkweb", "Dark web", "stealer logs, leaks"}, {"web", "Web search", "the name anywhere"}};
     if (t == "domain" || t == "dns") return {{"domain", "Domain", "WHOIS, DNS, certificates"}, {"url", "Website", "hosting, tech, exposed files"},
                                              {"harvester", "theHarvester", "hosts, IPs, emails"}, {"shodan", "Shodan", "open ports, CVEs"},
-                                             {"censys", "Censys", "services, certificates"}, {"typo", "Lookalike domains", "typosquats"}, {"dorks", "Dorks", "Google, GitHub"}, {"darkweb", "Dark web", "leaks"}};
+                                             {"censys", "Censys", "services, certificates"}, {"typo", "Lookalike domains", "typosquats"}, {"favicon", "Favicon hash", "same site elsewhere"}, {"dorks", "Dorks", "Google, GitHub"}, {"darkweb", "Dark web", "leaks"}};
     if (t == "ip") return {{"ip", "IP address", "geo, ASN, reverse DNS"}, {"asn", "ASN & BGP", "network owner, prefixes"}, {"shodan", "Shodan", "open ports, CVEs"},
-                           {"censys", "Censys", "services, certificates"}, {"ghosttrack", "GhostTrack", "IP tracker"}};
+                           {"censys", "Censys", "services, certificates"}, {"tor", "Tor relays", "is it a Tor exit?"}, {"ghosttrack", "GhostTrack", "IP tracker"}};
     if (t == "url" || t == "account") return {{"url", "Website", "hosting, tech, trackers"}, {"web", "Web search", "mentions"}};
     if (t == "phone") return {{"phone", "Phone", "country, operator, hitta.se"}, {"phunter", "Phunter", "phone intel"}, {"ghosttrack", "GhostTrack", "phone tracker"}};
     if (t == "person") return {{"hitta", "hitta.se", "Swedish directory"}, {"web", "Web search", "the name anywhere"}, {"dorks", "Dorks", "Google, GitHub"}};

@@ -2594,4 +2594,263 @@ ResultPtr hashlookup(const std::string& in, const Opt&) {
     return res;
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// 16. CVE lookup (MITRE CVE record, FIRST EPSS, CISA KEV; no key)
+// ═════════════════════════════════════════════════════════════════════════════
+ResultPtr cve(const std::string& in, const Opt&) {
+    std::string id = str::upper(str::trim(unquote(in)));
+    if (str::starts(id, "CVE ") || str::starts(id, "CVE_")) id[3] = '-';
+    if (!str::starts(id, "CVE-") && id.size() >= 6 && isdigit((unsigned char)id[0])) id = "CVE-" + id;
+    auto res = std::make_shared<Result>("cve", id);
+    banner("CVE lookup", id, "MITRE CVE record \xc2\xb7 EPSS exploit odds \xc2\xb7 CISA known-exploited list");
+    int y = 0; long n = 0;
+    if (sscanf(id.c_str(), "CVE-%d-%ld", &y, &n) != 2 || y < 1999 || n <= 0) {
+        res->note("Give a CVE ID like CVE-2021-44228.", BAD);
+        return res;
+    }
+    json J, E, K;
+    {
+        Spinner sp("CVE record, EPSS and CISA KEV");
+        auto f1 = std::async(std::launch::async, [&] { return http::get_json("https://cveawg.mitre.org/api/cve/" + id, 20); });
+        auto f2 = std::async(std::launch::async, [&] { return http::get_json("https://api.first.org/data/v1/epss?cve=" + id, 15); });
+        auto f3 = std::async(std::launch::async, [&] {
+            auto r = http::get("https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", 30, 8'000'000);
+            try { return json::parse(r.body); } catch (...) { return json(); }
+        });
+        J = f1.get(); E = f2.get(); K = f3.get();
+    }
+    auto& cna = jo(jo(J, "containers"), "cna");
+    res->section("Vulnerability");
+    if (!cna.is_object()) {
+        res->kv("Status", "not found in the CVE list (wrong ID, reserved, or not published yet)", WARN);
+    } else {
+        auto& meta = jo(J, "cveMetadata");
+        res->kv("ID", id, ACCENT, "https://www.cve.org/CVERecord?id=" + id, true);
+        if (!js(cna, "title").empty()) res->kv("Title", js(cna, "title"));
+        if (js(meta, "state") == "REJECTED") res->kv("State", "REJECTED: this ID was withdrawn", BAD);
+        std::string desc;
+        for (auto& d : jo(cna, "descriptions")) if (str::starts(js(d, "lang"), "en")) { desc = js(d, "value"); break; }
+        if (!desc.empty()) res->kv("Description", one_line(desc, 600));
+        if (!js(meta, "datePublished").empty()) res->kv("Published", tfmt(parse_iso(js(meta, "datePublished"))));
+        if (!js(meta, "dateUpdated").empty()) res->kv("Updated", tfmt(parse_iso(js(meta, "dateUpdated"))));
+        if (!js(meta, "assignerShortName").empty()) res->kv("Assigned by", js(meta, "assignerShortName"));
+        // CVSS: the CNA's own score first, then CISA's ADP score
+        auto score = [&](const json& c) -> bool {
+            for (auto& m : jo(c, "metrics")) for (const char* v : {"cvssV4_0", "cvssV3_1", "cvssV3_0", "cvssV2_0"}) {
+                auto& s = jo(m, v);
+                if (!s.is_object() || js(s, "baseScore").empty()) continue;
+                double b = atof(js(s, "baseScore").c_str());
+                std::string sev = js(s, "baseSeverity");
+                res->kv("CVSS " + std::string(v + 5).replace(1, 1, "."), js(s, "baseScore") + (sev.empty() ? "" : "  " + sev) + "  " + js(s, "vectorString"), b >= 9 ? BAD : b >= 7 ? WARN : b >= 4 ? ACCENT : DIM);
+                return true;
+            }
+            return false;
+        };
+        bool scored = score(cna);
+        if (!scored) for (auto& a : jo(jo(J, "containers"), "adp")) if (score(a)) { scored = true; break; }
+        if (!scored) res->kv("CVSS", "no score in the record yet", DIM);
+        for (auto& pt : jo(cna, "problemTypes")) for (auto& d : jo(pt, "descriptions"))
+            if (!js(d, "cweId").empty() || !js(d, "description").empty()) res->kv("Weakness", str::starts(js(d, "description"), js(d, "cweId")) ? js(d, "description") : js(d, "cweId") + (js(d, "cweId").empty() ? "" : "  ") + js(d, "description"), TEXT,
+                                                                                 js(d, "cweId").empty() ? "" : "https://cwe.mitre.org/data/definitions/" + js(d, "cweId").substr(4) + ".html");
+        auto& aff = jo(cna, "affected");
+        if (aff.is_array() && !aff.empty()) {
+            res->section("Affected products");
+            for (size_t i = 0; i < aff.size() && i < 12; i++) {
+                std::string vers;
+                auto& vs = jo(aff[i], "versions");
+                for (size_t k = 0; k < vs.size() && k < 4; k++) {
+                    std::string v = js(vs[k], "version");
+                    if (!js(vs[k], "lessThan").empty()) v += " to <" + js(vs[k], "lessThan");
+                    else if (!js(vs[k], "lessThanOrEqual").empty()) v += " to " + js(vs[k], "lessThanOrEqual");
+                    if (js(vs[k], "status") == "unaffected") v += " (fixed)";
+                    vers += (vers.empty() ? "" : ", ") + v;
+                }
+                if (vs.size() > 4) vers += ", \xe2\x80\xa6";
+                std::string name = str::trim(js(aff[i], "vendor") + " " + js(aff[i], "product"));
+                if (name.empty() || name == "n/a n/a") name = js(aff[i], "packageName");
+                if (name.empty()) name = js(aff[i], "collectionURL");
+                res->kv(name.empty() ? "(unnamed)" : name, vers.empty() ? "see record" : vers);
+            }
+            if (aff.size() > 12) res->note("+" + std::to_string(aff.size() - 12) + " more products in the record.");
+        }
+    }
+    res->section("Is it being exploited?");
+    bool kev = false;
+    for (auto& v : jo(K, "vulnerabilities")) if (js(v, "cveID") == id) {
+        kev = true;
+        res->kv("CISA KEV", "YES: known to be exploited in the wild (added " + js(v, "dateAdded") + ")", BAD, "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=" + id, true);
+        if (!js(v, "vulnerabilityName").empty()) res->kv("  name", js(v, "vulnerabilityName"));
+        if (js(v, "knownRansomwareCampaignUse") == "Known") res->kv("  ransomware", "used in ransomware campaigns", BAD);
+        if (!js(v, "requiredAction").empty()) res->kv("  action", one_line(js(v, "requiredAction"), 200));
+        break;
+    }
+    if (!kev) res->kv("CISA KEV", K.is_object() ? "not on the known-exploited list" : "list unavailable right now", K.is_object() ? DIM : WARN);
+    auto& ed = jo(E, "data");
+    if (ed.is_array() && !ed.empty()) {
+        double p = atof(js(ed[0], "epss").c_str()), pc = atof(js(ed[0], "percentile").c_str());
+        char b[96];
+        snprintf(b, sizeof b, "%.2f%% chance of exploitation in the next 30 days (higher than %.1f%% of CVEs)", p * 100, pc * 100);
+        res->kv("EPSS", b, p >= 0.5 ? BAD : p >= 0.1 ? WARN : DIM, "https://www.first.org/epss/");
+    } else res->kv("EPSS", "no score", DIM);
+    std::vector<std::pair<std::string, std::string>> piv = {
+        {"NVD", "https://nvd.nist.gov/vuln/detail/" + id}, {"CVE.org", "https://www.cve.org/CVERecord?id=" + id},
+        {"Exploit-DB", "https://www.exploit-db.com/search?cve=" + id.substr(4)}, {"GitHub PoCs", "https://github.com/search?q=" + id + "&type=repositories"},
+        {"GitHub advisories", "https://github.com/advisories?query=" + id}, {"Shodan (vuln filter)", "https://www.shodan.io/search?query=vuln%3A" + id}};
+    int refs = 0;
+    for (auto& r : jo(cna, "references")) if (refs < 6 && !js(r, "url").empty()) { piv.push_back({"ref: " + str::host_of(js(r, "url")), js(r, "url")}); refs++; }
+    res->pivots(piv);
+    return res;
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 17. Favicon hash: find other servers running the same site (Shodan/FOFA/Censys)
+// ═════════════════════════════════════════════════════════════════════════════
+static int32_t mmh3_32(const std::string& s) {   // MurmurHash3 x86_32, seed 0 (what Shodan uses)
+    const uint8_t* d = (const uint8_t*)s.data();
+    size_t len = s.size(), nb = len / 4;
+    uint32_t h = 0, c1 = 0xcc9e2d51, c2 = 0x1b873593;
+    auto rotl = [](uint32_t x, int r) { return (x << r) | (x >> (32 - r)); };
+    for (size_t i = 0; i < nb; i++) {
+        uint32_t k; std::memcpy(&k, d + i * 4, 4);
+        k *= c1; k = rotl(k, 15); k *= c2;
+        h ^= k; h = rotl(h, 13); h = h * 5 + 0xe6546b64;
+    }
+    const uint8_t* t = d + nb * 4;
+    uint32_t k = 0;
+    switch (len & 3) {
+        case 3: k ^= t[2] << 16; [[fallthrough]];
+        case 2: k ^= t[1] << 8; [[fallthrough]];
+        case 1: k ^= t[0]; k *= c1; k = rotl(k, 15); k *= c2; h ^= k;
+    }
+    h ^= (uint32_t)len;
+    h ^= h >> 16; h *= 0x85ebca6b; h ^= h >> 13; h *= 0xc2b2ae35; h ^= h >> 16;
+    return (int32_t)h;
+}
+
+ResultPtr favicon(const std::string& in, const Opt&) {
+    std::string t = str::trim(unquote(in));
+    std::string base = str::starts(t, "http://") || str::starts(t, "https://") ? t : "https://" + t;
+    std::string host = str::host_of(base);
+    auto res = std::make_shared<Result>("favicon", host.empty() ? t : host);
+    banner("Favicon hash", host.empty() ? t : host, "icon fingerprint \xe2\x86\x92 other servers with the same site (Shodan, FOFA, Censys)");
+    if (host.empty()) { res->note("Give a domain or URL, e.g. example.com", BAD); return res; }
+    std::string scheme = base.substr(0, base.find("://"));
+    std::string root = scheme + "://" + host;
+    // the page may point at its own icon; otherwise /favicon.ico
+    std::vector<std::string> tries = {root + "/favicon.ico"};   // what Shodan hashes, so it comes first
+    http::Resp icon, page;
+    {
+        Spinner sp("fetching " + host);
+        page = http::get(base, 15, 800'000);
+        std::string lb = str::lower(page.body);
+        for (size_t p = lb.find("<link"); p != npos && tries.size() < 5; p = lb.find("<link", p + 5)) {
+            size_t e = lb.find('>', p);
+            if (e == npos) break;
+            std::string tag = lb.substr(p, e - p), orig = page.body.substr(p, e - p);
+            if (tag.find("icon") == npos || tag.find("rel=") == npos || tag.find("fluid-icon") != npos || tag.find("mask-icon") != npos) continue;
+            size_t h = tag.find("href=");
+            if (h == npos) continue;
+            h += 5;
+            char qc = orig[h];
+            std::string href = (qc == '"' || qc == '\'') ? orig.substr(h + 1, orig.find(qc, h + 1) - h - 1) : orig.substr(h, orig.find_first_of(" >", h) - h);
+            if (!href.empty() && !str::starts(href, "data:")) tries.push_back(http::urljoin(page.url.empty() ? base : page.url, str::replace_all(href, "&amp;", "&")));
+        }
+        for (auto& u : tries) {
+            sp.update("icon " + u);
+            auto r = http::get(u, 15, 2'000'000);
+            std::string ct = str::lower(r.header("content-type"));
+            if (r.ok() && r.body.size() > 16 && ct.find("text/html") == npos) { icon = r; icon.url = u; break; }
+        }
+    }
+    res->section("Site");
+    res->kv("Host", host, ACCENT, root);
+    if (page.status) res->kv("Page", "HTTP " + std::to_string(page.status) + (page.url.empty() ? "" : "  " + page.url));
+    else res->kv("Page", "no answer" + (page.error.empty() ? std::string() : ": " + page.error), WARN);
+    res->section("Favicon");
+    if (icon.body.empty()) {
+        res->kv("Icon", "no favicon found (tried " + std::to_string(tries.size()) + " place" + (tries.size() == 1 ? "" : "s") + ")", WARN);
+        return res;
+    }
+    // Shodan's http.favicon.hash = mmh3 of base64 with a newline every 76 chars and one at the end
+    std::string b = hashing::b64_encode(icon.body), wrapped;
+    for (size_t i = 0; i < b.size(); i += 76) wrapped += b.substr(i, 76) + "\n";
+    int32_t mh = mmh3_32(wrapped);
+    std::string md5 = hashing::md5(icon.body), sh = std::to_string(mh);
+    res->kv("Icon URL", icon.url, TEXT, icon.url);
+    res->kv("Size", str::fmt_int((long long)icon.body.size()) + " bytes  " + icon.header("content-type"));
+    res->kv("Shodan hash", sh, ACCENT, "https://www.shodan.io/search?query=http.favicon.hash%3A" + sh, true);
+    res->kv("MD5", md5, TEXT, "", true);
+    res->note("Servers that show the same icon usually run the same site or product: origin servers hidden behind Cloudflare, staging copies, phishing kits, or other installs of the same software.", DIM);
+    std::string fofa = hashing::b64_encode("icon_hash=\"" + sh + "\"");
+    res->pivots({{"Shodan", "https://www.shodan.io/search?query=http.favicon.hash%3A" + sh},
+                 {"FOFA", "https://en.fofa.info/result?qbase64=" + q(fofa)},
+                 {"Censys", "https://search.censys.io/search?resource=hosts&q=services.http.response.favicons.md5_hash%3A" + md5},
+                 {"ZoomEye", "https://www.zoomeye.ai/searchResult?q=iconhash%3A%22" + sh + "%22"},
+                 {"Open the icon", icon.url}});
+    return res;
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 18. Tor relay lookup (Tor Project Onionoo, no key)
+// ═════════════════════════════════════════════════════════════════════════════
+ResultPtr tor(const std::string& in, const Opt&) {
+    std::string t = str::trim(unquote(in));
+    auto res = std::make_shared<Result>("tor", t);
+    banner("Tor relay lookup", t, "Tor Project Onionoo \xc2\xb7 relays & exit nodes");
+    if (t.empty()) { res->note("Give an IP, relay fingerprint, nickname or contact text.", BAD); return res; }
+    json J;
+    {
+        Spinner sp("Onionoo");
+        J = http::get_json("https://onionoo.torproject.org/details?limit=40&search=" + q(t), 25);
+    }
+    // a search for an IP also matches longer IPs with the same start; keep exact ones when the input is an IP
+    std::vector<const json*> rel;
+    bool ip = is_ip(t);
+    for (auto& r : jo(J, "relays")) {
+        if (ip) {
+            bool m = false;
+            for (auto& a : jo(r, "or_addresses")) { std::string s = a.get<std::string>(); if (s.rfind(':') != npos) s = s.substr(0, s.rfind(':')); if (s == t || s == "[" + t + "]") m = true; }
+            for (auto& a : jo(r, "exit_addresses")) if (a.get<std::string>() == t) m = true;
+            if (!m) continue;
+        }
+        rel.push_back(&r);
+    }
+    res->section("Summary");
+    if (!J.is_object()) { res->kv("Onionoo", "no answer, try again later", WARN); return res; }
+    int exits = 0, running = 0;
+    for (auto* r : rel) { for (auto& f : jo(*r, "flags")) if (f == "Exit") { exits++; break; } running += js(*r, "running") == "yes"; }
+    if (rel.empty()) res->kv("Result", ip ? "this IP is not a Tor relay or exit (in the last week)" : "no relay matches", OK);
+    else {
+        res->kv("Relays", std::to_string(rel.size()) + (rel.size() >= 40 ? "+" : "") + "  (" + std::to_string(running) + " running)", ACCENT);
+        if (exits) res->kv("Exit nodes", std::to_string(exits) + (ip ? ": traffic from this IP can be anyone using Tor" : ""), WARN, "", true);
+    }
+    for (size_t i = 0; i < rel.size() && i < 15; i++) {
+        auto& r = *rel[i];
+        std::string fp = js(r, "fingerprint");
+        res->section(js(r, "nickname") + "  " + fp.substr(0, 8) + "\xe2\x80\xa6");
+        std::string flags;
+        for (auto& f : jo(r, "flags")) flags += (flags.empty() ? "" : " ") + f.get<std::string>();
+        res->kv("Fingerprint", fp, TEXT, "https://metrics.torproject.org/rs.html#details/" + fp, true);
+        res->kv("Status", js(r, "running") == "yes" ? "running" : "offline, last seen " + js(r, "last_seen"), js(r, "running") == "yes" ? OK : DIM);
+        if (!flags.empty()) res->kv("Flags", flags, flags.find("Exit") != npos ? WARN : TEXT);
+        std::string addrs;
+        for (auto& a : jo(r, "or_addresses")) addrs += (addrs.empty() ? "" : "  ") + a.get<std::string>();
+        if (!addrs.empty()) res->kv("Addresses", addrs, TEXT, "", true);
+        std::string ex;
+        for (auto& a : jo(r, "exit_addresses")) ex += (ex.empty() ? "" : "  ") + a.get<std::string>();
+        if (!ex.empty()) res->kv("Exits from", ex);
+        if (!js(r, "country_name").empty()) res->kv("Country", js(r, "country_name"));
+        if (!js(r, "as").empty()) res->kv("Network", js(r, "as") + "  " + js(r, "as_name"));
+        if (!js(r, "first_seen").empty()) res->kv("First seen", js(r, "first_seen"));
+        if (!js(r, "platform").empty()) res->kv("Software", js(r, "platform"));
+        if (!js(r, "contact").empty()) res->kv("Contact", one_line(js(r, "contact"), 160), TEXT, "", true);
+        auto& fam = jo(r, "effective_family");
+        if (fam.is_array() && fam.size() > 1) res->kv("Family", std::to_string(fam.size()) + " relays run by the same operator");
+    }
+    if (rel.size() > 15) res->note("+" + std::to_string(rel.size() - 15) + " more relays: open Relay Search below.");
+    res->pivots({{"Tor Relay Search", "https://metrics.torproject.org/rs.html#search/" + q(t)},
+                 {"ExoneraTor (was it a relay on a date?)", "https://metrics.torproject.org/exonerator.html"}});
+    return res;
+}
+
 }  // namespace mod

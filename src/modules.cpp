@@ -2880,6 +2880,9 @@ const std::vector<Module>& all() {
         {"pgp", "PGP keys", "Email/name → public keys", pgp, {"emails", "pgp"}},
         {"typo", "Lookalike domains", "Typosquats that are registered", typo, {"domain/ip", "phishing"}},
         {"hash", "Hash lookup", "Hash/file → known software", hashlookup, {"malware", "files"}},
+        {"cve", "CVE lookup", "Severity, exploited?, PoCs", cve, {"vulnerabilities", "exploits", "threat intelligence"}},
+        {"favicon", "Favicon hash", "Icon → same site elsewhere", favicon, {"domain/ip", "website analyze", "iot"}},
+        {"tor", "Tor relays", "IP/name → Tor relay, exit node", tor, {"tor technical", "darknet", "domain/ip"}},
     };
     return M;
 }

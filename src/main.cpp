@@ -625,7 +625,7 @@ struct App {
                                              {"9", "Dork builder", "Google, GitHub"}, {"B", "Bulk search", "Many at once"},
                                              {"P", "hitta.se", "Swedish directory"}, {"J", "HaveIBeenPwned", "Breaches, passwords"},
                                              {"K", "holehe", "Email → 120+ sites"}, {"SV", "Satellite view", "Real imagery, here"},
-                                             {"MM", "More modules", "15 new: WB CO AS TY…"}};
+                                             {"MM", "More modules", "18 new: WB CO AS CV…"}};
         static const std::vector<Item> c2 = {{"A", "theHarvester", "Hosts, IPs, emails"}, {"D", "SpiderFoot", "200+ module scan"},
                                              {"N", "Nmap", "Ports & services"}, {"W", "Wireshark", "PCAP, live capture"},
                                              {"X", "Shodan", "Exposure & CVEs"}, {"V", "Dark web", "Stealers, ransom"},
@@ -738,7 +738,8 @@ struct App {
                 {"activity", "username (Reddit, GitHub or Bluesky)"}, {"aircraft", "registration, Mode S hex or callsign"},
                 {"ship", "MMSI (9 digits) or IMO number"}, {"plate", "Swedish number plate, e.g. ABC123"}, {"wigle", "Wi-Fi name (SSID) or router MAC (BSSID)"},
                 {"asn", "AS number, IP address or domain"}, {"pgp", "email address, name or key ID"},
-                {"typo", "domain, e.g. example.com"}, {"hash", "MD5 / SHA-1 / SHA-256 hash, or drag a file here"}};
+                {"typo", "domain, e.g. example.com"}, {"hash", "MD5 / SHA-1 / SHA-256 hash, or drag a file here"},
+                {"cve", "CVE ID, e.g. CVE-2021-44228"}, {"favicon", "domain or URL, e.g. example.com"}, {"tor", "IP, relay fingerprint or nickname"}};
             auto it = hint.find(kind);
             target = ask(dim("Enter " + (it != hint.end() ? it->second : str::lower(m->name)) + " (blank = back · q menu):"));
             if (target.empty() && kind != "livemap" && kind != "reconng" && kind != "mailheader") return;
@@ -1061,7 +1062,8 @@ struct App {
                                {"AP", "activity", "username"}, {"AC", "aircraft", "SE-RSE, SAS1427"}, {"SH", "ship", "MMSI"},
                                {"PL", "plate", "ABC123"}, {"WF", "wigle", "SSID or MAC"},
                                {"AS", "asn", "AS13335, 1.1.1.1"}, {"PG", "pgp", "email or name"}, {"TY", "typo", "example.com"},
-                               {"HL", "hash", "hash or file"}};
+                               {"HL", "hash", "hash or file"}, {"CV", "cve", "CVE-2021-44228"}, {"FV", "favicon", "example.com"},
+                               {"TR", "tor", "IP or relay name"}};
         clear();
         int w = width();
         std::vector<std::string> rows;
@@ -1072,7 +1074,7 @@ struct App {
         }
         rows.push_back("");
         rows.push_back(dim("The keys also work straight from the home screen, and as / commands: /wayback /company /sanctions /headers"));
-        rows.push_back(dim("/docmeta /threat /activity /aircraft /ship /plate /wigle /asn /pgp /typo /hash. Keys for VirusTotal, AbuseIPDB, WiGLE and"));
+        rows.push_back(dim("/docmeta /threat /activity /aircraft /ship /plate /wigle /asn /pgp /typo /hash /cve /favicon /tor. Keys for VirusTotal, AbuseIPDB, WiGLE and"));
         rows.push_back(dim("OpenSanctions are optional: Tool status (I) has a guide for each."));
         outl(box(rows, w, "More modules"));
         std::string v = str::lower(ask(dim("Module key (blank = back):")));
@@ -1545,7 +1547,8 @@ struct App {
             {"/ship <mmsi|imo>", "Vessel, flag, live AIS"}, {"/plate <ABC123>", "Swedish plate: format, vehicle, registers"},
             {"/wigle <ssid|mac>", "WiGLE: where a Wi-Fi network was seen"},
             {"/asn <as|ip|domain>", "ASN & BGP: owner, prefixes, neighbours"}, {"/pgp <email|name>", "PGP keys on public keyservers"},
-            {"/typo <domain>", "Lookalike domains that are registered"}, {"/hash <hash|file>", "Hash lookup: known software, malware links"}, {"/more", "All new modules on one screen (MM)"},
+            {"/typo <domain>", "Lookalike domains that are registered"}, {"/hash <hash|file>", "Hash lookup: known software, malware links"}, {"/cve <id>", "CVE: severity, exploited in the wild, PoCs"},
+            {"/favicon <domain>", "Favicon hash: same site on other servers"}, {"/tor <ip|name>", "Is it a Tor relay or exit node?"}, {"/more", "All new modules on one screen (MM)"},
             {"/bulk <file|a,b,c>", "Bulk search"}, {"/tools · /find <kw>", "Tool library · search it"},
             {"/status", "External tools installed?"}, {"/results · /save", "Session results · HTML report"}, {"/board · /case", "Case board · case files"}, {"/note text", "Add a note to the open case"},
             {"/settings · /update", "Settings · update the app and databases"},
@@ -1719,7 +1722,8 @@ struct App {
                                                                {"wb", "wayback"}, {"co", "company"}, {"sa", "sanctions"}, {"eh", "mailheader"},
                                                                {"dm", "docmeta"}, {"ti", "threat"}, {"ap", "activity"}, {"ac", "aircraft"},
                                                                {"sh", "ship"}, {"pl", "plate"}, {"wf", "wigle"},
-                                                               {"as", "asn"}, {"pg", "pgp"}, {"ty", "typo"}, {"hl", "hash"}};
+                                                               {"as", "asn"}, {"pg", "pgp"}, {"ty", "typo"}, {"hl", "hash"},
+                                                               {"cv", "cve"}, {"fv", "favicon"}, {"tr", "tor"}};
         static const std::map<std::string, std::string> CMDS = {
             {"user", "username"}, {"username", "username"}, {"email", "email"}, {"mail", "email"}, {"phone", "phone"},
             {"domain", "domain"}, {"ip", "ip"}, {"url", "url"}, {"site", "url"}, {"image", "image"}, {"file", "image"},
@@ -1743,7 +1747,9 @@ struct App {
             {"ship", "ship"}, {"vessel", "ship"}, {"mmsi", "ship"}, {"sh", "ship"}, {"plate", "plate"}, {"regnr", "plate"}, {"pl", "plate"},
             {"wigle", "wigle"}, {"wifi", "wigle"}, {"ssid", "wigle"}, {"wf", "wigle"},
             {"asn", "asn"}, {"bgp", "asn"}, {"as", "asn"}, {"pgp", "pgp"}, {"gpg", "pgp"}, {"pg", "pgp"},
-            {"typo", "typo"}, {"typosquat", "typo"}, {"lookalike", "typo"}, {"ty", "typo"}, {"hash", "hash"}, {"hashlookup", "hash"}, {"hl", "hash"}};
+            {"typo", "typo"}, {"typosquat", "typo"}, {"lookalike", "typo"}, {"ty", "typo"}, {"hash", "hash"}, {"hashlookup", "hash"}, {"hl", "hash"},
+            {"cve", "cve"}, {"vuln", "cve"}, {"cv", "cve"}, {"favicon", "favicon"}, {"icon", "favicon"}, {"fv", "favicon"},
+            {"tor", "tor"}, {"relay", "tor"}, {"onionoo", "tor"}, {"tr", "tor"}};
         std::string lv = str::lower(v);
         auto mit = MENU.find(lv);
         if (mit != MENU.end()) { run(mit->second); return true; }
@@ -1874,7 +1880,8 @@ static int selftest(const std::string& path) {
         {"eyes", "noreply@github.com"}, {"phunter", "+46 8 405 10 00"}, {"ghosttrack", "1.1.1.1"}, {"harvester", "example.com"},
         {"nmap", "scanme.nmap.org"}, {"wireshark", "test.pcap"}, {"shodan", "1.1.1.1"}, {"censys", "1.1.1.1"}, {"amass", "example.com"},
         {"darkweb", "example.com"}, {"geolocate", "59.3293, 18.0686"}, {"satview", "Stockholm"},
-        {"asn", "1.1.1.1"}, {"pgp", "torvalds@kernel.org"}, {"typo", "example.com"}, {"hash", "FFFFFDAC1B1B4C513896C805C2C698D9688BE69F"}};
+        {"asn", "1.1.1.1"}, {"pgp", "torvalds@kernel.org"}, {"typo", "example.com"}, {"hash", "FFFFFDAC1B1B4C513896C805C2C698D9688BE69F"},
+        {"cve", "CVE-2021-44228"}, {"favicon", "github.com"}, {"tor", "moria1"}};
     FILE* f = fopen(path.c_str(), "w");
     if (!f) return 1;
     QUIET = true;

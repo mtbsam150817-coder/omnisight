@@ -24,10 +24,10 @@ static std::string kind_type(const std::string& kind, const std::string& target)
                                                          {"name", "person"}, {"wireshark", "file"}, {"company", "org"}, {"sanctions", "person"},
                                                          {"mailheader", "file"}, {"docmeta", "file"}, {"activity", "username"}, {"aircraft", "aircraft"},
                                                          {"ship", "vessel"}, {"plate", "vehicle"}, {"wigle", "wifi"},
-                                                         {"typo", "domain"}, {"hash", "file"}};
+                                                         {"typo", "domain"}, {"hash", "file"}, {"favicon", "domain"}};
     if (kind == "wayback") return target.find('/') == std::string::npos ? "domain" : "url";
     if (kind == "shodan" || kind == "censys" || kind == "nmap" || kind == "darkweb" || kind == "spiderfoot" || kind == "hibp" ||
-        kind == "holehe" || kind == "eyes" || kind == "phunter" || kind == "ghosttrack" || kind == "osintgram" || kind == "threat" || kind == "asn" || kind == "pgp") {
+        kind == "holehe" || kind == "eyes" || kind == "phunter" || kind == "ghosttrack" || kind == "osintgram" || kind == "threat" || kind == "asn" || kind == "pgp" || kind == "tor" || kind == "cve") {
         std::string d = mod::detect(target);
         if (d == "email" || d == "ip" || d == "domain" || d == "username" || d == "phone") return d;
         return d == "url" ? "url" : "phrase";

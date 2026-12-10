@@ -134,6 +134,9 @@ ResultPtr asn(const std::string&, const Opt&);          // ASN & BGP (RIPEstat)
 ResultPtr pgp(const std::string&, const Opt&);          // PGP keyservers
 ResultPtr typo(const std::string&, const Opt&);         // lookalike domains
 ResultPtr hashlookup(const std::string&, const Opt&);   // file hash lookup (CIRCL)
+ResultPtr cve(const std::string&, const Opt&);          // CVE record, EPSS, CISA KEV
+ResultPtr favicon(const std::string&, const Opt&);      // favicon hash for Shodan/FOFA/Censys
+ResultPtr tor(const std::string&, const Opt&);          // Tor relays (Onionoo)
 bool doc_fields(ResultPtr& res, const std::string& data);   // document metadata into res; false when not a document
 
 // recon arsenal (tools.cpp)
