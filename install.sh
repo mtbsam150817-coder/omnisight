@@ -86,6 +86,8 @@ MISSING_CMDS=()
 for cmd in git python3 python3.12 nmap tshark npm tar curl; do
     if have "$cmd"; then
         echo "  [OK] $cmd already installed"
+    elif [ "$cmd" = python3.12 ] && { have python3.11 || have python3.10; }; then
+        echo "  [OK] python3.11/3.10 found (works for the tools too)"
     else
         MISSING_CMDS+=("$cmd")
     fi
@@ -129,6 +131,15 @@ if [ "${#MISSING_CMDS[@]}" -gt 0 ]; then
         fi
     else
         for cmd in "${MISSING_CMDS[@]}"; do
+            if [ "$cmd" = python3.12 ]; then
+                echo "  [!!] python3.12 is missing: SpiderFoot, VoidAccess and Netryx need Python 3.10-3.12"
+                echo "       Debian/Ubuntu: sudo apt install python3.12 python3.12-venv python3-tk"
+                echo "                      (older Ubuntu: add the deadsnakes PPA first)"
+                echo "       Fedora:        sudo dnf install python3.12 python3.12-tkinter"
+                echo "       Arch:          yay -S python312   (AUR)"
+                FAILS="$FAILS $cmd,"
+                continue
+            fi
             echo "  [!!] $cmd is missing - install it with your package manager"
             FAILS="$FAILS $cmd,"
         done
