@@ -75,6 +75,7 @@ echo "  ---- 1/3  System packages ---------------------------------"
 declare -A GENTOO=(
     [git]="dev-vcs/git"
     [python3]="dev-lang/python"
+    [python3.12]="dev-lang/python:3.12"
     [nmap]="net-analyzer/nmap"
     [tshark]="net-analyzer/wireshark"
     [npm]="net-libs/nodejs"
@@ -82,7 +83,7 @@ declare -A GENTOO=(
     [curl]="net-misc/curl"
 )
 MISSING_CMDS=()
-for cmd in git python3 nmap tshark npm tar curl; do
+for cmd in git python3 python3.12 nmap tshark npm tar curl; do
     if have "$cmd"; then
         echo "  [OK] $cmd already installed"
     else
@@ -101,6 +102,7 @@ if [ "${#MISSING_CMDS[@]}" -gt 0 ]; then
         PKGUSE=""
         case " ${ATOMS[*]} " in *" net-analyzer/wireshark "*) PKGUSE="$PKGUSE net-analyzer/wireshark sharkd" ;; esac
         case " ${ATOMS[*]} " in *" net-libs/nodejs "*) PKGUSE="$PKGUSE net-libs/nodejs npm" ;; esac
+        case " ${ATOMS[*]} " in *" dev-lang/python:3.12 "*) PKGUSE="$PKGUSE dev-lang/python:3.12 tk ensurepip" ;; esac
         SUDO=""
         [ "$(id -u)" -ne 0 ] && SUDO="sudo"
         CAN=1
@@ -149,14 +151,31 @@ pick_python() {   # $1 = minimum minor version (3.X)
     done
     echo python3
 }
-PY="$(pick_python 12)"
+# Most tools pin libraries (lxml, spaCy, torch) that only ship for Python 3.10-3.12, so the
+# default venv Python is the oldest supported one present, not the newest.
+pick_compat_python() {
+    local v
+    for v in 12 11 10 13; do
+        if have "python3.$v"; then echo "python3.$v"; return 0; fi
+    done
+    pick_python 12
+}
+PY="$(pick_compat_python)"
 HPY="$(pick_python 14)"
 [ "$HPY" = python3 ] && HPY="$PY"
 
 # mkvenv <folder> [python]
 mkvenv() {
     local dir="$TOOLS/$1" py="${2:-$PY}"
-    [ -x "$dir/bin/python" ] && return 0
+    if [ -x "$dir/bin/python" ]; then
+        # made with another Python (say 3.14 before 3.12 was installed): build it again
+        local want have_v
+        want="$("$py" -c 'import sys; print(sys.version_info[:2])' 2>/dev/null)"
+        have_v="$("$dir/bin/python" -c 'import sys; print(sys.version_info[:2])' 2>/dev/null)"
+        [ -n "$want" ] && [ "$want" = "$have_v" ] && return 0
+        echo "       rebuilding $1 for $py"
+        rm -rf -- "$dir"
+    fi
     "$py" -m venv "$dir" || { echo "  [!!] $py could not make a venv (Gentoo: dev-lang/python needs USE=ensurepip)"; return 1; }
     "$dir/bin/python" -m pip install -q --upgrade pip
 }
