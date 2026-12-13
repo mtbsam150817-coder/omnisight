@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — WinHTTP client (system certificate store, proxy, gzip, redirects).
+// ReconX — WinHTTP client (system certificate store, proxy, gzip, redirects).
 #pragma once
 #include <map>
 #include <string>

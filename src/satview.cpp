@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — Satellite view: real aerial photos of any place, inside the console.
+// ReconX — Satellite view: real aerial photos of any place, inside the console.
 //
 // The terminal draws the picture itself (sixel; Windows Terminal 1.22+, WezTerm, mintty …), so it
 // is the actual photo, not block pixels. Pan by dragging, zoom with the wheel, street and place

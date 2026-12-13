@@ -1,23 +1,23 @@
 @echo off
 rem ===========================================================================
-rem  OMNISIGHT v2 - installs every external tool the app can use.
+rem  ReconX - installs every external tool the app can use.
 rem  Safe to run again: anything already installed is skipped or updated.
 rem ===========================================================================
 setlocal EnableExtensions
 chcp 65001 >nul
 cd /d "%~dp0"
-title OMNISIGHT installer
+title ReconX installer
 set "ROOT=%~dp0"
 set "TOOLS=%ROOT%tools"
 set "FAILS="
 set "OKS="
-rem /quiet: started hidden by OMNISIGHT on first start; output goes to data\install.log
+rem /quiet: started hidden by ReconX on first start; output goes to data\install.log
 set "QUIET="
 if /i "%~2"=="/quiet" set "QUIET=1"
 
 echo.
 echo   ==========================================================
-echo     OMNISIGHT v2  -  full tool installer
+echo     ReconX  -  full tool installer
 echo   ==========================================================
 echo.
 echo   This installs:
@@ -34,9 +34,9 @@ echo     - The Nmap installer opens its own window. Keep "Npcap" ticked
 echo       ^(needed for live capture in Wireshark/tshark^) and click through.
 echo     - Netryx downloads large AI models ^(several GB^) and wants an NVIDIA GPU.
 echo     - Expect 10-40 minutes depending on your connection.
-echo     - A Shodan API key is optional: add it inside OMNISIGHT, Settings - K.
+echo     - A Shodan API key is optional: add it inside ReconX, Settings - K.
 echo.
-rem started by OMNISIGHT after you said yes: no second confirmation
+rem started by ReconX after you said yes: no second confirmation
 if /i "%~1"=="/auto" goto :start
 echo   Close this window now to cancel, or
 pause
@@ -109,7 +109,7 @@ if defined FAILS (
     echo   Everything installed.
 )
 echo.
-echo   In OMNISIGHT, press I to check what it detected.
+echo   In ReconX, press I to check what it detected.
 echo.
 if defined QUIET (
     echo   [DONE] ok=%OKS% fail=%FAILS%
@@ -265,7 +265,7 @@ rem the settings Mr.Holmes's own auto-install mode writes (its installer also ad
 set "MH=%TOOLS%\mrholmes"
 if not exist "%MH%\Configuration\Configuration.ini" (
     > "%MH%\Configuration\Configuration.ini" (
-        echo ;THIS FILE HAS BEEN GENERATED FOR MR.HOLMES BY THE OMNISIGHT INSTALLER
+        echo ;THIS FILE HAS BEEN GENERATED FOR MR.HOLMES BY THE ReconX INSTALLER
         echo ;CHANGE THESE VALUES TO UPDATE YOUR SETTINGS, BUT DO NOT CHANGE THE PARAMETER NAMES
         echo.
         echo [Smtp]
@@ -323,7 +323,7 @@ set "FAILS=%FAILS% Amass,"
 exit /b 0
 
 :reconng
-rem OMNISIGHT patches two lines of recon-ng for Windows paths; undo that before updating
+rem ReconX patches two lines of recon-ng for Windows paths; undo that before updating
 if exist "%TOOLS%\reconng\.git" git -C "%TOOLS%\reconng" checkout -- recon/core/base.py
 echo   [..] recon-ng  ^(Python 3.12^)
 call :clone https://github.com/lanmaster53/recon-ng.git reconng || goto :reconng_fail

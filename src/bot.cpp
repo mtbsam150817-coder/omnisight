@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — search-everything bot (port of v1 engine.py + new recon sources).
+// ReconX — search-everything bot (port of v1 engine.py + new recon sources).
 #include "bot.hpp"
 
 #include <algorithm>
@@ -300,7 +300,7 @@ void Investigation::run() {
     std::string kind = mod::detect(seed);
     if (kind == "file") kind = "image";
     if (kind == "dorks") kind = "name";
-    outl(box({eye[1] + "   " + acc("OMNISIGHT BOT", true) + dim("  ›  searching everything"),
+    outl(box({eye[1] + "   " + acc("RECONX BOT", true) + dim("  ›  searching everything"),
               eye[2] + "   " + dim("Seed    ") + wht(seed, true) + dim("  (" + (kind.empty() ? "?" : kind) + ")"),
               eye[3] + "   " + dim("Auto-pivot depth " + std::to_string(CFG.depth) + " · up to " + std::to_string(CFG.max_entities) +
                                    " identifiers · Ctrl+C stops")},

@@ -6,6 +6,7 @@ release/
 *.exe.new
 *.o
 /omnisight
+/reconx
 
 # generated at release time by release.bat
 src/version_gen.hpp

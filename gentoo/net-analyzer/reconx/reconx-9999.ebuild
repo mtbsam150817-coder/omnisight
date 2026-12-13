@@ -5,11 +5,11 @@ EAPI=8
 
 inherit git-r3 optfeature toolchain-funcs xdg
 
-DESCRIPTION="Terminal open-source intelligence (OSINT) toolkit"
+DESCRIPTION="Open-source intelligence (OSINT) desktop app and console toolkit"
 HOMEPAGE="https://github.com/mtbsam150817-coder/omnisight"
 EGIT_REPO_URI="https://github.com/mtbsam150817-coder/omnisight.git"
 
-# GPL-3 for OMNISIGHT; MIT for the vendored nlohmann/json, stb_image and the
+# GPL-3 for ReconX; MIT for the vendored nlohmann/json, stb_image and the
 # Sherlock/Maigret site databases.
 LICENSE="GPL-3 MIT"
 SLOT="0"
@@ -51,10 +51,11 @@ pkg_postinst() {
 	optfeature "the Python OSINT tools set up by the installer" dev-lang/python dev-vcs/git
 	optfeature "God's Eye View (needs npm)" "net-libs/nodejs[npm]"
 	optfeature "copying to the clipboard" gui-apps/wl-clipboard x11-misc/xclip x11-misc/xsel
-	optfeature "the --window mode" www-client/chromium www-client/google-chrome
+	optfeature "the desktop window (otherwise your default browser is used)" www-client/chromium www-client/google-chrome www-client/microsoft-edge
 
-	elog "OMNISIGHT keeps its data in ~/.local/share/omnisight (or \$OMNISIGHT_HOME)."
-	elog "Run ${EPREFIX}/usr/share/omnisight/install.sh, or press 'i' in the tool"
-	elog "status screen, to set up the optional external tools."
+	elog "ReconX opens its desktop window when a display is available; run 'reconx --cli'"
+	elog "for the console. Data lives in ~/.local/share/reconx (or \$RECONX_HOME)."
+	elog "Run ${EPREFIX}/usr/share/reconx/install.sh, or use Tools > Install all tools"
+	elog "in the app, to set up the optional external tools."
 	elog "Packet capture needs your user in the 'pcap' group (wireshark[pcap])."
 }

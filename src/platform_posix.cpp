@@ -1,4 +1,4 @@
-// OMNISIGHT — POSIX implementation of the platform layer (see platform.hpp).
+// ReconX — POSIX implementation of the platform layer (see platform.hpp).
 #ifndef _WIN32
 #include "platform.hpp"
 
@@ -579,7 +579,7 @@ std::string self_exe() {
     char buf[4096];
     ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
     if (n > 0) return std::string(buf, (size_t)n);
-    return "omnisight";
+    return "reconx";
 }
 std::string env(const char* name) {
     const char* v = getenv(name);
@@ -601,7 +601,7 @@ std::string system_data_dir() {
 #ifdef OMNISIGHT_DATADIR
     return OMNISIGHT_DATADIR;
 #else
-    return "/usr/share/omnisight";
+    return "/usr/share/reconx";
 #endif
 }
 bool writable_dir(const std::string& dir) { return access(dir.c_str(), W_OK | X_OK) == 0; }

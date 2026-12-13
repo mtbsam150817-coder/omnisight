@@ -1,4 +1,4 @@
-// OMNISIGHT v3 — case files: every search lands in the open case, saved on disk with its
+// ReconX — case files: every search lands in the open case, saved on disk with its
 // timeline, notes and the case board's layout, so an investigation can be picked up later.
 #pragma once
 #include <array>
@@ -20,6 +20,7 @@ struct Note {
 
 struct Case {
     std::string slug, name, created, updated;
+    std::string status = "open", priority = "medium", category = "other", description;   // set in the desktop app
     std::vector<ResultPtr> results;   // the timeline, oldest first
     std::vector<report::Link> links;
     std::vector<Note> notes;
@@ -29,7 +30,10 @@ struct Case {
 
 struct Info {
     std::string slug, name, created, updated;
+    std::string status = "open", priority = "medium", category = "other", description;
     int searches = 0, notes = 0, hits = 0;
+    std::vector<std::string> kinds, evidence;   // module kinds used; the first few targets
+    std::string haystack;                       // lower-case name, slug, evidence and notes, for searching
 };
 
 std::mutex& mx();                 // hold while reading cur()
@@ -46,6 +50,11 @@ std::string create(const std::string& name);   // makes and opens it; returns th
 bool rename(const std::string& name);
 bool remove(const std::string& slug);          // moves the file to data\cases\deleted
 std::string dir();
+
+// The desktop app works on any case by its slug ("" = the open one) without switching to it.
+bool peek(const std::string& slug, Case& out);
+bool edit(const std::string& slug, const std::function<void(Case&)>& fn);   // change and save it
+std::string current_slug();
 std::string summary();            // "Case name · 6 searches · 41 hits"
 
 // The case board: the open case as a living graph, full-screen. `run` searches a node with a

@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — tool library (port of v1 library.py).
+// ReconX — tool library (port of v1 library.py).
 #include "library.hpp"
 
 #include <algorithm>

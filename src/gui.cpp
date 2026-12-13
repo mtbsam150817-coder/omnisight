@@ -1,6 +1,6 @@
-// OMNISIGHT v2 — the desktop app.
+// ReconX — the desktop app.
 //
-// omnisight.exe opens an app window (Microsoft Edge in app mode: no tabs, no address bar, its
+// reconx.exe opens an app window (Microsoft Edge in app mode: no tabs, no address bar, its
 // own taskbar entry) showing a page served by this process on 127.0.0.1. The page drives the
 // same search engine the console uses, through a small JSON API.
 //
@@ -27,8 +27,11 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <map>
+#include <set>
 #include <cstdio>
 #include <map>
+#include <set>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -43,9 +46,13 @@
 #include "lookup.hpp"
 #include "modules.hpp"
 #include "report.hpp"
+#include "case.hpp"
+#include "recon.hpp"
 #include "update.hpp"
 
 using namespace ui;
+
+bool start_tool_installer(std::string& err);   // main.cpp
 
 namespace {
 
@@ -83,15 +90,18 @@ std::string random_hex(size_t bytes) {
     }
     return out;
 }
-std::string local_dir() {   // %LOCALAPPDATA%\OMNISIGHT, or ~/.local/state/omnisight
+std::string local_dir() {   // %LOCALAPPDATA%\ReconX, or ~/.local/state/reconx (older omnisight folders are reused)
 #ifdef _WIN32
     wchar_t buf[MAX_PATH];
     DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH);
     std::string base = n && n < MAX_PATH ? narrow(std::wstring(buf, n)) : fsx::app_dir();
-    std::string d = fsx::join(base, "OMNISIGHT");
+    std::string d = fsx::join(base, "ReconX");
+    if (!fsx::exists(d) && fsx::exists(fsx::join(base, "OMNISIGHT"))) d = fsx::join(base, "OMNISIGHT");
 #else
     std::string st = plat::env("XDG_STATE_HOME");
-    std::string d = (st.empty() || st[0] != '/' ? plat::home() + "/.local/state" : st) + "/omnisight";
+    std::string sb = st.empty() || st[0] != '/' ? plat::home() + "/.local/state" : st;
+    std::string d = sb + "/reconx";
+    if (!fsx::exists(d) && fsx::exists(sb + "/omnisight")) d = sb + "/omnisight";
 #endif
     fsx::mkdirs(d);
     return d;
@@ -201,8 +211,40 @@ std::string ask_window(const std::string& prompt) {
     return CANCEL ? std::string("q") : g_job.answer;
 }
 
+// ── recent-result cache ──────────────────────────────────────────────────────
+// Searching the same thing again within a few minutes (going back, re-opening a result, adding it
+// to a case) answers instantly from memory. Only plain online lookups are kept; live data (ships,
+// aircraft, scans, captures, files on disk) always runs fresh, and the Refresh button skips this.
+struct Cached { double at; ResultPtr r; };
+std::mutex g_cmx;
+std::map<std::string, Cached> g_cache;
+double cache_ttl(const std::string& kind, const std::string& target) {
+    static const std::set<std::string> ok = {"username", "email", "phone", "domain", "ip", "url", "crypto", "hitta", "hibp",
+                                             "holehe", "harvester", "shodan", "censys", "darkweb", "wayback", "company",
+                                             "sanctions", "threat", "activity", "wigle", "breaches", "discord", "minecraft",
+                                             "mcserver", "reddit", "web", "subdomains", "phunter", "ghosttrack"};
+    if (!ok.count(kind)) return 0;
+    if (kind == "breaches" && str::starts(str::lower(target), "password:")) return 0;   // never keep a password around
+    return kind == "mcserver" ? 60 : 300;
+}
+std::string cache_key(const std::string& kind, const std::string& target) { return kind + "\x1f" + str::lower(str::trim(target)); }
+ResultPtr cache_get(const std::string& kind, const std::string& target) {
+    double ttl = cache_ttl(kind, target);
+    if (ttl <= 0) return nullptr;
+    std::lock_guard<std::mutex> g(g_cmx);
+    auto it = g_cache.find(cache_key(kind, target));
+    if (it == g_cache.end() || now_s() - it->second.at > ttl) return nullptr;
+    return it->second.r;
+}
+void cache_put(const std::string& kind, const std::string& target, const ResultPtr& r) {
+    if (!r || cache_ttl(kind, target) <= 0) return;
+    std::lock_guard<std::mutex> g(g_cmx);
+    if (g_cache.size() > 200) g_cache.clear();
+    g_cache[cache_key(kind, target)] = {now_s(), r};
+}
+
 // ── running a search ─────────────────────────────────────────────────────────
-bool start_job(const std::string& kind_in, const std::string& target, std::string& err, int& id) {
+bool start_job(const std::string& kind_in, const std::string& target, std::string& err, int& id, bool fresh = false) {
     std::string kind = kind_in;
     if (kind == "auto" || kind.empty()) kind = "bot";
     if (kind != "bot" && !mod::get(kind)) {
@@ -222,10 +264,29 @@ bool start_job(const std::string& kind_in, const std::string& target, std::strin
         g_job = Job{};
         g_job.id = id = g_next_job++;
         g_job.kind = kind;
-        g_job.target = target;
+        g_job.target = kind == "breaches" && str::starts(str::lower(target), "password:") ? "password (hidden)" : target;
         g_job.running = true;
         g_job.started = now_s();
         g_job.status = kind == "bot" ? "Searching everything" : "Searching " + str::lower(mod::title_of(kind));
+    }
+    if (ResultPtr hit = fresh || kind == "bot" ? nullptr : cache_get(kind, target)) {
+        json arr = json::array();
+        {
+            std::lock_guard<std::mutex> g(g_smx);
+            size_t at = g_results.size();
+            for (size_t i = 0; i < g_results.size(); i++)
+                if (g_results[i] == hit) at = i;
+            if (at == g_results.size()) g_results.push_back(hit);
+            json rj = result_json(*hit, at);
+            rj["cached"] = true;
+            arr.push_back(rj);
+        }
+        std::lock_guard<std::mutex> g(g_jmx);
+        g_job.results = arr;
+        g_job.log.push_back("Loaded from the last few minutes \xe2\x80\x94 press Refresh for a new search.");
+        g_job.running = false;
+        g_job.ended = now_s();
+        return true;
     }
     CANCEL = false;
     std::thread([kind, target] {
@@ -256,6 +317,7 @@ bool start_job(const std::string& kind_in, const std::string& target, std::strin
                 mod::Opt o;
                 o.interactive = true;   // questions are answered in the window
                 got.push_back(mod::get(kind)->fn(target, o));
+                if (!CANCEL && got.back() && (!got.back()->findings.empty() || !got.back()->data.is_null())) cache_put(kind, target, got.back());
             }
         } catch (Back&) {
             error = "Stopped.";
@@ -321,6 +383,13 @@ json settings_json() {
             {"shodan_key_set", !CONF.shodan_key.empty()},   // the key itself never leaves the program
             {"censys_token_set", !CONF.censys_token.empty()},
             {"hibp_key_set", !CONF.hibp_key.empty()},
+            {"discord_token_set", !CONF.discord_token.empty()},
+            {"serpapi_key_set", !CONF.serpapi_key.empty()},
+            {"virustotal_key_set", !CONF.virustotal_key.empty()},
+            {"abuseipdb_key_set", !CONF.abuseipdb_key.empty()},
+            {"wigle_key_set", !CONF.wigle_key.empty()},
+            {"opensanctions_key_set", !CONF.opensanctions_key.empty()},
+            {"mapillary_token_set", !CONF.mapillary_token.empty()},
             {"auto_update", CONF.auto_update},
             {"update_url", CONF.update_url},
             {"nmap_path", CONF.nmap_path},
@@ -359,6 +428,13 @@ void apply_settings(const json& j) {
     if (j.contains("shodan_key") && j["shodan_key"].is_string()) CONF.shodan_key = str::trim(j["shodan_key"].get<std::string>());
     if (j.contains("censys_token") && j["censys_token"].is_string()) CONF.censys_token = str::trim(j["censys_token"].get<std::string>());
     if (j.contains("hibp_key") && j["hibp_key"].is_string()) CONF.hibp_key = str::trim(j["hibp_key"].get<std::string>());
+    S("discord_token", CONF.discord_token);
+    S("serpapi_key", CONF.serpapi_key);
+    S("virustotal_key", CONF.virustotal_key);
+    S("abuseipdb_key", CONF.abuseipdb_key);
+    S("wigle_key", CONF.wigle_key);
+    S("opensanctions_key", CONF.opensanctions_key);
+    S("mapillary_token", CONF.mapillary_token);
     S("nmap_path", CONF.nmap_path);
     S("tshark_path", CONF.tshark_path);
     S("harvester_path", CONF.harvester_path);
@@ -474,6 +550,89 @@ json body_json(const Req& r) {
 }
 std::string jstr(const json& j, const char* k) { return j.contains(k) && j[k].is_string() ? j[k].get<std::string>() : ""; }
 
+// ── cases ────────────────────────────────────────────────────────────────────
+bool slug_ok(const std::string& s) {
+    if (s.empty() || s.size() > 80) return false;
+    for (char ch : s)
+        if (!(isalnum((unsigned char)ch) || ch == '-')) return false;
+    return true;
+}
+const std::vector<std::string> STATUSES = {"open", "in_progress", "closed", "archived"};
+const std::vector<std::string> PRIORITIES = {"low", "medium", "high", "critical"};
+const std::vector<std::string> CATEGORIES = {"person", "organization", "infrastructure", "account", "incident", "gaming", "other"};
+bool one_of(const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); }
+
+json case_info_json(const cases::Info& i) {
+    return {{"slug", i.slug},         {"name", i.name},         {"created", i.created},   {"updated", i.updated},
+            {"status", i.status},     {"priority", i.priority}, {"category", i.category}, {"description", i.description},
+            {"searches", i.searches}, {"notes", i.notes},       {"hits", i.hits},         {"kinds", i.kinds},
+            {"evidence", i.evidence}, {"haystack", i.haystack}};
+}
+json case_json(const cases::Case& c) {
+    json res = json::array(), notes = json::array(), links = json::array();
+    for (size_t i = 0; i < c.results.size(); i++) res.push_back(result_json(*c.results[i], i));
+    for (size_t i = 0; i < c.notes.size(); i++) notes.push_back({{"index", i}, {"time", c.notes[i].time}, {"text", c.notes[i].text}, {"node", c.notes[i].node}});
+    for (auto& l : c.links) links.push_back({{"from", l.from}, {"to", l.to}, {"label", l.label}});
+    int hits = 0;
+    for (auto& r : c.results) hits += r->hits;
+    return {{"slug", c.slug},         {"name", c.name},         {"created", c.created},   {"updated", c.updated},
+            {"status", c.status},     {"priority", c.priority}, {"category", c.category}, {"description", c.description},
+            {"results", res},         {"notes", notes},         {"links", links},         {"hits", hits},
+            {"current", c.slug == cases::current_slug()}};
+}
+void apply_case_meta(cases::Case& c, const json& in) {
+    auto S = [&](const char* k) { return in.contains(k) && in[k].is_string() ? str::trim(in[k].get<std::string>()) : std::string(); };
+    if (!S("name").empty()) c.name = S("name").substr(0, 120);
+    if (one_of(STATUSES, S("status"))) c.status = S("status");
+    if (one_of(PRIORITIES, S("priority"))) c.priority = S("priority");
+    if (one_of(CATEGORIES, S("category"))) c.category = S("category");
+    if (in.contains("description") && in["description"].is_string()) c.description = S("description").substr(0, 4000);
+}
+
+// ── pictures from the web, for the page (its CSP only lets it load from here) ─
+std::mutex g_imgmx;
+std::map<std::string, std::string> g_imgs;
+bool img_host_ok(const std::string& url) {
+    std::string h = str::lower(str::host_of(url));
+    if (!str::starts(str::lower(url), "https://")) return false;
+    for (const char* ok : {"logos.haveibeenpwned.com", "xposedornot.com", "cdn.discordapp.com", "media.discordapp.net",
+                           "textures.minecraft.net", "avatars.githubusercontent.com", "www.gravatar.com", "gravatar.com"})
+        if (h == ok) return true;
+    return false;
+}
+std::string sniff_image(const std::string& b) {
+    if (b.size() < 12) return "";
+    const unsigned char* u = (const unsigned char*)b.data();
+    if (u[0] == 0x89 && u[1] == 'P') return "image/png";
+    if (u[0] == 0xFF && u[1] == 0xD8) return "image/jpeg";
+    if (u[0] == 'G' && u[1] == 'I') return "image/gif";
+    if (u[0] == 'R' && u[1] == 'I' && u[8] == 'W') return "image/webp";
+    if (b.find("<svg") != std::string::npos && b.find("<script") == std::string::npos) return "image/svg+xml";
+    return "";
+}
+
+// ── the console views, each in a terminal of its own ─────────────────────────
+bool launch_console(const std::vector<std::string>& args) {
+#ifdef _WIN32
+    wchar_t exe[MAX_PATH * 2];
+    DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH * 2);
+    if (!n) return false;
+    std::wstring cmd = L"\"" + std::wstring(exe, n) + L"\" --cli";
+    for (auto& a : args) cmd += L" \"" + wide(str::replace_all(a, "\"", "")) + L"\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, nullptr, &si, &pi)) return false;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+#else
+    std::string cmd = plat::shell_quote(plat::self_exe()) + " --cli";
+    for (auto& a : args) cmd += " " + plat::shell_quote(a);
+    return plat::open_terminal("ReconX", cmd, fsx::app_dir());
+#endif
+}
+
 json tool_json(const library::Tool* t) {
     return {{"name", t->name}, {"url", t->url}, {"desc", t->desc}, {"cli", t->cli}, {"groups", t->groups}};
 }
@@ -486,13 +645,36 @@ void handle(SOCKET s) {
     if (r.headers["host"] != want) return respond(s, 403, "text/plain", "forbidden");
 
     if (r.method == "GET" && r.path == "/") {
-        if (r.query["t"] != g_token) return respond(s, 403, "text/plain", "Open OMNISIGHT from omnisight.exe.");
+        if (r.query["t"] != g_token) return respond(s, 403, "text/plain", "Open ReconX from reconx.exe.");
         std::string page = str::replace_all(GUI_PAGE, "%%TOKEN%%", g_token);
         page = str::replace_all(page, "%%VERSION%%", OMNISIGHT_VERSION);
         return respond(s, 200, "text/html; charset=utf-8", page, true);
     }
     if (r.method == "GET" && (r.path == "/icon.png" || r.path == "/favicon.ico"))
         return respond(s, 200, "image/png", std::string((const char*)ICON_PNG, sizeof ICON_PNG));
+    if (r.method == "GET" && r.path == "/img") {
+        if (r.query["t"] != g_token) return respond(s, 403, "text/plain", "forbidden");
+        std::string u = r.query["u"];
+        if (!img_host_ok(u)) return respond(s, 403, "text/plain", "not an allowed picture host");
+        std::string body;
+        {
+            std::lock_guard<std::mutex> g(g_imgmx);
+            auto it = g_imgs.find(u);
+            if (it != g_imgs.end()) body = it->second;
+        }
+        if (body.empty()) {
+            http::Resp hr = http::get(u, 15, 3'000'000);
+            if (!hr.ok() || sniff_image(hr.body).empty()) return respond(s, 404, "text/plain", "no picture");
+            body = hr.body;
+            std::lock_guard<std::mutex> g(g_imgmx);
+            if (g_imgs.size() > 1500) g_imgs.clear();
+            g_imgs[u] = body;
+        }
+        std::string h = "HTTP/1.1 200 OK\r\nContent-Type: " + sniff_image(body) + "\r\nContent-Length: " + std::to_string(body.size()) +
+                        "\r\nCache-Control: private, max-age=86400\r\nX-Content-Type-Options: nosniff\r\n"
+                        "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nConnection: close\r\n\r\n";
+        return send_all(s, h + body);
+    }
     if (!str::starts(r.path, "/api/")) return respond(s, 404, "text/plain", "not found");
     if (r.headers["x-omni-token"] != g_token) return fail(s, 403, "forbidden");
     g_last_ping = now_s();
@@ -532,7 +714,8 @@ void handle(SOCKET s) {
         std::string err, target = str::trim(jstr(in, "target"));
         if (target.empty()) return fail(s, 400, "Type something to search for.");
         int id = 0;
-        if (!start_job(jstr(in, "kind"), target, err, id)) return fail(s, 409, err);
+        bool fresh = in.contains("fresh") && in["fresh"].is_boolean() && in["fresh"].get<bool>();
+        if (!start_job(jstr(in, "kind"), target, err, id, fresh)) return fail(s, 409, err);
         return reply(s, json{{"id", id}});
     }
     if (api == "job") {
@@ -595,7 +778,7 @@ void handle(SOCKET s) {
             fsx::open_url(t);
             return reply(s, json{{"ok", true}});
         }
-        // local files: only what OMNISIGHT itself wrote into the reports folder
+        // local files: only what ReconX itself wrote into the reports folder
         std::string full = str::lower(full_path(t)), rep = str::lower(full_path(CONF.reports));
         if (!t.empty() && fsx::exists(t) && str::starts(full, rep)) {
             fsx::open_url(t);
@@ -638,9 +821,9 @@ void handle(SOCKET s) {
         std::string err;
         if (!upd::check(rel, err)) return reply(s, json{{"ok", false}, {"message", "Update check failed: " + err}});
         if (!upd::newer(rel.version, OMNISIGHT_VERSION))
-            return reply(s, json{{"ok", true}, {"message", "OMNISIGHT is up to date (" OMNISIGHT_VERSION ")."}});
+            return reply(s, json{{"ok", true}, {"message", "ReconX is up to date (" OMNISIGHT_VERSION ")."}});
         if (!upd::install(rel, err)) return reply(s, json{{"ok", false}, {"message", "Update failed: " + err}});
-        return reply(s, json{{"ok", true}, {"ready", rel.version}, {"message", "Version " + rel.version + " is installed. Restart OMNISIGHT to use it."}});
+        return reply(s, json{{"ok", true}, {"ready", rel.version}, {"message", "Version " + rel.version + " is installed. Restart ReconX to use it."}});
     }
     if (api == "update-data" && r.method == "POST") {
         std::vector<std::string> msgs;
@@ -678,6 +861,87 @@ void handle(SOCKET s) {
 #endif
         return reply(s, json{{"ok", true}});
     }
+    // ── cases ──
+    if (api == "cases") {
+        json arr = json::array();
+        for (auto& i : cases::list()) arr.push_back(case_info_json(i));
+        return reply(s, json{{"cases", arr}, {"current", cases::current_slug()}, {"statuses", STATUSES},
+                             {"priorities", PRIORITIES}, {"categories", CATEGORIES}});
+    }
+    if (api == "case") {
+        std::string slug = r.query["slug"];
+        if (!slug.empty() && !slug_ok(slug)) return fail(s, 400, "bad case id");
+        cases::Case c;
+        if (!cases::peek(slug, c)) return fail(s, 404, "No such case.");
+        return reply(s, case_json(c));
+    }
+    if (str::starts(api, "case/") && r.method == "POST") {
+        std::string op = api.substr(5), slug = jstr(in, "slug");
+        if (op == "create") {
+            std::string made = cases::create(jstr(in, "name"));
+            cases::edit(made, [&](cases::Case& c) { apply_case_meta(c, in); });
+            cases::Case c;
+            cases::peek(made, c);
+            return reply(s, case_json(c));
+        }
+        if (!slug_ok(slug)) return fail(s, 400, "bad case id");
+        if (op == "delete") return cases::remove(slug) ? reply(s, json{{"ok", true}}) : fail(s, 404, "No such case.");
+        if (op == "open") return cases::open(slug) ? reply(s, json{{"ok", true}}) : fail(s, 404, "No such case.");
+        bool ok = false;
+        std::string err = "No such case.";
+        if (op == "update") ok = cases::edit(slug, [&](cases::Case& c) { apply_case_meta(c, in); });
+        else if (op == "note") {
+            std::string text = str::trim(jstr(in, "text"));
+            if (text.empty()) return fail(s, 400, "Write something first.");
+            ok = cases::edit(slug, [&](cases::Case& c) { c.notes.push_back({str::now_iso(), jstr(in, "node"), text.substr(0, 20000)}); });
+        } else if (op == "note-delete" || op == "result-delete") {
+            size_t idx = in.contains("index") && in["index"].is_number_unsigned() ? in["index"].get<size_t>() : (size_t)-1;
+            ok = cases::edit(slug, [&](cases::Case& c) {
+                if (op == "note-delete" && idx < c.notes.size()) c.notes.erase(c.notes.begin() + (long)idx);
+                if (op == "result-delete" && idx < c.results.size()) c.results.erase(c.results.begin() + (long)idx);
+            });
+        } else if (op == "add") {   // a result from this session into the case
+            ResultPtr res;
+            {
+                std::lock_guard<std::mutex> g(g_smx);
+                size_t idx = in.contains("index") && in["index"].is_number_unsigned() ? in["index"].get<size_t>() : (size_t)-1;
+                if (idx < g_results.size()) res = g_results[idx];
+            }
+            if (!res) return fail(s, 400, "That result is gone — search again.");
+            ok = cases::edit(slug, [&](cases::Case& c) {
+                for (auto& x : c.results)
+                    if (x == res) return;
+                c.results.push_back(res);
+            });
+        } else return fail(s, 404, "unknown call");
+        if (!ok) return fail(s, 404, err);
+        cases::Case c;
+        cases::peek(slug, c);
+        return reply(s, case_json(c));
+    }
+    // ── breaches: the whole public catalogue ──
+    if (api == "breach-catalog") {
+        const json& cat = mod::breach_catalog();
+        return reply(s, json{{"breaches", cat}, {"count", cat.size()}});
+    }
+    if (api == "install-tools" && r.method == "POST") {
+        std::string err;
+        if (!start_tool_installer(err)) return fail(s, 500, "Could not start the installer: " + err);
+        return reply(s, json{{"ok", true}});
+    }
+    // ── the console-only views ──
+    if (api == "launch" && r.method == "POST") {
+        std::string what = jstr(in, "what"), arg = str::trim(jstr(in, "arg"));
+        std::vector<std::string> args;
+        if (what == "cli") args = {"--no-intro"};
+        else if (what == "map") args = arg.empty() ? std::vector<std::string>{"--map"} : std::vector<std::string>{"--map", arg};
+        else if (what == "sat" && !arg.empty()) args = {"--sat", arg};
+        else if (what == "board") args = {"--board"};
+        else if (what == "wire") args = {"--wire", arg.empty() ? "live" : arg};
+        else return fail(s, 400, "Nothing to open.");
+        if (!launch_console(args)) return fail(s, 500, "Could not open a terminal window.");
+        return reply(s, json{{"ok", true}});
+    }
     return fail(s, 404, "unknown call");
 }
 
@@ -711,7 +975,7 @@ std::wstring find_app_browser() {
 }
 
 // Opens the app window. Returns the browser process when it is a fresh one (so closing the
-// window can end OMNISIGHT), or nullptr when an existing one took the window over.
+// window can end ReconX), or nullptr when an existing one took the window over.
 HANDLE open_window(const std::string& url) {
     std::wstring br = find_app_browser();
     if (br.empty()) {   // no Chromium browser: an ordinary tab still works
@@ -749,7 +1013,7 @@ std::string find_app_browser() {
 }
 
 // Opens the app window. Returns the browser's process id when it is a fresh one of our own (so
-// closing the window can end OMNISIGHT), or -1 when a tab or an existing browser took it over.
+// closing the window can end ReconX), or -1 when a tab or an existing browser took it over.
 long open_window(const std::string& url) {
     std::string br = find_app_browser();
     if (br.empty()) {
@@ -760,7 +1024,7 @@ long open_window(const std::string& url) {
     fsx::mkdirs(profile);
     std::vector<std::string> argv = {br, "--app=" + url, "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
                                      "--disable-sync", "--hide-crash-restore-bubble", "--disable-features=Translate", "--window-size=1440,920",
-                                     "--class=omnisight"};
+                                     "--class=reconx"};
     long pid = plat::spawn_argv(argv, "", -1, -1, -1, false);
     if (pid < 0) {
         fsx::open_url(url);
@@ -776,7 +1040,7 @@ int gui_main() {
     // one copy at a time: a second double-click just brings up another window on the first
     std::string lockfile = fsx::join(local_dir(), "app.json");
 #ifdef _WIN32
-    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\OMNISIGHT_v2_app");
+    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\ReconX_app");
     if (single && GetLastError() == ERROR_ALREADY_EXISTS) {
         json j = json::parse(fsx::read(lockfile, 10'000), nullptr, false);
         if (j.is_object() && j.contains("port") && j.contains("token")) {
@@ -810,9 +1074,9 @@ int gui_main() {
 #endif
     if (ls == INVALID_SOCKET || bind(ls, (sockaddr*)&a, sizeof a) != 0 || listen(ls, 64) != 0) {
 #ifdef _WIN32
-        MessageBoxW(nullptr, L"OMNISIGHT could not start its window (no local port was free).", L"OMNISIGHT", MB_ICONERROR);
+        MessageBoxW(nullptr, L"ReconX could not start its window (no local port was free).", L"ReconX", MB_ICONERROR);
 #else
-        fprintf(stderr, "OMNISIGHT could not start its window (no local port was free).\n");
+        fprintf(stderr, "ReconX could not start its window (no local port was free).\n");
 #endif
         return 1;
     }

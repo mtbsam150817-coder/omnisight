@@ -1,7 +1,7 @@
-// OMNISIGHT v2 — logo + boot animation.
+// ReconX — logo + boot animation.
 //
 // The intro is a little film rendered entirely in text: a code editor, a command typed into
-// its terminal, then a black window pops up where "omnisight" is typed, shrinks into a seed,
+// its terminal, then a black window pops up where "reconx" is typed, shrinks into a seed,
 // and a cherry tree grows, blooms, and scatters petals — every surface drawn with the letters
 // of a repeating phrase (a tiny 3D point-splat renderer with a z-buffer and lighting).
 #include "anim.hpp"
@@ -21,15 +21,15 @@
 namespace anim {
 
 using ui::RGB;
-const char* TAGLINE = "Every source. One sight.";
+const char* TAGLINE = "Every source. One case.";
 
 static const std::vector<std::string> WORDMARK = {
-    " ██████╗ ███╗   ███╗███╗   ██╗██╗███████╗██╗ ██████╗ ██╗  ██╗████████╗",
-    "██╔═══██╗████╗ ████║████╗  ██║██║██╔════╝██║██╔════╝ ██║  ██║╚══██╔══╝",
-    "██║   ██║██╔████╔██║██╔██╗ ██║██║███████╗██║██║  ███╗███████║   ██║   ",
-    "██║   ██║██║╚██╔╝██║██║╚██╗██║██║╚════██║██║██║   ██║██╔══██║   ██║   ",
-    "╚██████╔╝██║ ╚═╝ ██║██║ ╚████║██║███████║██║╚██████╔╝██║  ██║   ██║   ",
-    " ╚═════╝ ╚═╝     ╚═╝╚═╝  ╚═══╝╚═╝╚══════╝╚═╝ ╚═════╝ ╚═╝  ╚═╝   ╚═╝   ",
+    "██████╗ ███████╗ ██████╗ ██████╗ ███╗   ██╗██╗  ██╗",
+    "██╔══██╗██╔════╝██╔════╝██╔═══██╗████╗  ██║╚██╗██╔╝",
+    "██████╔╝█████╗  ██║     ██║   ██║██╔██╗ ██║ ╚███╔╝ ",
+    "██╔══██╗██╔══╝  ██║     ██║   ██║██║╚██╗██║ ██╔██╗ ",
+    "██║  ██║███████╗╚██████╗╚██████╔╝██║ ╚████║██╔╝ ██╗",
+    "╚═╝  ╚═╝╚══════╝ ╚═════╝ ╚═════╝ ╚═╝  ╚═══╝╚═╝  ╚═╝",
 };
 
 // ── logo: a sakura blossom whose centre is an eye, drawn with half-block pixels ──
@@ -263,7 +263,7 @@ static void tick(clk::time_point t0, int fps = 30) {
 static std::mt19937 rng{std::random_device{}()};
 static double urand(double a, double b) { return std::uniform_real_distribution<double>(a, b)(rng); }
 
-static const std::string PHRASE = "omnisight ";
+static const std::string PHRASE = "reconx ";
 static const double PI = 3.14159265358979323846;
 
 struct V3 { double x = 0, y = 0, z = 0; };
@@ -683,7 +683,7 @@ static void film_frame(Canvas& cv, Film& fm, double s, double dt, Frame& f, int 
     if (s < 1.2) {
         cv.emit(f, ox, oy);
         int cx = ox + W / 2, cy = oy + H / 2;
-        const std::string word = "omnisight";
+        const std::string word = "reconx";
         if (s >= 0.15 && s < 0.85) {
             int n = std::min<int>((int)word.size(), (int)((s - 0.15) / 0.035) + 1);
             std::string shown = word.substr(0, n);
@@ -985,7 +985,7 @@ struct Editor {
         f.text(11, 0, "Help", TXT);
         int sw = std::max(16, W * 32 / 100), sx = (W - sw) / 2;
         f.fill(sx, 0, sx + sw, 1, {49, 49, 49});
-        f.text(sx + (sw - 9) / 2, 0, "omnisight", {170, 170, 170});
+        f.text(sx + (sw - 6) / 2, 0, "reconx", {170, 170, 170});
         f.text(W - 9, 0, "─", TXT);
         f.text(W - 6, 0, "□", TXT);
         f.text(W - 3, 0, "✕", TXT);
@@ -1025,7 +1025,7 @@ struct Editor {
         x = f.text(x, H - 5, "TERMINAL", {231, 231, 231}) + 3;
         f.text(x, H - 5, "PORTS", DIMT);
         for (int k = 0; k < 8; k++) f.text(tx + k, H - 4, "─", {200, 200, 200});
-        const std::string cmd = ".\\omnisight.exe";
+        const std::string cmd = ".\\reconx.exe";
         int px = f.text(1, H - 3, prompt, TXT);
         px = f.text(px, H - 3, cmd.substr(0, std::min<size_t>(cmd.size(), typed)), TXT);
         bool blink = std::fmod(t, 1.0) < 0.55;

@@ -1,16 +1,16 @@
 @echo off
-rem OMNISIGHT v2 — prepare a release that installed copies will pick up by themselves.
+rem ReconX — prepare a release that installed copies will pick up by themselves.
 rem
 rem   release.bat 2.1.0 "https://example.com/omnisight/" "what changed"
 rem
 rem Builds the exe, hashes it, and writes two files into release\ :
-rem   omnisight.exe          the build users download
-rem   omnisight.exe.sha256   the hash, for a GitHub release
+rem   reconx.exe          the build users download
+rem   reconx.exe.sha256   the hash, for a GitHub release
 rem   update.json            the manifest, if you host the files yourself
 rem
 rem Publishing is then either:
-rem   GitHub   create a release tagged v<version>, attach omnisight.exe and
-rem            omnisight.exe.sha256. Users set their update source to owner/repo.
+rem   GitHub   create a release tagged v<version>, attach reconx.exe and
+rem            reconx.exe.sha256. Users set their update source to owner/repo.
 rem   Own host upload all three files to <base-url>. Users set their update source
 rem            to <base-url>update.json.
 setlocal EnableDelayedExpansion
@@ -39,20 +39,20 @@ call "%~dp0build.bat"
 if errorlevel 1 goto :fail
 
 if not exist release mkdir release
-copy /y omnisight.exe release\omnisight.exe >nul
+copy /y reconx.exe release\reconx.exe >nul
 if errorlevel 1 goto :fail
 
-for /f "skip=1 tokens=1 delims= " %%h in ('certutil -hashfile release\omnisight.exe SHA256') do (
+for /f "skip=1 tokens=1 delims= " %%h in ('certutil -hashfile release\reconx.exe SHA256') do (
   if not defined SHA set "SHA=%%h"
 )
 if not defined SHA goto :fail
 echo  sha256 %SHA%
-> release\omnisight.exe.sha256 echo %SHA%
+> release\reconx.exe.sha256 echo %SHA%
 
 if "%BASE%"=="" (
-  set "URL=https://CHANGE-ME/omnisight.exe"
+  set "URL=https://CHANGE-ME/reconx.exe"
 ) else (
-  set "URL=%BASE%omnisight.exe"
+  set "URL=%BASE%reconx.exe"
 )
 > release\update.json echo {
 >> release\update.json echo   "version": "%VER%",

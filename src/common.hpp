@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — shared utilities: colours, boxes, UTF-8, input, hashing, strings.
+// ReconX — shared utilities: colours, boxes, UTF-8, input, hashing, strings.
 #pragma once
 #include <atomic>
 #include <functional>

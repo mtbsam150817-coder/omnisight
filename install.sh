@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # ===========================================================================
-#  OMNISIGHT - installs every external tool the app can use (Linux).
+#  ReconX - installs every external tool the app can use (Linux).
 #  Safe to run again: anything already installed is skipped or updated.
 #
 #    install.sh            asks before it starts
-#    install.sh --auto     started by OMNISIGHT after you said yes
-#    install.sh --quiet    started hidden by OMNISIGHT: never asks for a password;
+#    install.sh --auto     started by ReconX after you said yes
+#    install.sh --quiet    started hidden by ReconX: never asks for a password;
 #                          system packages it cannot install are listed instead
 #
 #  System packages come from Portage on Gentoo (sudo emerge). On other
 #  distributions the script prints the packages to install yourself.
-#  Everything else goes into tools/ next to OMNISIGHT, without root.
+#  Everything else goes into tools/ next to ReconX, without root.
 # ===========================================================================
 set -u
 
@@ -33,7 +33,7 @@ step() { echo "  [..] $*"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
 mkdir -p "$ROOT/data" "$TOOLS"
-# In a terminal, keep a copy of everything in data/install.log: OMNISIGHT shows its progress.
+# In a terminal, keep a copy of everything in data/install.log: ReconX shows its progress.
 if [ "$QUIET" = 0 ]; then
     : > "$LOG"
     exec > >(tee -a "$LOG") 2>&1
@@ -42,7 +42,7 @@ fi
 cat <<'EOF'
 
   ==========================================================
-    OMNISIGHT  -  full tool installer (Linux)
+    ReconX  -  full tool installer (Linux)
   ==========================================================
 
   This installs:
@@ -59,7 +59,7 @@ cat <<'EOF'
       gpasswd -a $USER pcap, then log in again).
     - Netryx downloads large AI models (several GB) and wants an NVIDIA GPU.
     - Expect 10-40 minutes depending on your connection.
-    - Maltego is not packaged here: OMNISIGHT's exports open in Maltego
+    - Maltego is not packaged here: ReconX's exports open in Maltego
       from maltego.com/downloads.
 
 EOF
@@ -217,7 +217,7 @@ if [ "$mrholmes_ok" = 1 ]; then
     if [ ! -f "$MH/Configuration/Configuration.ini" ]; then
         mkdir -p "$MH/Configuration"
         cat > "$MH/Configuration/Configuration.ini" <<'EOF'
-;THIS FILE HAS BEEN GENERATED FOR MR.HOLMES BY THE OMNISIGHT INSTALLER
+;THIS FILE HAS BEEN GENERATED FOR MR.HOLMES BY THE ReconX INSTALLER
 ;CHANGE THESE VALUES TO UPDATE YOUR SETTINGS, BUT DO NOT CHANGE THE PARAMETER NAMES
 
 [Smtp]
@@ -339,7 +339,7 @@ else
     echo "  Everything installed."
 fi
 echo
-echo "  In OMNISIGHT, press I to check what it detected."
+echo "  In ReconX, open Tools & consoles to check what it detected."
 echo
 echo "  [DONE] ok=$OKS fail=$FAILS"
 exit 0

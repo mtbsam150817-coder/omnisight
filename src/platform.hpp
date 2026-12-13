@@ -1,4 +1,4 @@
-// OMNISIGHT — platform layer.
+// ReconX — platform layer.
 //
 // On Windows this pulls in <windows.h> and nothing else changes.
 //
@@ -209,7 +209,7 @@ bool writable_dir(const std::string& dir);
 // line mode for it, and restored afterwards). Returns the exit code, -1 when it cannot start.
 int run_foreground(const std::string& cmd, const std::string& cwd = "");
 // Start a command line (no shell) in the background with its output in `log` (or /dev/null when empty).
-// With kill_on_exit, it and everything it starts are stopped when OMNISIGHT exits.
+// With kill_on_exit, it and everything it starts are stopped when ReconX exits.
 // Returns the process id, or -1.
 long spawn_background(const std::string& cmd, const std::string& cwd, const std::string& log, bool kill_on_exit);
 bool running(long pid);                       // still alive (reaps it when it has ended)

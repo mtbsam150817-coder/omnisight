@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — username / e-mail lookup engine.
+// ReconX — username / e-mail lookup engine.
 // Sherlock (MIT) is the core manifest, evaluated with Sherlock's own detection logic.
 // Maigret (MIT) adds ~15,000 more sites, evaluated with Maigret's own rules.
 // Consensus-OSINT (GPL-3.0-or-later) adds ~7,000 more site checks and request rules.

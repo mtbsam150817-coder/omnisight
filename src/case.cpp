@@ -1,4 +1,4 @@
-// OMNISIGHT v3 — case files (data\cases\*.json). The board itself lives in board.cpp.
+// ReconX — case files (data\cases\*.json). The board itself lives in board.cpp.
 #include "case.hpp"
 
 #include "platform.hpp"
@@ -54,7 +54,9 @@ json result_json(const Result& r) {
     json lk = json::array(), pl = json::array();
     for (auto& l : r.links) lk.push_back({l.first, l.second});
     for (auto& p : r.places) pl.push_back({p.first, p.second});
-    return {{"kind", r.kind}, {"target", r.target}, {"time", r.time}, {"hits", r.hits}, {"findings", f}, {"links", lk}, {"places", pl}};
+    json o = {{"kind", r.kind}, {"target", r.target}, {"time", r.time}, {"hits", r.hits}, {"findings", f}, {"links", lk}, {"places", pl}};
+    if (!r.data.is_null()) o["data"] = r.data;
+    return o;
 }
 
 ResultPtr result_from(const json& j) {
@@ -71,6 +73,7 @@ ResultPtr result_from(const json& j) {
     };
     pairs("links", r->links);
     pairs("places", r->places);
+    if (j.contains("data")) r->data = j["data"];
     return r;
 }
 
@@ -84,6 +87,10 @@ bool load(const std::string& slug, Case& c) {
     c.name = j.value("name", slug);
     c.created = j.value("created", "");
     c.updated = j.value("updated", "");
+    c.status = j.value("status", "open");
+    c.priority = j.value("priority", "medium");
+    c.category = j.value("category", "other");
+    c.description = j.value("description", "");
     if (j.contains("results"))
         for (auto& r : j["results"]) c.results.push_back(result_from(r));
     if (j.contains("links"))
@@ -101,24 +108,30 @@ bool load(const std::string& slug, Case& c) {
     return true;
 }
 
+void write_case(Case& c) {
+    if (c.slug.empty()) return;
+    fsx::mkdirs(cases_dir());
+    c.updated = str::now_iso();
+    json res = json::array(), lk = json::array(), nt = json::array(), pos = json::object();
+    for (auto& r : c.results) res.push_back(result_json(*r));
+    for (auto& l : c.links) lk.push_back({{"fk", l.from_kind}, {"f", l.from}, {"tk", l.to_kind}, {"t", l.to}, {"l", l.label}});
+    for (auto& n : c.notes) nt.push_back({{"time", n.time}, {"node", n.node}, {"text", n.text}});
+    for (auto& [k, v] : c.pos) pos[k] = {std::round(v[0] * 100) / 100, std::round(v[1] * 100) / 100};
+    json j = {{"omnisight_case", 1}, {"name", c.name}, {"created", c.created}, {"updated", c.updated},
+              {"status", c.status}, {"priority", c.priority}, {"category", c.category}, {"description", c.description},
+              {"results", res}, {"links", lk}, {"notes", nt}, {"pos", pos}, {"hidden", c.hidden}, {"pinned", c.pinned}};
+    std::string tmp = path_of(c.slug) + ".tmp";
+    if (fsx::write(tmp, j.dump(1, ' ', false, json::error_handler_t::replace)))
+#ifdef _WIN32
+        MoveFileExA(tmp.c_str(), path_of(c.slug).c_str(), MOVEFILE_REPLACE_EXISTING);
+#else
+        plat::rename_file(tmp, path_of(c.slug));
+#endif
+}
+
 void save_locked() {
     if (CUR.slug.empty()) return;
-    fsx::mkdirs(cases_dir());
-    CUR.updated = str::now_iso();
-    json res = json::array(), lk = json::array(), nt = json::array(), pos = json::object();
-    for (auto& r : CUR.results) res.push_back(result_json(*r));
-    for (auto& l : CUR.links) lk.push_back({{"fk", l.from_kind}, {"f", l.from}, {"tk", l.to_kind}, {"t", l.to}, {"l", l.label}});
-    for (auto& n : CUR.notes) nt.push_back({{"time", n.time}, {"node", n.node}, {"text", n.text}});
-    for (auto& [k, v] : CUR.pos) pos[k] = {std::round(v[0] * 100) / 100, std::round(v[1] * 100) / 100};
-    json j = {{"omnisight_case", 1}, {"name", CUR.name}, {"created", CUR.created}, {"updated", CUR.updated}, {"results", res},
-              {"links", lk}, {"notes", nt}, {"pos", pos}, {"hidden", CUR.hidden}, {"pinned", CUR.pinned}};
-    std::string tmp = path_of(CUR.slug) + ".tmp";
-    if (fsx::write(tmp, j.dump(1, ' ', false, json::error_handler_t::replace)))
-        #ifdef _WIN32
-        MoveFileExA(tmp.c_str(), path_of(CUR.slug).c_str(), MOVEFILE_REPLACE_EXISTING);
-#else
-        plat::rename_file(tmp, path_of(CUR.slug));
-#endif
+    write_case(CUR);
     fsx::write(current_file(), CUR.slug);
 }
 
@@ -209,6 +222,20 @@ std::vector<Info> list() {
             i.name = j.value("name", slug);
             i.created = j.value("created", "");
             i.updated = j.value("updated", "");
+            i.status = j.value("status", "open");
+            i.priority = j.value("priority", "medium");
+            i.category = j.value("category", "other");
+            i.description = j.value("description", "");
+            i.haystack = str::lower(i.name + " " + slug + " " + i.description);
+            if (j.contains("results") && j["results"].is_array())
+                for (auto& r : j["results"]) {
+                    std::string k = r.value("kind", ""), t = r.value("target", "");
+                    if (!k.empty() && std::find(i.kinds.begin(), i.kinds.end(), k) == i.kinds.end()) i.kinds.push_back(k);
+                    if (i.evidence.size() < 4 && !t.empty()) i.evidence.push_back(t);
+                    i.haystack += " " + str::lower(t);
+                }
+            if (j.contains("notes") && j["notes"].is_array())
+                for (auto& n : j["notes"]) i.haystack += " " + str::lower(n.value("text", ""));
             if (j.contains("results") && j["results"].is_array()) {
                 i.searches = (int)j["results"].size();
                 for (auto& r : j["results"]) i.hits += r.value("hits", 0);
@@ -227,6 +254,11 @@ std::vector<Info> list() {
             i.created = CUR.created;
             i.updated = CUR.updated.empty() ? CUR.created : CUR.updated;
             i.searches = (int)CUR.results.size();
+            i.status = CUR.status;
+            i.priority = CUR.priority;
+            i.category = CUR.category;
+            i.description = CUR.description;
+            i.haystack = str::lower(i.name + " " + i.slug);
             out.push_back(i);
         }
     }
@@ -290,6 +322,37 @@ bool remove(const std::string& slug) {
         plat::remove_file(current_file());
 #endif
     }
+    return true;
+}
+
+std::string current_slug() {
+    std::lock_guard<std::mutex> g(MX);
+    ensure_locked();
+    return CUR.slug;
+}
+
+bool peek(const std::string& slug, Case& out) {
+    std::lock_guard<std::mutex> g(MX);
+    ensure_locked();
+    if (slug.empty() || slug == CUR.slug) {
+        out = CUR;
+        return true;
+    }
+    return load(slug, out);
+}
+
+bool edit(const std::string& slug, const std::function<void(Case&)>& fn) {
+    std::lock_guard<std::mutex> g(MX);
+    ensure_locked();
+    if (slug.empty() || slug == CUR.slug) {
+        fn(CUR);
+        save_locked();
+        return true;
+    }
+    Case c;
+    if (!load(slug, c)) return false;
+    fn(c);
+    write_case(c);
     return true;
 }
 

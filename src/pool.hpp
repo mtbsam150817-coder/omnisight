@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — fixed thread pool. Workers get an 8 MB stack (std::regex is recursive).
+// ReconX — fixed thread pool. Workers get an 8 MB stack (std::regex is recursive).
 #pragma once
 #ifdef _WIN32
 #include <windows.h>

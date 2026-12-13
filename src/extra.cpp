@@ -1,4 +1,4 @@
-// OMNISIGHT v3.2 — eleven more modules: Wayback history, company lookup, sanctions & PEP screening,
+// ReconX.2 — eleven more modules: Wayback history, company lookup, sanctions & PEP screening,
 // e-mail header analysis, document metadata, threat intel, activity profile, aircraft, ships,
 // Swedish number plates and WiGLE Wi-Fi.
 #include "modules.hpp"
@@ -219,7 +219,7 @@ bool valid_utf8(const std::string& s) {
 
 // ── Wikidata ─────────────────────────────────────────────────────────────────
 // Wikimedia throttles browser-looking clients on its API: say who we are.
-const std::vector<std::pair<std::string, std::string>> WD_UA = {{"User-Agent", "OMNISIGHT/3.2 (OSINT console; https://github.com/mtbsam150817-coder/omnisight)"}};
+const std::vector<std::pair<std::string, std::string>> WD_UA = {{"User-Agent", "ReconX/3.2 (OSINT console; https://github.com/mtbsam150817-coder/omnisight)"}};
 json wd_search(const std::string& term, int n = 6) {
     return http::get_json("https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&type=item&limit=" + std::to_string(n) + "&search=" + q(term), 20, WD_UA);
 }
@@ -2151,7 +2151,7 @@ ResultPtr plate(const std::string& in, const Opt&) {
         }
     }
     if (!got) res->kv("Vehicle", "no public page answered (open a register below)", DIM);
-    res->note("Owner names and addresses come from Transportstyrelsen, which only answers by SMS/e-service. OMNISIGHT does not look them up.", DIM);
+    res->note("Owner names and addresses come from Transportstyrelsen, which only answers by SMS/e-service. ReconX does not look them up.", DIM);
     res->pivots({{"biluppgifter.se", "https://biluppgifter.se/fordon/" + p + "/"},
                  {"car.info", "https://www.car.info/sv-se/license-plate/S/" + p},
                  {"Transportstyrelsen (vehicle data)", "https://fu-regnr.transportstyrelsen.se/extweb/UppgifterAnnatFordon"},

@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — recon arsenal: theHarvester, SpiderFoot, Nmap, Wireshark, Shodan, dark web, Netryx geolocation.
+// ReconX — recon arsenal: theHarvester, SpiderFoot, Nmap, Wireshark, Shodan, dark web, Netryx geolocation.
 // Each module drives the real tool when it is installed and falls back to a built-in engine when it is not.
 #include "platform.hpp"
 #ifdef _WIN32
@@ -62,7 +62,7 @@ static const char* HINT_WIRESHARK = "Gentoo: emerge --ask net-analyzer/wireshark
 static const char* SETUP_SCRIPT = "setup.sh";
 #endif
 
-// tools installed by install.bat live next to omnisight.exe in tools/
+// tools installed by install.bat live next to reconx.exe in tools/
 static std::string local_tool(const std::string& rel) {
 #ifdef _WIN32
     std::string p = fsx::join(fsx::app_dir(), "tools\\" + rel);
@@ -371,7 +371,7 @@ ResultPtr spiderfoot(const std::string& in, const Opt& opt) {
     std::string sf = find_spiderfoot();
     if (sf.empty()) {
         res->section("Setup");
-        res->note("SpiderFoot is a Python app. Install it once, then tell OMNISIGHT where sf.py is:", WARN);
+        res->note("SpiderFoot is a Python app. Install it once, then tell ReconX where sf.py is:", WARN);
         res->kv("1", "git clone https://github.com/smicallef/spiderfoot");
         res->kv("2", "pip install -r spiderfoot\\requirements.txt");
         res->kv("3", "Settings (C) → T tools → SpiderFoot folder");
@@ -944,7 +944,7 @@ ResultPtr wireshark(const std::string& in, const Opt& opt) {
         if (ts.empty()) {
             res->note("Live capture needs Wireshark's tshark + Npcap:", WARN);
             res->kv("Install", HINT_WIRESHARK);
-            res->note("Or capture with any tool and give OMNISIGHT the .pcap/.pcapng file — the built-in analyser reads it.");
+            res->note("Or capture with any tool and give ReconX the .pcap/.pcapng file — the built-in analyser reads it.");
             return res;
         }
         std::string out;
@@ -1171,7 +1171,7 @@ struct CensysAns {
 CensysAns censys_get(const std::string& path, const char* accept) {
     http::Req rq;
     rq.url = "https://api.platform.censys.io/v3/global/asset/" + path;
-    rq.headers = {{"Accept", accept}, {"Authorization", "Bearer " + CONF.censys_token}, {"User-Agent", "OMNISIGHT"}};
+    rq.headers = {{"Accept", accept}, {"Authorization", "Bearer " + CONF.censys_token}, {"User-Agent", "ReconX"}};
     rq.timeout = 25;
     rq.limit = 8'000'000;
     http::Resp r = http::request(rq);
@@ -1469,7 +1469,7 @@ static ResultPtr need_install(ResultPtr res, const std::string& name, const std:
 }
 
 // Run an interactive program right here, in this console: it shares the screen and keyboard,
-// asks its own questions, and OMNISIGHT carries on when it ends (Ctrl+C stops it).
+// asks its own questions, and ReconX carries on when it ends (Ctrl+C stops it).
 #ifdef _WIN32
 static int run_here(const std::string& title, const std::string& cmd, const std::string& cwd) {
     HANDLE hin = GetStdHandle(STD_INPUT_HANDLE);
@@ -1479,7 +1479,7 @@ static int run_here(const std::string& title, const std::string& cmd, const std:
                                      ENABLE_EXTENDED_FLAGS | 0x0200 /*VT input*/);
     int w = width();
     out("");
-    out("  " + acc("✿ " + title, true) + dim(" is running here — answer its questions below. Ctrl+C stops it; you come back to OMNISIGHT when it ends."));
+    out("  " + acc("✿ " + title, true) + dim(" is running here — answer its questions below. Ctrl+C stops it; you come back to ReconX when it ends."));
     out("  " + faint(std::string((size_t)std::max(10, w - 4), '-')));
     std::wstring cl = wide("cmd.exe /d /s /c \"" + cmd + "\"");
     std::wstring wd = wide(cwd);
@@ -1498,11 +1498,11 @@ static int run_here(const std::string& title, const std::string& cmd, const std:
     flush_keys();
     out("\x1b[0m");
     out("  " + faint(std::string((size_t)std::max(10, w - 4), '-')));
-    out("  " + acc("✿ ", true) + dim("Back in OMNISIGHT from ") + wht(title) + dim("."));
+    out("  " + acc("✿ ", true) + dim("Back in ReconX from ") + wht(title) + dim("."));
     return (int)code;
 }
 
-// Servers (web apps) run hidden in the background and stop when OMNISIGHT closes: every one is
+// Servers (web apps) run hidden in the background and stop when ReconX closes: every one is
 // placed in a job object that ends its whole process tree with ours. Output goes to a log.
 static HANDLE server_job() {
     static HANDLE j = [] {
@@ -1547,7 +1547,7 @@ static bool launch_window(const std::string& title, const std::string& cmd, cons
 static int run_here(const std::string& title, const std::string& cmd, const std::string& cwd) {
     int w = width();
     out("");
-    out("  " + acc("✿ " + title, true) + dim(" is running here — answer its questions below. Ctrl+C stops it; you come back to OMNISIGHT when it ends."));
+    out("  " + acc("✿ " + title, true) + dim(" is running here — answer its questions below. Ctrl+C stops it; you come back to ReconX when it ends."));
     out("  " + faint(std::string((size_t)std::max(10, w - 4), '-')));
     int code = plat::run_foreground(cmd, cwd);
     ui::CANCEL = false;
@@ -1555,12 +1555,12 @@ static int run_here(const std::string& title, const std::string& cmd, const std:
     out("\x1b[0m");
     out("  " + faint(std::string((size_t)std::max(10, w - 4), '-')));
     if (code == -1) out("  " + c("Could not start " + title + ".", WARN));
-    out("  " + acc("✿ ", true) + dim("Back in OMNISIGHT from ") + wht(title) + dim("."));
+    out("  " + acc("✿ ", true) + dim("Back in ReconX from ") + wht(title) + dim("."));
     return code;
 }
 
 // Servers (web apps) run hidden in the background, in their own process group, and are stopped
-// when OMNISIGHT exits. Output goes to data/logs/<name>.log.
+// when ReconX exits. Output goes to data/logs/<name>.log.
 static bool launch_window(const std::string& title, const std::string& cmd, const std::string& cwd) {
     std::string logdir = fsx::join(fsx::app_dir(), "data/logs");
     fsx::mkdirs(logdir);
@@ -1582,7 +1582,7 @@ static void map_links(Result& res, const std::string& lat, const std::string& lo
 static http::Resp hibp_get(const std::string& path, bool keyed) {
     http::Req rq;
     rq.url = "https://haveibeenpwned.com/api/v3/" + path;
-    rq.headers = {{"User-Agent", "OMNISIGHT-OSINT-console"}};
+    rq.headers = {{"User-Agent", "ReconX-OSINT-console"}};
     if (keyed) rq.headers.push_back({"hibp-api-key", CONF.hibp_key});
     rq.timeout = 25;
     rq.limit = 12'000'000;
@@ -1642,7 +1642,7 @@ static void hibp_password(Result& res) {
     http::Resp r;
     {
         Spinner sp("asking Pwned Passwords about hash prefix " + h.substr(0, 5));
-        r = http::get("https://api.pwnedpasswords.com/range/" + h.substr(0, 5), 20, 4'000'000, {{"Add-Padding", "true"}, {"User-Agent", "OMNISIGHT-OSINT-console"}});
+        r = http::get("https://api.pwnedpasswords.com/range/" + h.substr(0, 5), 20, 4'000'000, {{"Add-Padding", "true"}, {"User-Agent", "ReconX-OSINT-console"}});
     }
     if (!r.ok()) {
         res.note("Pwned Passwords did not answer (" + (r.status ? "HTTP " + std::to_string(r.status) : r.error) + ").", BAD);
@@ -2130,7 +2130,7 @@ ResultPtr osintgram(const std::string& in, const Opt& opt) {
     }
     auto up = [&] { return http::get(url, 2, 20'000).status > 0; };
     bool running = up(), started = false;
-    if (!running && (started = confirm(wht("Start Osintgram") + dim(" (its server runs in the background until you close OMNISIGHT)?")))) {
+    if (!running && (started = confirm(wht("Start Osintgram") + dim(" (its server runs in the background until you close ReconX)?")))) {
         if (!launch_window("Osintgram server", venv_python("venv-osintgram") + " -m uvicorn src.web.app:app --host 127.0.0.1 --port 8000", root)) {
             res->note("Could not start the Osintgram server.", BAD);
             return res;
@@ -2191,7 +2191,7 @@ static std::string find_godseye() {
 }
 
 // ── Amass ────────────────────────────────────────────────────────────────────
-// Amass v5 runs a collection engine (a local server on port 4000). OMNISIGHT starts it hidden and
+// Amass v5 runs a collection engine (a local server on port 4000). ReconX starts it hidden and
 // stops it afterwards, unless one was already running.
 #ifdef _WIN32
 struct AmassEngine {
@@ -2340,7 +2340,7 @@ ResultPtr amass(const std::string& in, const Opt& opt) {
 
 // ── recon-ng ─────────────────────────────────────────────────────────────────
 // recon-ng is written for Linux paths. Two one-line fixes make its module system work on Windows;
-// they are applied to the local copy, marked OMNISIGHT-win, and re-applied after updates.
+// they are applied to the local copy, marked ReconX-win, and re-applied after updates.
 static bool reconng_patch(const std::string& root, std::string& err) {
 #ifndef _WIN32
     (void)root;
@@ -2349,16 +2349,16 @@ static bool reconng_patch(const std::string& root, std::string& err) {
 #endif
     std::string f = fsx::join(root, "recon\\core\\base.py"), s = fsx::read(f, 4'000'000);
     if (s.empty()) { err = "recon-ng's base.py is missing"; return false; }
-    if (s.find("OMNISIGHT-win") != std::string::npos) return true;
+    if (s.find("ReconX-win") != std::string::npos) return true;
     std::string a = "        mod_category = ", w = "    def _write_local_file(self, path, content):\n";
     bool crlf = s.find("\r\n") != std::string::npos;
     std::string nl = crlf ? "\r\n" : "\n";
     if (crlf) w = str::replace_all(w, "\n", "\r\n");
     size_t p1 = s.find(a), p2 = s.find(w);
     if (p1 == std::string::npos || p2 == std::string::npos) { err = "this recon-ng version is laid out differently"; return false; }
-    s.insert(p1, "        dirpath = dirpath.replace(chr(92), chr(47))  # OMNISIGHT-win: Windows paths" + nl);
+    s.insert(p1, "        dirpath = dirpath.replace(chr(92), chr(47))  # ReconX-win: Windows paths" + nl);
     p2 = s.find(w);
-    s.insert(p2 + w.size(), "        path = path.replace(chr(47), chr(92))  # OMNISIGHT-win: Windows paths" + nl);
+    s.insert(p2 + w.size(), "        path = path.replace(chr(47), chr(92))  # ReconX-win: Windows paths" + nl);
     if (!fsx::write(f, s)) { err = "could not write " + f; return false; }
     return true;
 }
@@ -2393,7 +2393,7 @@ ResultPtr reconng(const std::string& in, const Opt& opt) {
             if (v == "w" && launch_window("recon-web", py + " recon-web", root)) {
                 for (int i = 0; i < 30 && !tcp_open(5000); i++) std::this_thread::sleep_for(std::chrono::milliseconds(500));
                 fsx::open_url("http://127.0.0.1:5000");
-                res->note("recon-web runs in the background until you close OMNISIGHT.", OK);
+                res->note("recon-web runs in the background until you close ReconX.", OK);
             }
         }
         res->pivots({{"recon-ng wiki", "https://github.com/lanmaster53/recon-ng/wiki"}});
@@ -2414,7 +2414,7 @@ ResultPtr reconng(const std::string& in, const Opt& opt) {
         Spinner sp("installing recon-ng modules from its marketplace (first run only)");
         fsx::run(base + inst, out, 300, root);
     }
-    std::string ws = "omnisight_" + str::replace_all(str::replace_all(dom, ".", "_"), "-", "_");
+    std::string ws = "reconx_" + str::replace_all(str::replace_all(dom, ".", "_"), "-", "_");
     std::string wbase = base + " -w " + ws;
     fsx::run(wbase + " -C \"db insert domains " + dom + "~\"", out, 60, root);
     res->section("Modules");
@@ -2485,7 +2485,7 @@ ResultPtr reconng(const std::string& in, const Opt& opt) {
         if (v == "w" && launch_window("recon-web", py + " recon-web", root)) {
             for (int i = 0; i < 30 && !tcp_open(5000); i++) std::this_thread::sleep_for(std::chrono::milliseconds(500));
             fsx::open_url("http://127.0.0.1:5000");
-            res->note("recon-web runs in the background until you close OMNISIGHT.", OK);
+            res->note("recon-web runs in the background until you close ReconX.", OK);
         }
     }
     res->pivots({{"recon-ng wiki", "https://github.com/lanmaster53/recon-ng/wiki"}});

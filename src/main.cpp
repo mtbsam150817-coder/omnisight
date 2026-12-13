@@ -1,6 +1,6 @@
-// OMNISIGHT v2 — all-in-one OSINT console for cmd / PowerShell / Windows Terminal.
-//   omnisight.exe              (intro animation, then the console)
-//   omnisight.exe --no-intro
+// ReconX — all-in-one OSINT console for cmd / PowerShell / Windows Terminal.
+//   reconx.exe              (intro animation, then the console)
+//   reconx.exe --no-intro
 #include "platform.hpp"
 #ifndef _WIN32
 #include <sys/stat.h>
@@ -58,8 +58,8 @@ static void set_clipboard(const std::string& s) { plat::clipboard_set(s); }
 #endif
 
 // ── app shortcuts ────────────────────────────────────────────────────────────
-// "OMNISIGHT" in the Start menu (so Windows search finds it) and on the desktop, with the
-// app's own icon. Clicking one opens the console. Made once on first run; after that the
+// "ReconX" in the Start menu (so Windows search finds it) and on the desktop, with the
+// app's own icon. Clicking one opens the desktop window. Made once on first run; after that the
 // person decides (Settings → L), so a shortcut they delete stays deleted.
 #ifdef _WIN32
 namespace shortcuts {
@@ -73,8 +73,8 @@ static std::wstring known(REFKNOWNFOLDERID id) {
 static std::vector<std::wstring> paths() {
     std::vector<std::wstring> v;
     std::wstring a = known(FOLDERID_Programs), b = known(FOLDERID_Desktop);
-    if (!a.empty()) v.push_back(a + L"\\OMNISIGHT.lnk");
-    if (!b.empty()) v.push_back(b + L"\\OMNISIGHT.lnk");
+    if (!a.empty()) v.push_back(a + L"\\ReconX.lnk");
+    if (!b.empty()) v.push_back(b + L"\\ReconX.lnk");
     return v;
 }
 static bool make() {
@@ -93,7 +93,7 @@ static bool make() {
         sl->SetPath(exe.c_str());
         sl->SetWorkingDirectory(dir.c_str());
         sl->SetIconLocation(exe.c_str(), 0);
-        sl->SetDescription(L"OMNISIGHT OSINT console");
+        sl->SetDescription(L"ReconX - OSINT desktop app");
         IPersistFile* pf = nullptr;
         if (SUCCEEDED(sl->QueryInterface(IID_IPersistFile, (void**)&pf))) {
             if (FAILED(pf->Save(lnk.c_str(), TRUE))) ok = false;
@@ -108,8 +108,8 @@ static bool make() {
 static void remove() {
     for (const std::wstring& lnk : paths()) DeleteFileW(lnk.c_str());
 }
-static void first_run() {
-    if (CONF.shortcuts_made || !CONF.shortcuts || !console_input()) return;   // a person, not a script
+static void first_run(bool from_window = false) {
+    if (CONF.shortcuts_made || !CONF.shortcuts || (!from_window && !console_input())) return;   // a person, not a script
     make();
     CONF.shortcuts_made = true;
     CONF.save();
@@ -119,8 +119,9 @@ static void first_run() {
 // Linux: an entry in the desktop's application menu (~/.local/share/applications), the same
 // way the Start menu shortcut works on Windows. A packaged install ships its own, so a copy
 // under /usr makes none.
+#include "gui_icon.hpp"
 namespace shortcuts {
-static std::string path() { return plat::data_home() + "/applications/omnisight.desktop"; }
+static std::string path() { return plat::data_home() + "/applications/reconx.desktop"; }
 static bool make() {
     std::string exe = plat::self_exe();
     if (str::starts(exe, "/usr/")) return true;
@@ -131,12 +132,18 @@ static bool make() {
         esc += ch;
     }
     fsx::mkdirs(plat::data_home() + "/applications");
-    return fsx::write(path(), "[Desktop Entry]\nType=Application\nName=OMNISIGHT\nComment=OMNISIGHT OSINT console\nExec=\"" + esc +
-                                  "\"\nPath=" + dir + "\nTerminal=true\nCategories=Network;Security;\nKeywords=osint;recon;\n");
+    std::string icon_dir = plat::data_home() + "/icons/hicolor/128x128/apps";
+    fsx::mkdirs(icon_dir);
+    fsx::write(icon_dir + "/reconx.png", std::string((const char*)ICON_PNG, sizeof ICON_PNG));
+    return fsx::write(path(), "[Desktop Entry]\nType=Application\nName=ReconX\nGenericName=OSINT Toolkit\n"
+                              "Comment=Beginner-friendly OSINT desktop app\nExec=\"" + esc + "\"\nPath=" + dir +
+                              "\nIcon=" + icon_dir + "/reconx.png\nTerminal=false\nStartupWMClass=reconx\n"
+                              "Categories=Network;Security;\nKeywords=osint;recon;\nActions=Console;\n\n"
+                              "[Desktop Action Console]\nName=ReconX console\nExec=\"" + esc + "\" --cli\nTerminal=true\n");
 }
 static void remove() { plat::remove_file(path()); }
-static void first_run() {
-    if (CONF.shortcuts_made || !CONF.shortcuts || !console_input()) return;   // a person, not a script
+static void first_run(bool from_window = false) {
+    if (CONF.shortcuts_made || !CONF.shortcuts || (!from_window && !console_input())) return;   // a person, not a script
     make();
     CONF.shortcuts_made = true;
     CONF.save();
@@ -145,7 +152,7 @@ static void first_run() {
 #endif
 
 // ── first-run setup ──────────────────────────────────────────────────────────
-// A copy downloaded on its own from GitHub is just omnisight.exe. On its first start it fetches
+// A copy downloaded on its own from GitHub is just reconx.exe. On its first start it fetches
 // the search databases it needs, then offers to install the recon arsenal (Nmap, Wireshark,
 // theHarvester, SpiderFoot …). The installer script travels inside the exe as a resource, so it
 // works without install.bat sitting next to it.
@@ -166,11 +173,11 @@ static std::string installer_text() {
 #endif
 
 // Write install.bat next to the program (refreshing an older copy) and start it in its own
-// window, so OMNISIGHT stays usable while the tools install.
+// window, so ReconX stays usable while the tools install.
 // ── background install ───────────────────────────────────────────────────────
 // On the first start the installer runs hidden while the intro plays, writing to
 // data\install.log. Only Windows' own UAC prompts and the Nmap + Npcap installer (Npcap's
-// licence wants clicks; it comes last) show up. It keeps going if OMNISIGHT is closed.
+// licence wants clicks; it comes last) show up. It keeps going if ReconX is closed.
 #ifdef _WIN32
 static HANDLE BG_PROC = nullptr;
 #else
@@ -273,7 +280,7 @@ static bool start_background_install(std::string& err) {
 }
 #else
     fsx::mkdirs(fsx::join(fsx::app_dir(), "data"));
-    // keeps going if OMNISIGHT closes (not stopped with it); system packages it cannot install
+    // keeps going if ReconX closes (not stopped with it); system packages it cannot install
     // without a password are listed in the log with the emerge line to run
     long pid = plat::spawn_background("/bin/sh \"" + bat + "\" --auto --quiet", fsx::app_dir(), install_log(), false);
     if (pid < 0) {
@@ -340,7 +347,7 @@ static bool run_installer(std::string& err) {
     return true;
 }
 #else
-    if (!plat::open_terminal("OMNISIGHT installer", "/bin/sh \"" + bat + "\" --auto", fsx::app_dir())) {
+    if (!plat::open_terminal("ReconX installer", "/bin/sh \"" + bat + "\" --auto", fsx::app_dir())) {
         err = "could not open a terminal for the installer";
         return false;
     }
@@ -388,7 +395,7 @@ static int missing_tools() {
     return n;
 }
 
-// Every person who starts OMNISIGHT gets the whole arsenal: the first time tools are missing,
+// Every person who starts ReconX gets the whole arsenal: the first time tools are missing,
 // the installer starts hidden right away, so it works while the databases download and the
 // intro plays. Settings → I turns this off; Tool status (I) → i runs it again in a window.
 static void start_arsenal() {
@@ -413,21 +420,21 @@ static void first_run() {
     out("");
     outl(box({wht("Install the recon arsenal?", true),
               "",
-              dim("OMNISIGHT can drive these tools. ") + c(std::to_string(miss), WARN) + dim(" of them are not installed yet:"),
+              dim("ReconX can drive these tools. ") + c(std::to_string(miss), WARN) + dim(" of them are not installed yet:"),
 #ifdef _WIN32
               c("  Nmap + Npcap · Wireshark (tshark) · Maltego · Git · Python 3.12 + 3.14", TEXT) + dim("   via winget"),
 #else
               c("  Nmap · Wireshark (tshark) · Git · Python 3 · Node.js", TEXT) + dim("   via emerge (or your package manager)"),
 #endif
               c("  theHarvester · SpiderFoot · VoidAccess · holehe · Eyes · Phunter", TEXT) + dim("   into tools\\"),
-              c("  Mr.Holmes · Osintgram · Amass · recon-ng · God's Eye View · Netryx", TEXT) + dim("   next to OMNISIGHT"),
+              c("  Mr.Holmes · Osintgram · Amass · recon-ng · God's Eye View · Netryx", TEXT) + dim("   next to ReconX"),
               "",
 #ifdef _WIN32
-              dim("It runs in the background, so you can keep using OMNISIGHT meanwhile. Windows asks"),
+              dim("It runs in the background, so you can keep using ReconX meanwhile. Windows asks"),
               dim("for permission (UAC) for each system app: click Yes. In the Nmap installer keep Npcap"),
               dim("ticked. Takes 10–40 minutes; Netryx downloads several GB of AI models."),
 #else
-              dim("It opens in a terminal window, so you can keep using OMNISIGHT meanwhile. System"),
+              dim("It opens in a terminal window, so you can keep using ReconX meanwhile. System"),
               dim("packages go through sudo emerge (it asks for your password); the Python tools go"),
               dim("into tools/ without root. Takes 10–40 minutes; Netryx downloads several GB."),
 #endif
@@ -447,6 +454,9 @@ static void first_run() {
     else out("  " + c("Could not start the installer: ", BAD) + c(err, TEXT));
 }
 }  // namespace setup
+
+// The desktop app's "Install all tools" button (gui.cpp): the installer in a window of its own.
+bool start_tool_installer(std::string& err) { return setup::run_installer(err); }
 
 struct App {
     // ui::pause, by name: POSIX has a pause() of its own
@@ -597,7 +607,7 @@ struct App {
             return box(rows, w);
         }
         std::vector<std::string> rows = {
-            eye[0] + "   " + acc("OMNISIGHT", true) + dim("  v" + std::string(VERSION)) + "  " + faint("C++ · WinHTTP · HTML reports"),
+            eye[0] + "   " + acc("RECONX", true) + dim("  v" + std::string(VERSION)) + "  " + faint("C++ · WinHTTP · HTML reports"),
             eye[1] + "   " + gradient("Open-Source Intelligence Console", ACCENT, WHITE, true),
             eye[2] + "   " + wht(anim::TAGLINE),
             eye[3] + "   " + dim("Working  ") + c(ltrunc(cwd, maxp), TEXT),
@@ -1279,7 +1289,7 @@ struct App {
             {"Mapillary token", &CONF.mapillary_token, "Satellite view (SV): Space walks the streets in real street-level photos",
              "Free", "https://www.mapillary.com/dashboard/developers",
              {"Open mapillary.com/dashboard/developers (o opens it) and log in, or sign up for free.",
-              "Click Register application. Name: OMNISIGHT. Description, company and website: anything.",
+              "Click Register application. Name: ReconX. Description, company and website: anything.",
               "Redirect URL: http://localhost. Allow: turn on READ only. Click Register.",
               "In the app list, click View under Access Token. Copy the value (it starts with MLY|) and press p here."}},
             {"SerpApi key (Google Lens)", &CONF.serpapi_key, "Image / File (7): Google Lens matches and identical pictures, shown right in the console",
@@ -1327,7 +1337,7 @@ struct App {
             for (size_t i = 0; i < g.steps.size(); i++) rows.push_back(acc(" " + std::to_string(i + 1) + " ", true) + " " + wht(g.steps[i]));
             rows.push_back("");
             if (g.video) rows.push_back(acc("\xe2\x96\xb6", true) + " " + wht("Video tutorial") + dim("  press v  \xc2\xb7  ") + href(KEY_VIDEO, c(KEY_VIDEO, {140, 200, 255})));
-            rows.push_back(dim("OMNISIGHT keeps the key in its own settings file on this PC and sends it only to that service."));
+            rows.push_back(dim("ReconX keeps the key in its own settings file on this PC and sends it only to that service."));
             outl(box(rows, w, std::string("How to get your ") + g.name));
             std::string v = str::lower(ask(dim("o open the page · v watch the video · p paste the key · x remove it · Enter back:")));
             if (v.empty() || v == "q") return;
@@ -1372,7 +1382,7 @@ struct App {
                                (guides[i].value->empty() ? c("\xe2\x9c\x97 not set", WARN) : c("\xe2\x9c\x93 set", OK)) + dim("   " + trunc(guides[i].unlocks, w - 50)));
             rows.push_back(acc("v ", true) + " " + wht(pad("\xe2\x96\xb6 Video tutorial", 26)) + dim("keys g1–g5, step by step (5 min)  ") + href(KEY_VIDEO, c("youtu.be", {140, 200, 255})));
             rows.push_back("");
-            rows.push_back(dim("Every module still works without these — OMNISIGHT falls back to its built-in engines."));
+            rows.push_back(dim("Every module still works without these — ReconX falls back to its built-in engines."));
             rows.push_back(wht("Install everything at once: ") + acc("type i") + dim(" (installs in the background; safe to repeat)."));
             outl(box(rows, w, "Recon arsenal · external tools"));
             std::string v = str::lower(ask(dim("i install everything · g# key guide · v video tutorial · c# copy install command · o# open project page · Enter back · q menu:")));
@@ -1543,7 +1553,7 @@ struct App {
             {"/bulk <file|a,b,c>", "Bulk search"}, {"/tools · /find <kw>", "Tool library · search it"},
             {"/status", "External tools installed?"}, {"/results · /save", "Session results · HTML report"}, {"/board · /case", "Case board · case files"}, {"/note text", "Add a note to the open case"},
             {"/settings · /update", "Settings · update the app and databases"},
-            {"/upgrade", "Check for a new OMNISIGHT release now"}, {"/repo /bellingcat /framework", "Open OSINT collections"},
+            {"/upgrade", "Check for a new ReconX release now"}, {"/repo /bellingcat /framework", "Open OSINT collections"},
             {"/intro · /clear · /exit", "Replay intro · clear session · quit"}};
         std::vector<std::string> rows;
         for (auto& c2 : cmds) rows.push_back(acc(pad(c2.first, 30)) + dim(c2.second));
@@ -1591,7 +1601,7 @@ struct App {
         si.cb = sizeof si;
         PROCESS_INFORMATION pi{};
         if (!CreateProcessW(exe.c_str(), &cmd[0], nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) {
-            out("  " + c("Could not start the new version \xe2\x80\x94 close OMNISIGHT and open it again.", WARN));
+            out("  " + c("Could not start the new version \xe2\x80\x94 close ReconX and open it again.", WARN));
             pause();
             throw Back{};
         }
@@ -1608,7 +1618,7 @@ struct App {
         plat::term_restore();
         std::string exe = plat::self_exe();
         execl(exe.c_str(), exe.c_str(), "--no-intro", (char*)nullptr);
-        out("  " + c("Could not start the new version \xe2\x80\x94 close OMNISIGHT and open it again.", WARN));
+        out("  " + c("Could not start the new version \xe2\x80\x94 close ReconX and open it again.", WARN));
         pause();
         throw Back{};
     }
@@ -1631,7 +1641,7 @@ struct App {
         std::string err;
         bool got;
         {
-            Spinner sp("checking for a newer OMNISIGHT");
+            Spinner sp("checking for a newer ReconX");
             got = upd::check(r, err);
         }
         if (!got) {
@@ -1639,7 +1649,7 @@ struct App {
             return "";
         }
         if (!upd::newer(r.version, OMNISIGHT_VERSION)) {
-            out("  " + c("OMNISIGHT is up to date ", OK) + dim("(" OMNISIGHT_VERSION ", newest published is " + r.version + ")"));
+            out("  " + c("ReconX is up to date ", OK) + dim("(" OMNISIGHT_VERSION ", newest published is " + r.version + ")"));
             return "";
         }
         out("  " + acc("Version " + r.version + " is available.", true) + dim("  You are on " OMNISIGHT_VERSION "."));
@@ -1664,7 +1674,7 @@ struct App {
         if (v.empty()) { pause(); return; }
         std::string q = "Restart now into v" + v + "?" + (results.empty() ? "" : " (this session's searches stay in the case file)") + " [Y/n]";
         if (str::lower(ask(dim(q))) == "n") {
-            status = "v" + v + " installed \xe2\x80\x94 it starts next time you open OMNISIGHT";
+            status = "v" + v + " installed \xe2\x80\x94 it starts next time you open ReconX";
             return;
         }
         restart_into(v);
@@ -1695,7 +1705,7 @@ struct App {
         }
         if (!v.empty()) {
             if (str::lower(ask(dim("Restart now into v" + v + "? [Y/n]"))) != "n") restart_into(v);
-            status = "v" + v + " installed \xe2\x80\x94 it starts next time you open OMNISIGHT";
+            status = "v" + v + " installed \xe2\x80\x94 it starts next time you open ReconX";
             return;
         }
         pause();
@@ -1838,7 +1848,7 @@ static bool hop_to_windows_terminal(int argc, char** argv) {
     std::wstring exe(self, n);
     size_t slash = exe.find_last_of(L"\\/");
     std::wstring dir = slash == std::wstring::npos ? L"." : exe.substr(0, slash);
-    std::wstring args = L"--title \"OMNISIGHT v2\" -d \"" + dir + L"\" \"" + exe + L"\"";
+    std::wstring args = L"--title \"ReconX\" -d \"" + dir + L"\" \"" + exe + L"\"";
     for (int i = 1; i < argc; i++) {
         int need = MultiByteToWideChar(CP_UTF8, 0, argv[i], -1, nullptr, 0);
         std::wstring a((size_t)std::max(0, need - 1), L'\0');
@@ -1851,9 +1861,9 @@ static bool hop_to_windows_terminal(int argc, char** argv) {
 #endif
 }
 
-int gui_main();   // gui.cpp: the optional windowed front end (omnisight.exe --window)
+int gui_main();   // gui.cpp: the optional windowed front end (reconx.exe --window)
 
-// omnisight.exe --selftest <report.txt>: every module against public test targets, silently;
+// reconx.exe --selftest <report.txt>: every module against public test targets, silently;
 // the report lists time, findings and the module's own notes, never the findings themselves.
 static int selftest(const std::string& path) {
     struct Case { const char* kind; const char* target; };
@@ -1906,13 +1916,53 @@ static int selftest(const std::string& path) {
     return 0;
 }
 
-int main(int argc, char** argv) {
-    for (int i = 1; i < argc; i++)
-        if (std::string(argv[i]) == "--window") {
+// ReconX is a desktop app first: with no arguments it opens its window. --cli (or any console
+// flag) starts the terminal app instead. On Linux the window needs a graphical session, so from a
+// bare TTY or SSH it falls back to the console. RECONX_CLI=1 makes the console the default.
+static bool wants_window(int argc, char** argv) {
+    bool console_flag = false;
+    for (int i = 1; i < argc; i++) {
+        std::string a = argv[i];
+        if (a == "--window" || a == "--gui") return true;
+        if (a == "--cli" || a == "--console" || a == "--json" || a == "--selftest" || a == "--map" || a == "--sat" ||
+            a == "--wire" || a == "--board" || a == "--no-intro")
+            console_flag = true;
+    }
+    if (console_flag) return false;
+    if (const char* e = getenv("RECONX_CLI")) if (*e && *e != '0') return false;
 #ifdef _WIN32
-            FreeConsole();   // the window needs no console behind it
+    return true;
+#else
+    return getenv("DISPLAY") || getenv("WAYLAND_DISPLAY");
 #endif
-            return gui_main();
+}
+
+int main(int argc, char** argv) {
+    if (wants_window(argc, argv)) {
+#ifdef _WIN32
+        FreeConsole();   // the window needs no console behind it
+#endif
+        CONF.load();
+        shortcuts::first_run(true);   // Start menu / app menu entry that opens this window
+        return gui_main();
+    }
+    for (int i = 1; i + 2 < argc; i++)   // --json <module> <target>: one search, its result as JSON on stdout
+        if (std::string(argv[i]) == "--json") {
+            CONF.load();
+            CONF.apply();
+            QUIET = true;
+            auto* m = mod::get(argv[i + 1]);
+            if (!m) { fprintf(stderr, "unknown module %s\n", argv[i + 1]); return 2; }
+            mod::Opt o;
+            o.interactive = false;
+            ResultPtr r;
+            try { r = m->fn(argv[i + 2], o); } catch (const std::exception& e) { fprintf(stderr, "error: %s\n", e.what()); } catch (...) { fprintf(stderr, "error\n"); }
+            if (!r) return 1;
+            json j = r->to_json();
+            j["notes"] = json::array();
+            for (auto& n : r->notes) j["notes"].push_back(n.second);
+            printf("%s\n", j.dump(1, ' ', false, json::error_handler_t::replace).c_str());
+            return 0;
         }
     for (int i = 1; i + 1 < argc; i++)
         if (std::string(argv[i]) == "--selftest") {
@@ -1923,7 +1973,7 @@ int main(int argc, char** argv) {
     enable_vt();
     ui::gfx();   // ask the terminal what it can draw now, while the screen is still empty
     CONF.load();
-    for (int i = 1; i + 1 < argc; i++)   // omnisight.exe --wire capture.pcapng | --wire live [interface#]: Wireshark in the console
+    for (int i = 1; i + 1 < argc; i++)   // reconx.exe --wire capture.pcapng | --wire live [interface#]: Wireshark in the console
         if (std::string(argv[i]) == "--wire") {
             CONF.apply();
             std::string what = argv[i + 1];
@@ -1939,7 +1989,7 @@ int main(int argc, char** argv) {
             out(std::string(RESET) + SHOW);
             return 0;
         }
-    for (int i = 1; i < argc; i++)   // omnisight.exe --map ["place"]: straight into the live map
+    for (int i = 1; i < argc; i++)   // reconx.exe --map ["place"]: straight into the live map
         if (std::string(argv[i]) == "--map") {
             CONF.apply();
             mod::Opt o;
@@ -1948,7 +1998,7 @@ int main(int argc, char** argv) {
             out(std::string(RESET) + SHOW);
             return 0;
         }
-    for (int i = 1; i + 1 < argc; i++)   // omnisight.exe --sat "place": straight into the satellite view
+    for (int i = 1; i + 1 < argc; i++)   // reconx.exe --sat "place": straight into the satellite view
         if (std::string(argv[i]) == "--sat") {
             CONF.apply();
             mod::Opt o;
@@ -1974,7 +2024,7 @@ int main(int argc, char** argv) {
         unsetenv("OMNISIGHT_UPDATED");
 #endif
     }
-    for (int i = 1; i < argc; i++)   // omnisight.exe --board: straight onto the open case's board, then home
+    for (int i = 1; i < argc; i++)   // reconx.exe --board: straight onto the open case's board, then home
         if (std::string(argv[i]) == "--board") { no_intro = true; app.case_board(); }
     if (CONF.intro && !no_intro && console_input()) anim::play([&app] { return app.stats_line(); });
     app.loop();

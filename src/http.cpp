@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — WinHTTP client.
+// ReconX — WinHTTP client.
 #include "http.hpp"
 
 #ifdef _WIN32
@@ -332,9 +332,26 @@ std::string curl_err(CURLcode e) {
     }
 }
 
+// One share for every thread: a DNS answer, TLS session or open connection found by one search
+// worker is reused by the next, so the dozens of parallel requests a search makes skip most
+// lookups and handshakes.
+std::mutex g_share_mx[CURL_LOCK_DATA_LAST];
+CURLSH* g_share = nullptr;
+void share_lock(CURL*, curl_lock_data d, curl_lock_access, void*) { g_share_mx[d].lock(); }
+void share_unlock(CURL*, curl_lock_data d, void*) { g_share_mx[d].unlock(); }
+
 CURL* handle() {   // one per thread, so connections and TLS sessions are reused
     static std::once_flag once;
-    std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
+    std::call_once(once, [] {
+        curl_global_init(CURL_GLOBAL_DEFAULT);
+        g_share = curl_share_init();
+        if (g_share) {
+            curl_share_setopt(g_share, CURLSHOPT_LOCKFUNC, share_lock);
+            curl_share_setopt(g_share, CURLSHOPT_UNLOCKFUNC, share_unlock);
+            curl_share_setopt(g_share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+            curl_share_setopt(g_share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+        }
+    });
     thread_local struct H {
         CURL* c = curl_easy_init();
         ~H() {
@@ -366,6 +383,12 @@ Resp request(const Req& rq) {
 
     curl_easy_setopt(c, CURLOPT_URL, url.c_str());
     curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+    if (g_share) curl_easy_setopt(c, CURLOPT_SHARE, g_share);
+    curl_easy_setopt(c, CURLOPT_DNS_CACHE_TIMEOUT, 300L);
+    curl_easy_setopt(c, CURLOPT_TCP_KEEPALIVE, 1L);
+#ifdef CURL_HTTP_VERSION_2TLS
+    curl_easy_setopt(c, CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_2TLS);
+#endif
 #if LIBCURL_VERSION_NUM >= 0x075500
     curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "http,https");
     curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
@@ -520,7 +543,7 @@ std::vector<std::string> dns(const std::string& name, const std::string& type, b
     std::vector<std::string> out;
     std::string qs = "name=" + q(name) + "&type=" + type;
     static const std::map<std::string, int> T = {{"A", 1}, {"NS", 2}, {"CNAME", 5}, {"SOA", 6}, {"PTR", 12}, {"MX", 15},
-                                                 {"TXT", 16}, {"AAAA", 28}, {"CAA", 257}};
+                                                 {"TXT", 16}, {"AAAA", 28}, {"SRV", 33}, {"CAA", 257}};
     int want = T.count(type) ? T.at(type) : -1;
     for (const char* base : {"https://cloudflare-dns.com/dns-query?", "https://dns.google/resolve?"}) {
         json j = get_json(std::string(base) + qs, 8, {{"Accept", "application/dns-json"}});

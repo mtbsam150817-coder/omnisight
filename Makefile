@@ -1,6 +1,6 @@
-# OMNISIGHT — Linux / POSIX build (Windows uses build.bat).
+# ReconX — Linux / POSIX build (Windows uses build.bat).
 #
-#   make                      build ./omnisight
+#   make                      build ./reconx
 #   make install DESTDIR=… PREFIX=/usr
 #   make WEBP=1               decode WebP pictures with libwebp
 #
@@ -8,8 +8,8 @@
 
 PREFIX     ?= /usr/local
 BINDIR     ?= $(PREFIX)/bin
-DATADIR    ?= $(PREFIX)/share/omnisight
-DOCDIR     ?= $(PREFIX)/share/doc/omnisight
+DATADIR    ?= $(PREFIX)/share/reconx
+DOCDIR     ?= $(PREFIX)/share/doc/reconx
 APPDIR     ?= $(PREFIX)/share/applications
 ICONDIR    ?= $(PREFIX)/share/icons/hicolor/256x256/apps
 
@@ -36,7 +36,7 @@ endif
 OMNI_CXXFLAGS := -std=c++17 -Isrc -Ibuild -DOMNISIGHT_DATADIR='"$(DATADIR)"' $(VERSION_DEF) $(WEBP_DEF) $(PKG_CFLAGS) -pthread
 OMNI_LIBS     := $(PKG_LIBS) -pthread
 
-MODULES := common http anim lookup modules tools livemap satview wireview case board ticker extra library bot report update gui main platform_posix
+MODULES := common http anim lookup modules tools livemap satview wireview case board ticker extra library bot report update gui main recon platform_posix
 OBJS    := $(MODULES:%=build/%.o) build/resources.o
 
 # Rebuild when the flags change (say `make` then `make install PREFIX=/usr`): the data path is compiled in.
@@ -47,9 +47,9 @@ $(shell mkdir -p build)
 $(file > build/flags.txt,$(FLAGS_NOW))
 endif
 
-all: omnisight
+all: reconx
 
-omnisight: $(OBJS) build/flags.txt
+reconx: $(OBJS) build/flags.txt
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(OBJS) $(OMNI_LIBS)
 
 build/%.o: src/%.cpp $(wildcard src/*.hpp) build/flags.txt | build
@@ -73,21 +73,21 @@ build/resources.o: build/resources.S build/flags.txt
 build:
 	@mkdir -p build
 
-install: omnisight
+install: reconx
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(DATADIR)/data $(DESTDIR)$(DOCDIR) $(DESTDIR)$(APPDIR) $(DESTDIR)$(ICONDIR)
-	install -m 0755 omnisight $(DESTDIR)$(BINDIR)/omnisight
+	install -m 0755 reconx $(DESTDIR)$(BINDIR)/reconx
 	cp -R data/sherlock data/maigret data/consensus $(DESTDIR)$(DATADIR)/data/
 	install -m 0644 data/tools.json data/source_README.md $(DESTDIR)$(DATADIR)/data/
 	install -m 0755 install.sh $(DESTDIR)$(DATADIR)/install.sh
 	install -m 0644 README.md $(DESTDIR)$(DOCDIR)/
-	install -m 0644 linux/omnisight.desktop $(DESTDIR)$(APPDIR)/omnisight.desktop
-	install -m 0644 linux/omnisight.png $(DESTDIR)$(ICONDIR)/omnisight.png
+	install -m 0644 linux/reconx.desktop $(DESTDIR)$(APPDIR)/reconx.desktop
+	install -m 0644 linux/reconx.png $(DESTDIR)$(ICONDIR)/reconx.png
 
 uninstall:
-	rm -f $(DESTDIR)$(BINDIR)/omnisight $(DESTDIR)$(APPDIR)/omnisight.desktop $(DESTDIR)$(ICONDIR)/omnisight.png
+	rm -f $(DESTDIR)$(BINDIR)/reconx $(DESTDIR)$(APPDIR)/reconx.desktop $(DESTDIR)$(ICONDIR)/reconx.png
 	rm -rf $(DESTDIR)$(DATADIR) $(DESTDIR)$(DOCDIR)
 
 clean:
-	rm -rf build omnisight
+	rm -rf build reconx omnisight
 
 .PHONY: all install uninstall clean
