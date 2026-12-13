@@ -776,9 +776,14 @@ ResultPtr discord(const std::string& in, const Opt&) {
             if (r.ok()) { u = r.js(); source = "bot"; }
             else if (r.status == 401) res->note("The Discord bot token in Settings was refused (401). Showing what the ID itself tells.", WARN);
         }
-        if (source == "id") {   // a public lookup service, as a fallback
-            json p = http::get_json("https://discordlookup.mesalytic.moe/v1/user/" + t, 8);
+        if (source == "id") {   // public lookup services, asked together; the first one that knows the user wins
+            auto mesa = std::async(std::launch::async, [&] { return http::get_json("https://discordlookup.mesalytic.moe/v1/user/" + t, 8); });
+            auto japi = std::async(std::launch::async, [&] { return http::get_json("https://japi.rest/discord/v1/user/" + t, 8); });
+            auto lany = std::async(std::launch::async, [&] { return http::get_json("https://api.lanyard.rest/v1/users/" + t, 8); });
+            json p = mesa.get(), j2 = japi.get(), l = lany.get();
             if (p.is_object() && !js(p, "username").empty()) { u = p; source = "public"; }
+            else if (jo(j2, "data").is_object() && !js(j2["data"], "username").empty()) { u = j2["data"]; source = "bot"; }   // raw Discord user object
+            else if (jo(jo(l, "data"), "discord_user").is_object() && !js(l["data"]["discord_user"], "username").empty()) { u = l["data"]["discord_user"]; source = "bot"; }
         }
     }
     std::string username = js(u, "username"), gname = js(u, "global_name");
