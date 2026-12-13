@@ -1561,6 +1561,101 @@ ResultPtr facebook(const std::string& in, const Opt&) {
     return res;
 }
 
+// TikTok comments for the app (GET /api/tiktok?op=user|videos|comments|replies). TikTok has no way to
+// list everything one account has commented, so the app pages through videos and their comments here
+// and filters on its side: comments on the account's own videos, or its comments on another creator's.
+namespace {
+std::mutex g_ttmx;
+std::map<std::string, json> g_ttusers;
+json tt_get(const std::string& path) {
+    for (int tries = 0; tries < 2; tries++) {
+        http::Resp r = http::get("https://www.tiktok.com/api/" + path + (path.find('?') == npos ? "?" : "&") + "aid=1988&app_language=en", 15, 8'000'000, BROWSER);
+        if (r.ok() && !r.body.empty()) { json j = json::parse(r.body, nullptr, false); if (j.is_object()) return j; }
+    }
+    return json();
+}
+std::string tt_img(const json& o) {
+    const json& l = jo(o, "url_list");
+    return l.is_array() && !l.empty() && l[0].is_string() ? l[0].get<std::string>() : std::string();
+}
+long long jll(const json& o, const char* k) {
+    if (!o.is_object() || !o.contains(k)) return 0;
+    const json& v = o[k];
+    if (v.is_number()) return v.get<long long>();
+    if (v.is_string()) return atoll(v.get<std::string>().c_str());
+    return 0;
+}
+json tt_user(const std::string& name) {
+    std::string t = str::lower(clean_handle(name));
+    {
+        std::lock_guard<std::mutex> g(g_ttmx);
+        auto it = g_ttusers.find(t);
+        if (it != g_ttusers.end()) return it->second;
+    }
+    http::Resp r = http::get("https://www.tiktok.com/@" + q(t) + "?lang=en", 20, 3'000'000, BROWSER);
+    json j;
+    size_t a0 = r.body.find("id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\"");
+    size_t a1 = a0 == npos ? npos : r.body.find('>', a0);
+    size_t a2 = a1 == npos ? npos : r.body.find("</script>", a1);
+    if (a2 != npos) j = json::parse(r.body.substr(a1 + 1, a2 - a1 - 1), nullptr, false);
+    const json& ui = jo(jo(jo(j, "__DEFAULT_SCOPE__"), "webapp.user-detail"), "userInfo");
+    const json& u = jo(ui, "user");
+    if (!u.is_object() || js(u, "secUid").empty()) return json{{"error", "TikTok did not show @" + t + " (no such account, private, or TikTok is busy)."}};
+    const json& st = jo(ui, "stats");
+    json out = {{"secUid", js(u, "secUid")}, {"uid", js(u, "id")}, {"unique_id", js(u, "uniqueId")}, {"nickname", js(u, "nickname")},
+                {"avatar", js(u, "avatarThumb")}, {"videos", jll(st, "videoCount")}, {"private", u.value("privateAccount", false)}};
+    std::lock_guard<std::mutex> g(g_ttmx);
+    g_ttusers[t] = out;
+    return out;
+}
+json tt_comment(const json& c) {
+    const json& u = jo(c, "user");
+    return json{{"cid", js(c, "cid")}, {"text", js(c, "text")}, {"time", jll(c, "create_time")}, {"likes", jll(c, "digg_count")},
+                {"replies", jll(c, "reply_comment_total")}, {"video", js(c, "aweme_id")}, {"reply_to", js(c, "reply_id")},
+                {"uid", js(u, "uid")}, {"user", js(u, "unique_id")}, {"nick", js(u, "nickname")}, {"avatar", tt_img(jo(u, "avatar_thumb"))},
+                {"pinned", jll(c, "stick_position") > 0}, {"liked_by_author", c.value("is_author_digged", false)}};
+}
+}  // namespace
+
+json tiktok_api(const std::map<std::string, std::string>& qm) {
+    auto get = [&](const char* k) { auto it = qm.find(k); return it == qm.end() ? std::string() : it->second; };
+    std::string op = get("op");
+    auto digits = [](const std::string& s) { return !s.empty() && s.size() < 40 && str::is_digits(s); };
+    if (op == "user") return tt_user(get("user"));
+    if (op == "videos") {
+        json u = tt_user(get("user"));
+        if (u.contains("error")) return u;
+        std::string cursor = digits(get("cursor")) ? get("cursor") : "0";
+        json j = tt_get("creator/item_list/?count=15&type=1&cursor=" + cursor + "&secUid=" + http::q(js(u, "secUid")));
+        if (!j.is_object() || !j.contains("itemList")) return json{{"error", "TikTok did not list the videos. Try again in a minute."}, {"user", u}};
+        json vids = json::array();
+        long long last = 0;
+        for (auto& it : j["itemList"]) {
+            if (!it.is_object()) continue;
+            const json& s2 = jo(it, "stats");
+            const json& v = jo(it, "video");
+            long long ct = jll(it, "createTime");
+            if (ct) last = ct;
+            vids.push_back({{"id", js(it, "id")}, {"desc", js(it, "desc")}, {"time", ct}, {"cover", js(v, "cover")},
+                            {"plays", jll(s2, "playCount")}, {"likes", jll(s2, "diggCount")}, {"comments", jll(s2, "commentCount")}, {"shares", jll(s2, "shareCount")}});
+        }
+        bool more = j.value("hasMorePrevious", false) && last > 0;
+        return json{{"user", u}, {"videos", vids}, {"cursor", more ? std::to_string(last * 1000) : std::string()}, {"more", more}};
+    }
+    if (op == "comments" || op == "replies") {
+        std::string vid = get("video"), cid = get("comment"), cursor = digits(get("cursor")) ? get("cursor") : "0";
+        if (!digits(vid) || (op == "replies" && !digits(cid))) return json{{"error", "bad video or comment id"}};
+        json j = op == "comments" ? tt_get("comment/list/?count=50&cursor=" + cursor + "&aweme_id=" + vid)
+                                  : tt_get("comment/list/reply/?count=50&cursor=" + cursor + "&item_id=" + vid + "&comment_id=" + cid);
+        if (!j.is_object()) return json{{"error", "TikTok did not answer"}};
+        json out = json::array();
+        if (j.contains("comments") && j["comments"].is_array())
+            for (auto& c : j["comments"]) if (c.is_object()) out.push_back(tt_comment(c));
+        return json{{"comments", out}, {"cursor", std::to_string(jll(j, "cursor"))}, {"more", jll(j, "has_more") != 0}, {"total", jll(j, "total")}};
+    }
+    return json{{"error", "unknown op"}};
+}
+
 // One entry point for all of them: "tiktok:name", "roblox:name", … (the app picks the platform from a list)
 ResultPtr platforms(const std::string& in, const Opt& o) {
     std::string t = str::trim(unquote(in));

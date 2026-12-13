@@ -954,6 +954,102 @@ img,a,svg{-webkit-user-drag:none}
 @keyframes gvF{0%,70%{opacity:1}100%{opacity:0}}
 .ge-tip{position:absolute;pointer-events:none;padding:5px 9px;border-radius:7px;background:#000d;border:1px solid #2c3444;font-size:12px;white-space:nowrap;display:none;transform:translate(12px,-50%)}
 .island{cursor:pointer}
+
+/* ══ 4.2: smoother motion ══════════════════════════════════════════════ */
+:root{--ease:cubic-bezier(.22,1,.36,1);--spring:cubic-bezier(.34,1.4,.64,1)}
+html{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+#view{scrollbar-gutter:stable;overscroll-behavior:contain}
+/* page changes: only opacity and transform (the old blur was costly and stuttered on big pages) */
+.page{animation:pg42 .42s var(--ease) both!important;will-change:opacity,transform}
+@keyframes pg42{from{opacity:0;transform:translate3d(0,10px,0)}to{opacity:1;transform:none}}
+::view-transition-old(root),::view-transition-new(root){animation:none}
+::view-transition-old(rxpage){animation:vtOut .16s ease-in both}
+::view-transition-new(rxpage){animation:none}
+@keyframes vtOut{to{opacity:0;transform:translate3d(0,-6px,0)}}
+#page{view-transition-name:rxpage}
+/* results and tiles arrive one after another */
+.results>*,.grid.tiles>*,.stk>*,.pf-rows>*,.ttc-list>*{animation:rise42 .5s var(--ease) both}
+.results>*:nth-child(2),.grid.tiles>*:nth-child(2),.ttc-list>*:nth-child(2){animation-delay:.04s}
+.results>*:nth-child(3),.grid.tiles>*:nth-child(3),.ttc-list>*:nth-child(3){animation-delay:.08s}
+.results>*:nth-child(4),.grid.tiles>*:nth-child(4),.ttc-list>*:nth-child(4){animation-delay:.12s}
+.results>*:nth-child(5),.grid.tiles>*:nth-child(5),.ttc-list>*:nth-child(5){animation-delay:.16s}
+.results>*:nth-child(6),.grid.tiles>*:nth-child(6),.ttc-list>*:nth-child(6){animation-delay:.2s}
+.results>*:nth-child(n+7),.grid.tiles>*:nth-child(n+7),.ttc-list>*:nth-child(n+7){animation-delay:.24s}
+@keyframes rise42{from{opacity:0;transform:translate3d(0,12px,0) scale(.99)}to{opacity:1;transform:none}}
+/* one feel for everything you can press */
+.btn,.iconbtn,.tag,.navi,.pfbtn,.ge-layers button,.gv-top button,.links button,.ttc-tabs button{transition:transform .22s var(--spring),background-color .18s var(--ease),border-color .18s var(--ease),color .18s var(--ease),box-shadow .25s var(--ease),opacity .18s}
+.btn:active,.iconbtn:active,.tag:active,.pfbtn:active,.ge-layers button:active,.gv-top button:active,.links button:active,.ttc-tabs button:active{transform:scale(.96)}
+.card{transition:border-color .25s var(--ease),box-shadow .3s var(--ease),transform .3s var(--ease)}
+.grid.tiles>*:hover{transform:translate3d(0,-2px,0)}
+.navi{transition:background-color .18s var(--ease),color .18s var(--ease)}
+#sbInd{transition:transform .38s var(--spring),height .3s var(--ease),opacity .2s!important}
+img{transition:opacity .3s var(--ease)}
+#page img{animation:imgin .45s var(--ease) both}
+@keyframes imgin{from{opacity:0}to{opacity:1}}
+/* pop-ups open with a little spring and close with a quick fade */
+.modal-bg.on{animation:bgin .22s ease both!important}
+.modal-bg.on>*{animation:mdin .34s var(--spring) both}
+.modal-bg.out{display:grid!important;animation:bgout .16s ease both!important}
+.modal-bg.out>*{animation:mdout .16s ease both}
+@keyframes bgin{from{opacity:0}to{opacity:1}}
+@keyframes bgout{to{opacity:0}}
+@keyframes mdin{from{opacity:0;transform:translate3d(0,10px,0) scale(.97)}to{opacity:1;transform:none}}
+@keyframes mdout{to{opacity:0;transform:scale(.98)}}
+#toast{transition:transform .35s var(--spring),opacity .25s var(--ease)!important}
+.island{transition:width .35s var(--spring),background-color .25s,box-shadow .25s,transform .2s var(--spring)}
+.island:active{transform:scale(.97)}
+#ge.on{animation:geIn42 .35s var(--ease)}
+@keyframes geIn42{from{opacity:0;transform:scale(1.015)}to{opacity:1;transform:none}}
+.ge-info.on{animation:slideL .3s var(--ease)}
+@keyframes slideL{from{opacity:0;transform:translate3d(14px,0,0)}to{opacity:1;transform:none}}
+#geView.on{animation:geIn42 .28s var(--ease)}
+
+/* ══ TikTok: comments ══════════════════════════════════════════════════ */
+.ttc{margin-top:16px;padding:0;overflow:hidden}
+.ttc-h{display:flex;align-items:center;gap:12px;padding:16px 18px 0}
+.ttc-h h3{font-size:15px;margin:0}
+.ttc-h small{color:var(--faint);font-size:12px}
+.ttc-tabs{display:flex;gap:4px;margin-left:auto;padding:3px;border-radius:11px;background:#0d0d0d;border:1px solid #1e1e1e}
+.ttc-tabs button{height:30px;padding:0 12px;border-radius:8px;border:0;background:none;color:var(--dim);font-weight:600;font-size:12.5px;cursor:pointer}
+.ttc-tabs button.on{background:#1d1d1d;color:#fff;box-shadow:0 1px 0 #ffffff10 inset}
+.ttc-body{padding:14px 18px 18px}
+.ttc-vids{display:flex;gap:10px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x proximity}
+.ttc-vid{flex:0 0 128px;scroll-snap-align:start;border-radius:12px;overflow:hidden;border:1px solid #1f1f1f;background:#0c0c0c;cursor:pointer;position:relative;transition:transform .25s var(--spring),border-color .2s}
+.ttc-vid:hover{transform:translate3d(0,-3px,0);border-color:#333}
+.ttc-vid.on{border-color:#fe2c55;box-shadow:0 0 0 1px #fe2c55}
+.ttc-vid img{display:block;width:100%;height:170px;object-fit:cover;background:#111}
+.ttc-vid div{position:absolute;left:0;right:0;bottom:0;padding:18px 7px 6px;background:linear-gradient(#0000,#000d);font-size:11px;display:flex;gap:8px;color:#e5e7eb}
+.ttc-vid div b{font-weight:600}
+.ttc-cap{height:170px;margin:0;padding:10px 9px 30px;font-size:11.5px;line-height:1.4;color:#cbd5e1;overflow:hidden;background:linear-gradient(160deg,#25f4ee1a,#fe2c551f),#111;display:-webkit-box;-webkit-line-clamp:7;max-height:170px;box-sizing:border-box;-webkit-box-orient:vertical}
+.ttc-av{width:34px;height:34px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;background:linear-gradient(135deg,#25f4ee55,#fe2c5555);font-weight:700;font-size:14px}
+.ttc-more{flex:0 0 90px;display:grid;place-items:center;border-radius:12px;border:1px dashed #2a2a2a;color:var(--dim);cursor:pointer;font-size:12px}
+.ttc-bar{display:flex;align-items:center;gap:10px;margin:14px 0 10px;flex-wrap:wrap}
+.ttc-bar input,.ttc-bar select{height:36px;border-radius:10px;border:1px solid #232323;background:#0c0c0c;color:#fff;padding:0 11px;font-size:13px;outline:0}
+.ttc-bar input:focus{border-color:#3a3a3a}
+.ttc-bar .grow{flex:1;min-width:160px}
+.ttc-bar label{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:12.5px}
+.ttc-list{display:flex;flex-direction:column;gap:2px}
+.ttc-c{display:flex;gap:11px;padding:10px;border-radius:12px;transition:background-color .15s}
+.ttc-c:hover{background:#ffffff06}
+.ttc-c img{width:34px;height:34px;border-radius:50%;flex:0 0 auto;background:#1a1a1a;object-fit:cover}
+.ttc-c .who{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:12.5px}
+.ttc-c .who b{font-weight:600}
+.ttc-c .who span{color:var(--faint)}
+.ttc-c .who .mono{cursor:pointer}
+.ttc-c .who .mono:hover{color:#fff}
+.ttc-c .txt{margin-top:3px;font-size:13.5px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.ttc-c .meta{display:flex;gap:14px;margin-top:5px;font-size:11.5px;color:var(--faint)}
+.ttc-c .meta a{color:var(--faint);cursor:pointer}
+.ttc-c .meta a:hover{color:#fff}
+.ttc-c.self{background:#fe2c550d;box-shadow:inset 2px 0 0 #fe2c55}
+.ttc-badge{font-size:10px;font-weight:700;letter-spacing:.06em;padding:1px 6px;border-radius:5px;background:#fe2c5522;color:#ff8fa5}
+.ttc-prog{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:#0c0c0c;border:1px solid #1d1d1d;margin-bottom:12px;font-size:12.5px;color:var(--dim)}
+.ttc-prog .bar{flex:1;height:4px;border-radius:4px;background:#1c1c1c;overflow:hidden}
+.ttc-prog .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#25f4ee,#fe2c55);border-radius:4px;transition:width .4s var(--ease)}
+.ttc-prog b{color:#fff;font-weight:600}
+.ttc-note{font-size:12px;color:var(--faint);line-height:1.5;margin-top:10px}
+.spin{display:inline-block;width:13px;height:13px;border:2px solid #333;border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px}
+.ttc-empty{padding:26px 10px;text-align:center;color:var(--faint);font-size:13px}
 </style>
 </head>
 <body>
@@ -2561,6 +2657,8 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "TikTok comments: under a TikTok profile, read every comment on their videos (their own replies marked), or search a creator's videos for comments they wrote there.",
+      "Smoother everywhere: lighter page changes, results that slide in one after another, springy buttons and pop-ups, and a God's Eye map that glides, zooms smoothly and flies to places.",
       "Cameras in God's Eye View open full screen: click the picture (or double-click a camera on the map). The view refreshes every 5 seconds, and the arrow keys step through the nearest cameras.",
       "God's Eye View now opens inside ReconX, full screen: every aircraft broadcasting worldwide, military jets, every active satellite moving live, earthquakes, natural events, ships, and thousands of official public traffic and weather cameras with live pictures. Press Esc to leave.",
       "Add a free Windy key in Settings to also see public webcams around the world when you zoom in.",
@@ -2614,7 +2712,7 @@ function geOpen(target) {
     setInterval(() => geLoad("quakes"), 300000), setInterval(() => geLoad("events"), 900000), setInterval(geClock, 1000)];
   geClock();
   if (target && target.trim()) geFind(target.trim());
-  cancelAnimationFrame(GE.raf); const loop = () => { geDraw(); GE.raf = requestAnimationFrame(loop); }; loop();
+  cancelAnimationFrame(GE.raf); const loop = () => { geStep(); geDraw(); GE.raf = requestAnimationFrame(loop); }; loop();
 }
 function geClose() {
   $("#ge")?.classList.remove("on"); document.body.classList.remove("ge-open");
@@ -2680,26 +2778,45 @@ function geWire() {
     if ($("#geView.on")) { if (e.key === "Escape") geViewClose(); else if (e.key === "ArrowRight") geViewStep(1); else if (e.key === "ArrowLeft") geViewStep(-1); else return; e.preventDefault(); e.stopPropagation(); return; }
     if (e.key === "Escape" && $("#ge.on")) geClose(); }, true);
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && $("#ge.on")) geResize(); });
-  c.onpointerdown = e => { drag = {x: e.clientX, y: e.clientY, cx: geX(GE.lon), cy: geY(GE.lat)}; moved = false; c.setPointerCapture(e.pointerId); c.classList.add("drag"); };
+  c.onpointerdown = e => { GE.fly = null; GE.vel = null; GE.zt = null; drag = {x: e.clientX, y: e.clientY, cx: geX(GE.lon), cy: geY(GE.lat), t: performance.now(), px: e.clientX, py: e.clientY, vx: 0, vy: 0}; moved = false; c.setPointerCapture(e.pointerId); c.classList.add("drag"); };
   c.onpointermove = e => {
     if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
-      const W = geW(); GE.lon = ((drag.cx - dx) / W * 360 + 540) % 360 - 180; GE.lat = Math.max(-80, Math.min(80, geLat(drag.cy - dy))); return; }
+      const W = geW(); GE.lon = ((drag.cx - dx) / W * 360 + 540) % 360 - 180; GE.lat = Math.max(-80, Math.min(80, geLat(drag.cy - dy)));
+      const now = performance.now(), dt = Math.max(1, now - drag.t); drag.vx = drag.vx * .5 + (e.clientX - drag.px) / dt * 8; drag.vy = drag.vy * .5 + (e.clientY - drag.py) / dt * 8;
+      drag.t = now; drag.px = e.clientX; drag.py = e.clientY; return; }
     const h = geHit(e.offsetX, e.offsetY), tip = $("#geTip");
     if (h) { tip.style.display = "block"; tip.style.left = e.offsetX + "px"; tip.style.top = e.offsetY + "px"; tip.textContent = h.label; c.style.cursor = "pointer"; }
     else { tip.style.display = "none"; c.style.cursor = ""; }
   };
   c.onpointerup = e => { c.classList.remove("drag"); if (drag && !moved) { const h = geHit(e.offsetX, e.offsetY); geSelect(h); }
-    if (drag && moved) geMoved(); drag = null; };
+    if (drag && moved) { if (performance.now() - drag.t < 80 && Math.hypot(drag.vx, drag.vy) > 2) GE.vel = [drag.vx, drag.vy]; geMoved(); } drag = null; };
   c.ondblclick = e => { const h = geHit(e.offsetX, e.offsetY); if (h && h.k === "cams") { geSelect(h); geViewOpen(); } };
-  c.onwheel = e => { e.preventDefault(); const r = c.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-    const v = geView(), wx = v.cx - v.w / 2 + mx, wy = v.cy - v.h / 2 + my, W0 = geW();
-    GE.z = Math.max(1.6, Math.min(17, GE.z + (e.deltaY < 0 ? .35 : -.35))); const k = geW() / W0;
-    const ncx = wx * k - (mx - v.w / 2), ncy = wy * k - (my - v.h / 2);
-    GE.lon = (ncx / geW() * 360 + 540) % 360 - 180; GE.lat = Math.max(-80, Math.min(80, geLat(ncy))); geMoved(); };
+  c.onwheel = e => { e.preventDefault(); const r = c.getBoundingClientRect();
+    GE.fly = null; GE.vel = null;
+    const step = Math.max(-.9, Math.min(.9, -e.deltaY * (e.deltaMode === 1 ? .05 : .0022)));
+    GE.zt = Math.max(1.6, Math.min(17, (GE.zt ?? GE.z) + step)); GE.za = [e.clientX - r.left, e.clientY - r.top]; };
 }
 let geMoveT = 0;
 function geMoved() { geFootUi(); clearTimeout(geMoveT); geMoveT = setTimeout(() => { geLoad("flights"); if (GE.layers.cams) geWebcams(); }, 700); }
-function geZoomBy(d) { GE.z = Math.max(1.6, Math.min(17, GE.z + d)); geMoved(); }
+function geZoomBy(d) { const c = $("#geMap"); GE.fly = null; GE.zt = Math.max(1.6, Math.min(17, (GE.zt ?? GE.z) + d)); GE.za = [c.clientWidth / 2, c.clientHeight / 2]; }
+// motion, once per frame: eased zoom around the pointer, glide after a drag, and fly-to
+function geStep() {
+  if (GE.fly) { const f = GE.fly, t = Math.min(1, (performance.now() - f.t0) / f.ms), e = t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    GE.z = t < 1 ? Math.max(1.6, f.z0 + (f.z1 - f.z0) * e - f.lift * Math.sin(Math.PI * t)) : f.z1;   // rises a little mid-flight
+    GE.lat = f.a0 + (f.a1 - f.a0) * e; let dl = f.o1 - f.o0; if (dl > 180) dl -= 360; if (dl < -180) dl += 360; GE.lon = ((f.o0 + dl * e) + 540) % 360 - 180;
+    if (t >= 1) { GE.fly = null; geMoved(); f.done?.(); } return; }
+  if (GE.zt != null) { const c = $("#geMap"), v = geView(), [mx, my] = GE.za, wx = v.cx - v.w / 2 + mx, wy = v.cy - v.h / 2 + my, W0 = geW();
+    let nz = GE.z + (GE.zt - GE.z) * .22; if (Math.abs(GE.zt - nz) < .002) { nz = GE.zt; GE.zt = null; }
+    GE.z = nz; const k = geW() / W0, ncx = wx * k - (mx - v.w / 2), ncy = wy * k - (my - v.h / 2);
+    GE.lon = (ncx / geW() * 360 + 540) % 360 - 180; GE.lat = Math.max(-80, Math.min(80, geLat(ncy))); if (GE.zt == null) geMoved(); else geFootUi(); }
+  if (GE.vel) { const [vx, vy] = GE.vel, W = geW(); GE.lon = ((geX(GE.lon) - vx) / W * 360 + 540) % 360 - 180; GE.lat = Math.max(-80, Math.min(80, geLat(geY(GE.lat) - vy)));
+    GE.vel = [vx * .92, vy * .92]; if (Math.hypot(vx, vy) < .2) { GE.vel = null; geMoved(); } }
+}
+function geFly(lat, lon, z, done) {
+  const dist = Math.hypot(lat - GE.lat, ((lon - GE.lon + 540) % 360) - 180);
+  GE.zt = null; GE.vel = null;
+  GE.fly = {t0: performance.now(), ms: Math.min(2200, 700 + dist * 12), a0: GE.lat, a1: lat, o0: GE.lon, o1: lon, z0: GE.z, z1: z, lift: Math.min(3, dist / 25), done};
+}
 function geResize() { const c = $("#geMap"), r = devicePixelRatio || 1; c.width = c.clientWidth * r; c.height = c.clientHeight * r; }
 
 // the base map: a world drawn here from Natural Earth (always works, even offline), with Esri's
@@ -2860,18 +2977,18 @@ function geViewStep(d) {
     const c = Math.cos(o[3] * Math.PI / 180);
     GE.viewRing = all.map(x => [x, ((x[3] - o[3]) ** 2 + ((x[4] - o[4]) * c) ** 2)]).sort((a, b) => a[1] - b[1]).slice(0, 40).map(x => x[0]); GE.viewIx = 0; }
   GE.viewIx = (GE.viewIx + d + GE.viewRing.length) % GE.viewRing.length; const n = GE.viewRing[GE.viewIx];
-  geViewShow(n); GE.lat = +n[3]; GE.lon = +n[4]; GE.sel = {k: "cams", o: n}; geMoved();
+  geViewShow(n); GE.sel = {k: "cams", o: n}; geFly(+n[3], +n[4], Math.max(GE.z, 13));
 }
 function geViewClose() { $("#geView")?.classList.remove("on"); clearInterval(GE.viewT); GE.viewRing = null; if (GE.sel && GE.sel.k === "cams") geSelect(GE.sel); }
 const geCamUrl = (u, ms = 8000) => u + (u.includes("?") ? "&" : "?") + "_=" + Math.floor(Date.now() / ms);
 async function geFind(q) {
   q = (q || "").trim(); if (!q) return; const Q = q.toUpperCase().replace(/\s+/g, "");
   for (const k of ["flights", "mil"]) { const a = (GE.data[k] || []).find(a => (a[1] || "").toUpperCase().replace(/\s+/g, "") === Q || (a[0] || "").toUpperCase() === Q || (a[8] || "").toUpperCase().replace(/-/g, "") === Q.replace(/-/g, ""));
-    if (a) { GE.lat = a[2]; GE.lon = a[3]; GE.z = Math.max(GE.z, 7); geMoved(); setTimeout(() => geSelect(GE.hits.find(h => h.o === a)), 80); return; } }
+    if (a) { geFly(a[2], a[3], Math.max(GE.z, 7), () => setTimeout(() => geSelect(GE.hits.find(h => h.o === a)), 40)); return; } }
   if (GE.sats) { const i = GE.sats.findIndex(s => s.name.toUpperCase().replace(/\s+/g, "").includes(Q) || s.id === q);
-    if (i >= 0) { const p = geSatPos(GE.sats[i], Date.now() / 1000); GE.lat = p.lat; GE.lon = p.lon; GE.z = Math.max(GE.z, 4); geMoved(); setTimeout(() => geSelect(GE.hits.find(h => h.o === GE.sats[i])), 120); return; } }
+    if (i >= 0) { const p = geSatPos(GE.sats[i], Date.now() / 1000); geFly(p.lat, p.lon, Math.max(GE.z, 4), () => setTimeout(() => geSelect(GE.hits.find(h => h.o === GE.sats[i])), 40)); return; } }
   try { const j = await api("geo?layer=geocode&q=" + encodeURIComponent(q)); if (!j.found) { toast("Could not find “" + q + "”"); return; }
-    GE.lat = j.lat; GE.lon = j.lon; GE.z = j.zoom || 10; geMoved(); toast(j.name); } catch (e) { toast(e.message); }
+    geFly(j.lat, j.lon, j.zoom || 10); toast(j.name); } catch (e) { toast(e.message); }
 }
 
 // the God's Eye and live map modules open the map here instead of a console window
@@ -2892,6 +3009,154 @@ document.getElementById("island")?.addEventListener("click", e => {
   const j = S.job; if (!j || !j.kind) return;
   go(j.kind === "breaches" ? "breaches" : "m/" + j.kind);
 });
+
+
+/* ══ 4.2: smoother page changes and pop-ups ════════════════════════════ */
+{ const _route = route;
+  route = function () {
+    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches && $("#page")?.childElementCount)
+      document.startViewTransition(() => _route());
+    else _route();
+  };
+}
+{ const _close = closeModal;
+  closeModal = function (force) {
+    const bg = $("#modalBg"); if (!bg.classList.contains("on")) return _close(force);
+    if (!force && S.job?.asking) return;
+    bg.classList.add("out"); _close(force);
+    setTimeout(() => bg.classList.remove("out"), 170);
+  };
+}
+
+/* ══ TikTok: comments ═══════════════════════════════════════════════════ */
+// TikTok can't list every comment an account has written: it only lists comments per video.
+// So ReconX pages through videos here: "On their videos" shows the comments under the account's
+// own videos (their own replies marked), "Find their comments" scans another creator's videos for
+// comments this account wrote there.
+const TT = {};
+{ const _rp = renderProfile;
+  renderProfile = function (r) {
+    const html = _rp(r), d = r.data || {};
+    if (!d.found || d.platform !== "TikTok" || !d.username) return html;
+    const u = esc(d.username);
+    return html + `<div class="card ttc" id="ttc" data-user="${u}">
+      <div class="ttc-h"><div><h3>Comments</h3><small>Public comments on TikTok, read live</small></div>
+        <div class="ttc-tabs"><button class="on" onclick="ttTab(this,'own')">On their videos</button><button onclick="ttTab(this,'find')">Find their comments</button></div></div>
+      <div class="ttc-body" id="ttcBody"><div class="ttc-empty"><span class="spin"></span> Loading @${u}'s videos…</div></div></div>`;
+  };
+}
+// the profile card is drawn as text: start the comments panel once it is in the page
+new MutationObserver(() => { const c = $("#ttc"); if (c && !c.dataset.ready) { c.dataset.ready = 1; ttInit(c.dataset.user); } })
+  .observe(document.body, {childList: true, subtree: true});
+const ttApi = (op, p) => api("tiktok?op=" + op + Object.entries(p).map(([k, v]) => "&" + k + "=" + encodeURIComponent(v)).join(""));
+const ttAgo = t => { const s = Date.now() / 1000 - t; return s < 3600 ? Math.max(1, Math.round(s / 60)) + "m ago" : s < 86400 ? Math.round(s / 3600) + "h ago" : s < 86400 * 30 ? Math.round(s / 86400) + "d ago" : new Date(t * 1000).toLocaleDateString(); };
+const ttNum = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + "K" : String(n || 0);
+async function ttInit(user) {
+  Object.assign(TT, {user, me: null, vids: [], cursor: "", more: true, sel: null, cm: [], ccur: "0", cmore: false, run: 0, tab: "own"});
+  try { TT.me = await ttApi("user", {user}); if (TT.me.error) throw new Error(TT.me.error); await ttMoreVids(); }
+  catch (e) { const b = $("#ttcBody"); if (b) b.innerHTML = `<div class="ttc-empty">${esc(e.message)}</div>`; return; }
+  ttOwn();
+}
+async function ttMoreVids() {
+  if (!TT.more) return; const j = await ttApi("videos", {user: TT.user, cursor: TT.cursor || 0});
+  if (j.error) throw new Error(j.error); TT.vids.push(...j.videos); TT.cursor = j.cursor; TT.more = j.more;
+}
+function ttTab(b, t) { $$(".ttc-tabs button").forEach(x => x.classList.toggle("on", x === b)); TT.tab = t; TT.run++; t === "own" ? ttOwn() : ttFind(); }
+function ttCm(c, ctx) {
+  const self = TT.me && c.uid === TT.me.uid;
+  return `<div class="ttc-c${self ? " self" : ""}"><img src="${esc(c.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ttc-av',textContent:${esc(JSON.stringify((Array.from((c.nick || c.user || '?').trim())[0] || '?').toUpperCase()))}}))"><div style="min-width:0;flex:1">
+    <div class="who"><b>${esc(c.nick || c.user)}</b><span class="mono" title="Look this account up" onclick="openUrl('omnisight://tiktok/${esc(c.user)}')">@${esc(c.user)}</span>
+      ${self ? `<span class="ttc-badge">${TT.tab === "own" ? "CREATOR" : "THIS ACCOUNT"}</span>` : ""}${c.pinned ? `<span class="ttc-badge" style="background:#ffffff14;color:#ddd">PINNED</span>` : ""}
+      ${c.liked_by_author ? `<span title="Liked by the creator">♥ by creator</span>` : ""}<span>${ttAgo(c.time)}</span></div>
+    <div class="txt">${esc(c.text) || "<i style='color:var(--faint)'>(sticker or photo)</i>"}</div>
+    <div class="meta"><span>♥ ${ttNum(c.likes)}</span>${c.replies ? `<span>${c.replies} replies</span>` : ""}${ctx || ""}</div></div></div>`;
+}
+
+// tab 1: the account's videos, and the comments under the one you pick
+function ttOwn() {
+  const b = $("#ttcBody"); if (!b) return;
+  b.innerHTML = TT.vids.length ? `<div class="ttc-vids" id="ttVids"></div>
+    <div class="ttc-bar"><input class="grow" id="ttFilter" placeholder="Filter these comments by word or @name…" oninput="ttDraw()">
+      <label><input type="checkbox" id="ttSelf" onchange="ttDraw()"> Only @${esc(TT.user)}'s</label><span id="ttCount" style="color:var(--faint);font-size:12px"></span></div>
+    <div class="ttc-list" id="ttList"></div><div id="ttLoadMore"></div>`
+    : `<div class="ttc-empty">@${esc(TT.user)} has no public videos${TT.me?.private ? " (the account is private)" : ""}.</div>`;
+  ttVids(); if (TT.vids.length) ttPick(TT.sel || (TT.vids.find(v => v.comments > 0) || TT.vids[0]).id);
+}
+function ttVids() {
+  const box = $("#ttVids"); if (!box) return;
+  box.innerHTML = TT.vids.map(v => `<div class="ttc-vid${v.id === TT.sel ? " on" : ""}" data-id="${v.id}" title="${esc(v.desc)}" onclick="ttPick('${v.id}')"><img src="${esc(v.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('p'),{className:'ttc-cap',textContent:${esc(JSON.stringify(v.desc || 'Video'))}}))">
+    <div><span>▶ <b>${ttNum(v.plays)}</b></span><span>💬 <b>${ttNum(v.comments)}</b></span></div></div>`).join("") +
+    (TT.more ? `<div class="ttc-more" onclick="ttMoreVids().then(ttVids).catch(e => toast(e.message))">More videos</div>` : "");
+}
+async function ttPick(id) {
+  TT.sel = id; TT.cm = []; TT.ccur = "0"; TT.cmore = true; const run = ++TT.run;
+  $$(".ttc-vid").forEach(x => x.classList.toggle("on", x.dataset.id === id));
+  const l = $("#ttList"); if (l) l.innerHTML = `<div class="ttc-empty"><span class="spin"></span> Reading comments…</div>`;
+  await ttMoreCm(run);
+}
+async function ttMoreCm(run) {
+  if (!TT.cmore) return; const m = $("#ttLoadMore"); if (m) m.innerHTML = `<div class="ttc-empty"><span class="spin"></span></div>`;
+  try { const j = await ttApi("comments", {video: TT.sel, cursor: TT.ccur}); if (run !== TT.run) return;
+    TT.cm.push(...j.comments); TT.ccur = j.cursor; TT.cmore = j.more && j.comments.length > 0; TT.ctotal = j.total; }
+  catch (e) { toast(e.message); TT.cmore = false; }
+  ttDraw();
+}
+function ttDraw() {
+  const l = $("#ttList"); if (!l) return; const f = ($("#ttFilter")?.value || "").toLowerCase().replace(/^@/, ""), only = $("#ttSelf")?.checked;
+  const v = TT.vids.find(x => x.id === TT.sel), link = `https://www.tiktok.com/@${TT.user}/video/${TT.sel}`;
+  const rows = TT.cm.filter(c => (!only || c.uid === TT.me.uid) && (!f || (c.text || "").toLowerCase().includes(f) || (c.user || "").toLowerCase().includes(f) || (c.nick || "").toLowerCase().includes(f)));
+  l.innerHTML = (v ? `<div class="ttc-note" style="margin:0 0 8px">${esc(v.desc || "(no caption)")} · ${ttAgo(v.time)} · <a style="color:#fff;cursor:pointer" onclick="openUrl('${link}')">open video ↗</a></div>` : "") +
+    (rows.length ? rows.map(c => ttCm(c)).join("") : `<div class="ttc-empty">${TT.cm.length ? "No comments match." : "No comments on this video."}</div>`);
+  $("#ttCount").textContent = `${fmt(TT.cm.length)} of ${fmt(TT.ctotal || TT.cm.length)} loaded`;
+  $("#ttLoadMore").innerHTML = TT.cmore ? `<div style="text-align:center;margin-top:10px"><button class="btn" onclick="ttMoreCm(TT.run)">Load more comments</button></div>` : "";
+}
+
+// tab 2: scan a creator's videos for comments this account wrote there
+function ttFind() {
+  const b = $("#ttcBody"); if (!b) return;
+  b.innerHTML = `<div class="ttc-bar"><input class="grow" id="ttWhere" placeholder="Creator whose videos to search, e.g. @khaby.lame" value="${esc(TT.where || "")}" onkeydown="if(event.key==='Enter')ttScan()">
+      <select id="ttNv" title="How many of their latest videos"><option value="15">15 latest videos</option><option value="30" selected>30 latest videos</option><option value="60">60 latest videos</option><option value="150">150 latest videos</option></select>
+      <select id="ttNc" title="How deep into each video's comments"><option value="500">first 500 comments each</option><option value="2000" selected>first 2,000 comments each</option><option value="20000">all comments (slow)</option></select>
+      <label title="Also open reply threads (slower)"><input type="checkbox" id="ttRep"> Replies</label>
+      <button class="btn pri" id="ttGo" onclick="ttScan()">${ic("search")} Search</button></div>
+    <div id="ttScanOut"><div class="ttc-note">TikTok has no list of every comment an account has written, so ReconX reads the comments under a creator's videos and keeps the ones written by <b>@${esc(TT.user)}</b> (matched by account ID, so it still works if they changed their username).<br>
+      Try creators they follow or interact with. Leave it empty to search @${esc(TT.user)}'s own videos for their replies.</div></div>`;
+}
+async function ttScan() {
+  const btn = $("#ttGo"); if (TT.scanning) { TT.run++; return; }
+  const where = clean_tt($("#ttWhere").value) || TT.user, nv = +$("#ttNv").value, nc = +$("#ttNc").value, rep = $("#ttRep").checked, run = ++TT.run;
+  TT.where = where === TT.user ? "" : where; TT.scanning = true; btn.innerHTML = `${ic("stop")} Stop`; btn.classList.add("hot");
+  const out = $("#ttScanOut"), st = {vids: 0, nvid: 0, cms: 0, found: []};
+  out.innerHTML = `<div class="ttc-prog"><span class="spin"></span><span id="ttSt">Finding @${esc(where)}'s videos…</span><div class="bar"><i id="ttBar"></i></div></div><div class="ttc-list" id="ttFound"></div>`;
+  const draw = () => { const s = $("#ttSt"); if (!s) return;
+    s.innerHTML = `<b>${st.vids}</b>/${st.nvid} videos · <b>${fmt(st.cms)}</b> comments read · <b style="color:#ff8fa5">${st.found.length}</b> by @${esc(TT.user)}`;
+    $("#ttBar").style.width = (st.nvid ? st.vids / st.nvid * 100 : 0) + "%"; };
+  const add = (c, v) => { if (st.found.some(x => x.cid === c.cid)) return; st.found.push(c);
+    const l = $("#ttFound"); if (l) l.insertAdjacentHTML("beforeend", ttCm(c, `<a onclick="openUrl('https://www.tiktok.com/@${esc(where)}/video/${v.id}')">on “${esc((v.desc || "a video").slice(0, 50))}” ↗</a>`)); };
+  try {
+    let vids = [], cur = 0, more = true;
+    while (more && vids.length < nv && run === TT.run) { const j = await ttApi("videos", {user: where, cursor: cur}); if (j.error) throw new Error(j.error);
+      vids.push(...j.videos); cur = j.cursor; more = j.more; st.nvid = Math.min(nv, vids.length); draw(); }
+    vids = vids.slice(0, nv); st.nvid = vids.length; draw();
+    const me = TT.me.uid;
+    const one = async v => {   // every comment page of one video, up to the depth asked
+      let c = "0", n = 0, go = true;
+      while (go && n < nc && run === TT.run) { const j = await ttApi("comments", {video: v.id, cursor: c}).catch(() => null); if (!j || j.error) break;
+        for (const x of j.comments) { if (x.uid === me) add(x, v);
+          if (rep && x.replies > 0 && run === TT.run) { let rc = "0", rg = true;
+            while (rg && run === TT.run) { const r = await ttApi("replies", {video: v.id, comment: x.cid, cursor: rc}).catch(() => null); if (!r || r.error) break;
+              for (const y of r.comments) if (y.uid === me) add(y, v); st.cms += r.comments.length; rc = r.cursor; rg = r.more && r.comments.length > 0; } } }
+        n += j.comments.length; st.cms += j.comments.length; c = j.cursor; go = j.more && j.comments.length > 0; draw(); }
+      st.vids++; draw();
+    };
+    const queue = vids.slice(); await Promise.all([0, 1, 2].map(async () => { while (queue.length && run === TT.run) await one(queue.shift()); }));
+    const s = $("#ttSt"); if (s) s.innerHTML += run === TT.run ? " · done" : " · stopped";
+    if (!st.found.length && $("#ttFound")) $("#ttFound").innerHTML = `<div class="ttc-empty">No comments by @${esc(TT.user)} in what was read. Try more videos, all comments, replies, or another creator.</div>`;
+  } catch (e) { const s = $("#ttSt"); if (s) s.textContent = e.message; }
+  TT.scanning = false; const b2 = $("#ttGo"); if (b2) { b2.innerHTML = `${ic("search")} Search`; b2.classList.remove("hot"); }
+  $(".ttc-prog .spin")?.remove();
+}
+const clean_tt = s => (s || "").trim().replace(/^https?:\/\/(www\.)?tiktok\.com\//i, "").replace(/^@/, "").replace(/[/?#].*$/, "");
 
 </script>
 </body>

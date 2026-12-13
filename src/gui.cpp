@@ -1220,6 +1220,7 @@ void handle(SOCKET s) {
         return fail(s, 403, "Only web links and files in the reports folder can be opened.");
     }
     if (api == "geo") return reply(s, mod::geo_api(r.query));
+    if (api == "tiktok") return reply(s, mod::tiktok_api(r.query));
     if (api == "pick" && r.method == "POST") return reply(s, json{{"path", pick_file(jstr(in, "mode"))}});
     if (api == "library") {
         std::lock_guard<std::mutex> g(g_libmx);

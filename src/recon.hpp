@@ -13,5 +13,6 @@ ResultPtr roblox(const std::string&, const Opt&);      // users/friends/groups A
 ResultPtr steam(const std::string&, const Opt&);       // community XML: IDs, bans, games
 ResultPtr fivem(const std::string&, const Opt&);       // Cfx.re forum account or server join code
 ResultPtr facebook(const std::string&, const Opt&);    // profile link and searches (Facebook needs sign-in)
+json tiktok_api(const std::map<std::string, std::string>& q);   // the app's TikTok comment finder
 ResultPtr platforms(const std::string&, const Opt&);   // "tiktok:name" etc.                          // every public breach, newest first (cached)
 }  // namespace mod
