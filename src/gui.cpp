@@ -640,11 +640,17 @@ bool content_rect(HWND w, RECT& out) {
     out = {cr.left - wr.left, cr.top - wr.top, cr.right - wr.left, cr.bottom - wr.top};
     return out.right - out.left > 200 && out.bottom - out.top > 150;
 }
+const int CORNER = 24;   // corner radius of the built-in frame, in pixels (the page draws the same)
+// the corner in screen pixels: the page's 24 CSS pixels grow with the display scale (125 %, 150 % …)
+int round_px(HWND w) {
+    UINT dpi = GetDpiForWindow(w);
+    return 2 * CORNER * (int)(dpi ? dpi : 96) / 96;
+}
 void clip_now(HWND w) {
     RECT c;
     if (!content_rect(w, c)) return;
     HRGN rg = g_fakemax || IsZoomed(w) ? CreateRectRgn(c.left, c.top, c.right, c.bottom)
-                                       : CreateRoundRectRgn(c.left, c.top, c.right + 1, c.bottom + 1, 18, 18);
+                                       : CreateRoundRectRgn(c.left, c.top, c.right + 1, c.bottom + 1, round_px(w), round_px(w));
     SetWindowRgn(w, rg, TRUE);   // the system owns the region from here on
     g_clip = c;
 }

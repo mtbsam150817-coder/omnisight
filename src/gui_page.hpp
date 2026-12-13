@@ -482,8 +482,10 @@ h1.ttl{font-size:32px;font-weight:750;letter-spacing:-.035em;background:linear-g
 @keyframes gridmove{to{background-position:0 44px,44px 0}}
 
 #shell{position:relative;z-index:1;height:100vh;display:flex;flex-direction:column;overflow:hidden}
-body.frameless #shell{border:1px solid #ffffff14;border-radius:18px;box-shadow:inset 0 1px 0 #ffffff0d}
-body.frameless.max #shell{border-radius:0;border-color:transparent}
+body.frameless,body.frameless #shell{border-radius:24px}
+body.frameless #shell::after{content:"";position:fixed;inset:0;border-radius:24px;box-shadow:inset 0 0 0 1px #ffffff17,inset 0 1px 0 #ffffff12;pointer-events:none;z-index:200}
+body.frameless.max,body.frameless.max #shell{border-radius:0}
+body.frameless.max #shell::after{display:none}
 
 /* title bar */
 #tb{height:var(--tb);flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px;padding:0 8px 0 14px;
@@ -555,7 +557,7 @@ kbd{font:600 10.5px/1 var(--font);padding:3px 6px;border-radius:6px;border:1px s
 .sb-ind{position:absolute;left:6px;right:6px;top:0;height:36px;border-radius:10px;background:linear-gradient(90deg,#5b8cff2b,#5b8cff0d);border:1px solid #5b8cff40;
   box-shadow:0 0 24px #5b8cff22;transition:transform .45s cubic-bezier(.3,1.25,.4,1),height .3s,opacity .2s;pointer-events:none;z-index:0}
 .sb-ind::before{content:"";position:absolute;left:-7px;top:9px;bottom:9px;width:3px;border-radius:3px;background:#8fb0ff;box-shadow:0 0 12px #5b8cff}
-.navi{position:relative;z-index:1;width:auto;height:36px;border-radius:10px;display:flex;align-items:center;gap:11px;padding:0 10px;place-items:initial;color:var(--dim);font-size:13.5px;font-weight:500;white-space:nowrap;transition:color .15s,background .15s}
+.navi{position:relative;z-index:1;width:auto;height:36px;border-radius:10px;display:flex;align-items:center;gap:11px;padding:0 10px;color:var(--dim);font-size:13.5px;font-weight:500;white-space:nowrap;transition:color .15s,background .15s}
 .navi svg,.navi .favw{width:18px!important;height:18px!important;flex:none}
 .navi svg.brand{width:19px!important;height:19px!important;border-radius:5px}
 .navi:hover{background:#ffffff08;color:var(--text)}
