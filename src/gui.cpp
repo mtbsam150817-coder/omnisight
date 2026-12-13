@@ -646,15 +646,36 @@ int round_px(HWND w) {
     UINT dpi = GetDpiForWindow(w);
     return 2 * CORNER * (int)(dpi ? dpi : 96) / 96;
 }
+// Windows 11 draws its own 1px border, rounded corners and shadow around the whole window,
+// title bar included, even when only the page is left visible. Those showed as thin lines
+// above and beside the app. Turn them off while the built-in frame is on.
+void dwm_frame(HWND w, bool own) {
+    using SetAttr = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+    static SetAttr set = [] {
+        HMODULE m = LoadLibraryW(L"dwmapi.dll");
+        return m ? (SetAttr)(void*)GetProcAddress(m, "DwmSetWindowAttribute") : nullptr;
+    }();
+    if (!set) return;
+    DWORD policy = own ? 1 : 0;                       // DWMWA_NCRENDERING_POLICY: disabled / as the style says
+    DWORD border = own ? 0xFFFFFFFE : 0xFFFFFFFF;     // DWMWA_BORDER_COLOR: none / default
+    DWORD corner = own ? 1 : 0;                       // DWMWA_WINDOW_CORNER_PREFERENCE: square / default
+    set(w, 2, &policy, sizeof policy);
+    set(w, 34, &border, sizeof border);               // Windows 11 only; older versions ignore it
+    set(w, 33, &corner, sizeof corner);
+}
 void clip_now(HWND w) {
     RECT c;
     if (!content_rect(w, c)) return;
     HRGN rg = g_fakemax || IsZoomed(w) ? CreateRectRgn(c.left, c.top, c.right, c.bottom)
                                        : CreateRoundRectRgn(c.left, c.top, c.right + 1, c.bottom + 1, round_px(w), round_px(w));
+    dwm_frame(w, true);
     SetWindowRgn(w, rg, TRUE);   // the system owns the region from here on
     g_clip = c;
 }
-void unclip(HWND w) { SetWindowRgn(w, nullptr, TRUE); }
+void unclip(HWND w) {
+    SetWindowRgn(w, nullptr, TRUE);
+    dwm_frame(w, false);
+}
 // Keeps the cut in place: the browser resets the region when the window is resized, and the page
 // area moves when it is maximised.
 void frame_watch() {
@@ -1197,7 +1218,8 @@ HANDLE open_window(const std::string& url) {
     fsx::mkdirs(profile);
     std::wstring cmd = L"\"" + br + L"\" --app=\"" + wide(url) + L"\" --user-data-dir=\"" + wide(profile) +
                        L"\" --no-first-run --no-default-browser-check --disable-sync --hide-crash-restore-bubble"
-                       L" --disable-features=msEdgeSidebarV2,msHubApps,EdgeCollections,Translate --window-size=1440,920";
+                       L" --disable-features=msEdgeSidebarV2,msHubApps,EdgeCollections,Translate --window-size=1440,920"
+                       L" --enable-gpu-rasterization --enable-zero-copy";
     STARTUPINFOW si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};

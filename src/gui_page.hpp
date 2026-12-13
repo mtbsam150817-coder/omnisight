@@ -471,15 +471,15 @@ body{background:radial-gradient(1200px 700px at 12% -10%,#16204a 0%,transparent 
 h1,h2,h3,.ttl,b{letter-spacing:-.022em}
 h1.ttl{font-size:32px;font-weight:750;letter-spacing:-.035em;background:linear-gradient(180deg,#fff 30%,#b9c6ff);-webkit-background-clip:text;background-clip:text;color:transparent}
 #bgfx{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
-#bgfx i{position:absolute;border-radius:50%;filter:blur(90px);opacity:.22;will-change:transform}
-#bgfx i:nth-child(1){width:560px;height:560px;background:#3157ff;left:-160px;top:-220px;animation:blob1 26s ease-in-out infinite}
-#bgfx i:nth-child(2){width:520px;height:520px;background:#5b8cff;right:-180px;top:35%;opacity:.14;animation:blob2 32s ease-in-out infinite}
-#bgfx i:nth-child(3){width:460px;height:460px;background:#7a5bff;left:35%;bottom:-300px;opacity:.12;animation:blob1 38s ease-in-out infinite reverse}
-#bgfx b{position:absolute;inset:0;background-image:linear-gradient(#ffffff06 1px,transparent 1px),linear-gradient(90deg,#ffffff06 1px,transparent 1px);background-size:44px 44px;
+#bgfx i{position:absolute;border-radius:50%;will-change:transform}
+#bgfx i:nth-child(1){width:900px;height:900px;background:radial-gradient(closest-side,#3157ff38,transparent);left:-360px;top:-420px;animation:blob1 26s ease-in-out infinite}
+#bgfx i:nth-child(2){width:860px;height:860px;background:radial-gradient(closest-side,#5b8cff24,transparent);right:-380px;top:25%;animation:blob2 32s ease-in-out infinite}
+#bgfx i:nth-child(3){width:800px;height:800px;background:radial-gradient(closest-side,#7a5bff1f,transparent);left:30%;bottom:-500px;animation:blob1 38s ease-in-out infinite reverse}
+#bgfx b{position:absolute;inset:-44px 0 0 -44px;will-change:transform;background-image:linear-gradient(#ffffff06 1px,transparent 1px),linear-gradient(90deg,#ffffff06 1px,transparent 1px);background-size:44px 44px;
   mask-image:radial-gradient(ellipse at 50% 0%,#000 0%,transparent 70%);-webkit-mask-image:radial-gradient(ellipse at 50% 0%,#000 0%,transparent 70%);animation:gridmove 30s linear infinite}
 @keyframes blob1{50%{transform:translate(140px,110px) scale(1.15)}}
 @keyframes blob2{50%{transform:translate(-160px,-80px) scale(.88)}}
-@keyframes gridmove{to{background-position:0 44px,44px 0}}
+@keyframes gridmove{to{transform:translate(44px,44px)}}
 
 #shell{position:relative;z-index:1;height:100vh;display:flex;flex-direction:column;overflow:hidden}
 body.frameless,body.frameless #shell{border-radius:24px}
@@ -489,7 +489,7 @@ body.frameless.max #shell::after{display:none}
 
 /* title bar */
 #tb{height:var(--tb);flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px;padding:0 8px 0 14px;
-  background:linear-gradient(180deg,#0b0d18e6,#080a12d9);backdrop-filter:blur(18px) saturate(140%);border-bottom:1px solid #ffffff0f;z-index:20;user-select:none}
+  background:linear-gradient(180deg,#0b0d18f2,#080a12ee);border-bottom:1px solid #ffffff0f;z-index:20;user-select:none}
 body.frameless #tb{cursor:default}
 .tb-l,.tb-r{display:flex;align-items:center;gap:10px;min-width:0}
 .tb-r{justify-content:flex-end;gap:6px}
@@ -544,10 +544,10 @@ body.navc #app{grid-template-columns:74px 1fr auto}
 #main{background:transparent}
 #view{background:transparent}
 #aurora{display:none!important}
-#side{background:#080a12b3;backdrop-filter:blur(18px);border-left:1px solid #ffffff0d}
+#side{background:#080a12e6;border-left:1px solid #ffffff0d}
 
 /* sidebar */
-#rail{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:12px 10px 10px;background:#070912b3;backdrop-filter:blur(18px);border-right:1px solid #ffffff0d;overflow:hidden;min-width:0}
+#rail{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:12px 10px 10px;background:#070912e6;border-right:1px solid #ffffff0d;overflow:hidden;min-width:0}
 .sb-search{display:flex;align-items:center;gap:9px;height:38px;padding:0 8px 0 11px;margin:0 2px 10px;border-radius:11px;background:#ffffff07;border:1px solid #ffffff10;color:var(--faint);cursor:pointer;transition:all .2s;flex:none}
 .sb-search:hover{border-color:#5b8cff55;background:#5b8cff0d;color:var(--dim)}
 .sb-search svg{width:16px;height:16px;flex:none}
@@ -597,7 +597,7 @@ body.navc .sec.shut .sec-b{grid-template-rows:1fr;opacity:1}
 body.navc .sess .iconbtn svg{transform:rotate(180deg)}
 
 /* glass + spotlight */
-.card{background:radial-gradient(420px circle at var(--mx,-500px) var(--my,-500px),#5b8cff14,transparent 45%),linear-gradient(180deg,#10131fcc,#0b0d17cc);border-color:#ffffff10;backdrop-filter:blur(10px)}
+.card{background:radial-gradient(420px circle at var(--mx,-500px) var(--my,-500px),#5b8cff14,transparent 45%),linear-gradient(180deg,#10131fdd,#0b0d17dd);border-color:#ffffff10}
 .card::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;pointer-events:none;opacity:0;transition:opacity .3s;
   background:radial-gradient(300px circle at var(--mx,-500px) var(--my,-500px),#8fb0ffaa,transparent 50%);
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
@@ -623,7 +623,7 @@ body.navc .sess .iconbtn svg{transform:rotate(180deg)}
 .modal{background:linear-gradient(180deg,#121628f2,#0b0e1af2);border-color:#ffffff14;box-shadow:0 40px 120px #000c,0 0 0 1px #5b8cff1a}
 .toast.on{animation:toastin .5s cubic-bezier(.2,1.5,.4,1)}
 @keyframes toastin{from{transform:translateX(-50%) translateY(30px) scale(.9);opacity:0}}
-.drawer{background:#0a0d18f2;backdrop-filter:blur(20px)}
+.drawer{background:#0a0d18f8}
 
 /* command palette */
 #pal{position:fixed;inset:0;z-index:90;display:none;align-items:flex-start;justify-content:center;padding-top:12vh;background:#03040a99;backdrop-filter:blur(6px)}
@@ -707,6 +707,7 @@ body.navc .sess .iconbtn svg{transform:rotate(180deg)}
 .gnote svg{width:14px;height:14px;flex:none}
 .modal.wide{width:min(900px,94vw);max-height:90vh;overflow:auto}
 
+.hero .dots{bottom:64px}
 @media (max-width:1100px){body:not(.navc) #app{grid-template-columns:74px 1fr}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 </style>
@@ -1203,10 +1204,10 @@ function heroCanvas(cv) {
   const N = 260, pts = [];
   for (let i = 0; i < N; i++) { const y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(1 - y * y), th = i * 2.399963; pts.push([Math.cos(th) * r, y, Math.sin(th) * r]); }
   const links = []; for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) { const d = Math.hypot(pts[i][0]-pts[j][0], pts[i][1]-pts[j][1], pts[i][2]-pts[j][2]); if (d < .27) links.push([i, j]); }
-  const pulses = []; let t0 = performance.now(), hue = HERO.hue;
+  const pulses = []; let t0 = performance.now(), hue = HERO.hue, last = t0;
   const frame = now => {
     if (!document.body.contains(cv)) return;
-    const t = (now - t0) / 1000; hue += (HERO.hue - hue) * .03;
+    const t = (now - t0) / 1000, k60 = Math.min(4, (now - last) / 16.67); last = now; hue += (HERO.hue - hue) * (1 - Math.pow(.97, k60));
     ctx.clearRect(0, 0, W, H);
     const R = Math.min(H * .62, W * .32), cx = W * .72, cy = H * .52, a = t * .12, tilt = .35;
     const proj = pts.map(p => { let x = p[0] * Math.cos(a) - p[2] * Math.sin(a), z = p[0] * Math.sin(a) + p[2] * Math.cos(a), y = p[1];
@@ -1214,12 +1215,14 @@ function heroCanvas(cv) {
     const g = ctx.createRadialGradient(cx, cy, R * .2, cx, cy, R * 1.25); g.addColorStop(0, `hsla(${hue},55%,60%,.22)`); g.addColorStop(1, "transparent");
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R * 1.25, 0, 7); ctx.fill();
     ctx.lineWidth = 1;
+    const B = 8, bands = Array.from({length: B}, () => new Path2D());
     for (const [i, j] of links) { const p = proj[i], q = proj[j]; const z = (p[2] + q[2]) / 2; if (z < -.2) continue;
-      ctx.strokeStyle = `hsla(${hue + 20},90%,${62 + z * 20}%,${.08 + (z + .2) * .3})`; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); }
+      const b = Math.min(B - 1, Math.floor((z + .2) / 1.2 * B)); bands[b].moveTo(p[0], p[1]); bands[b].lineTo(q[0], q[1]); }
+    bands.forEach((pa, b) => { const z = -.2 + (b + .5) / B * 1.2; ctx.strokeStyle = `hsla(${hue + 20},90%,${62 + z * 20}%,${.08 + (z + .2) * .3})`; ctx.stroke(pa); });
     for (const p of proj) { const z = p[2]; ctx.fillStyle = z > 0 ? `hsla(${hue + 40},100%,${70 + z * 25}%,${.35 + z * .6})` : `hsla(${hue},60%,50%,.18)`;
       ctx.beginPath(); ctx.arc(p[0], p[1], z > 0 ? 1.2 + z * 1.6 : .9, 0, 7); ctx.fill(); }
-    if (Math.random() < .08) { const L = links[(Math.random() * links.length) | 0]; pulses.push({L, s: 0}); }
-    for (let k = pulses.length - 1; k >= 0; k--) { const pu = pulses[k]; pu.s += .025; if (pu.s >= 1) { pulses.splice(k, 1); continue; }
+    if (Math.random() < .08 * k60) { const L = links[(Math.random() * links.length) | 0]; pulses.push({L, s: 0}); }
+    for (let k = pulses.length - 1; k >= 0; k--) { const pu = pulses[k]; pu.s += .025 * k60; if (pu.s >= 1) { pulses.splice(k, 1); continue; }
       const p = proj[pu.L[0]], q = proj[pu.L[1]]; if ((p[2] + q[2]) / 2 < 0) continue;
       const x = p[0] + (q[0] - p[0]) * pu.s, y = p[1] + (q[1] - p[1]) * pu.s;
       ctx.fillStyle = "#fff"; ctx.shadowColor = `hsl(${hue + 60},100%,70%)`; ctx.shadowBlur = 12; ctx.beginPath(); ctx.arc(x, y, 2, 0, 7); ctx.fill(); ctx.shadowBlur = 0; }
@@ -1516,7 +1519,7 @@ async function skin3d(el) {
   const frame = now => {
     if (!document.body.contains(el)) return;
     const dt = Math.min(.05, (now - last) / 1000); last = now;
-    if (!st.drag) { if (Math.abs(st.vel) > .05) { st.yaw += st.vel; st.vel *= .94; } else if (st.spin) st.yaw += dt * 22; }
+    if (!st.drag) { if (Math.abs(st.vel) > .05) { st.yaw += st.vel * dt * 60; st.vel *= Math.pow(.94, dt * 60); } else if (st.spin) st.yaw += dt * 22; }
     if (st.walk) st.t += dt * 6;
     const sw = st.walk ? Math.sin(st.t) : 0, bob = st.walk ? Math.abs(Math.cos(st.t)) * .5 * S : 0;
     sc.style.transform = `translateY(${18 - bob}px) scale(${st.zoom}) rotateX(${st.pitch}deg) rotateY(${st.yaw}deg)`;
@@ -1977,6 +1980,7 @@ async function pSettings(pg) {
       <div class="card setcard"><h3>Window</h3><div class="sub">How the ReconX window looks.</div>
         <div class="spread" style="margin-top:14px"><div><b style="font-size:13.5px">Built-in title bar</b><div class="sub" style="font-size:12.5px;margin:0">${WIN.native ? "ReconX draws its own top bar: drag it to move, edges to resize" : "Windows only. On this system the normal window frame is used"}</div></div>
           <label class="switch"><input type="checkbox" ${WIN.frameless ? "checked" : ""} ${WIN.native ? "" : "disabled"} onchange="setFrameless(this.checked)"><span></span></label></div>
+        <div class="spread" style="margin-top:14px"><div><b style="font-size:13.5px">Frame rate</b><div class="sub" style="font-size:12.5px;margin:0">Animations run at your screen's refresh rate</div></div><span class="kst ok" id="fpsOut">measuring…</span></div>
         <div class="spread" style="margin-top:14px"><div><b style="font-size:13.5px">Compact sidebar</b><div class="sub" style="font-size:12.5px;margin:0">Show only icons in the sidebar</div></div>
           <label class="switch"><input type="checkbox" ${document.body.classList.contains("navc") ? "checked" : ""} onchange="navCollapse()"><span></span></label></div></div>
       <div class="card setcard" id="keysCard" style="grid-column:1/-1"><div class="spread"><div><h3>API keys</h3><div class="sub">All optional. Each one unlocks more results. Click Guide for a video and a step-by-step walkthrough.</div></div>
@@ -1985,8 +1989,10 @@ async function pSettings(pg) {
       <div class="card setcard"><h3>Updates</h3>${tog("auto_update","Check for updates","Look for a new ReconX version on start (Windows)")}
         <div class="row" style="margin-top:14px"><button class="btn" onclick="upgrade()">${ic("refresh")} Check now</button></div></div>
     </div>`;
+  measureFps().then(f => { const o = $("#fpsOut"); if (o) o.textContent = f + " fps"; });
   if (S.param === "keys") setTimeout(() => $("#keysCard")?.scrollIntoView({behavior: "smooth", block: "start"}), 120);
 }
+function measureFps() { return new Promise(res => { let n = 0, t0 = 0; const f = t => { if (!t0) t0 = t; n++; if (t - t0 < 1000) requestAnimationFrame(f); else res(Math.round((n - 1) * 1000 / (t - t0))); }; requestAnimationFrame(f); }); }
 async function setS(k, v) { try { S.settings = await api("settings", {[k]: v}); toast("Saved"); if (KEYS.some(x => x[0] === k) && S.route === "settings") route(); } catch (e) { toast(e.message); } }
 async function upgrade() { try { const r = await api("upgrade", {}); toast(r.message); } catch (e) { toast(e.message); } }
 
