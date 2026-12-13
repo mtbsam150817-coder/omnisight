@@ -1136,8 +1136,14 @@ ResultPtr username(const std::string& in, const Opt& opt) {
     profile_card(*res, user, found_sites, seed_email, profile_urls, verified.size(), unverified.size(), rows.size());
 
     res->section("Profile probes");
+    std::set<std::string> shown;   // the site lists overlap ("RubyGems" and "Rubygems"): one row each
     for (auto* x : verified) {
-        res->kv(x->name, x->url + (x->source == "sherlock" ? "" : "  ·consensus"), OK, x->url, true);
+        if (!shown.insert(str::lower(x->name)).second) continue;
+        std::string url = x->url, val = x->url;
+        if (str::starts(url, "https://api.mojang.com/users/profiles/minecraft/")) url = val = "https://namemc.com/profile/" + user;
+        else if (str::lower(url).find(str::lower(user)) == std::string::npos)   // e.g. Discord: taken, but no page to link
+            val = "username is taken (no public profile page)";
+        res->kv(x->name, val, OK, url, true);
         for (auto& e : x->extra) {
             std::string k = str::lower(e.first);
             res->kv("  " + e.first, e.second, TEXT, "", k == "name" || k == "full name" || k == "location");

@@ -2621,7 +2621,9 @@ ResultPtr cve(const std::string& in, const Opt&) {
     }
     auto& cna = jo(jo(J, "containers"), "cna");
     res->section("Vulnerability");
-    if (!cna.is_object()) {
+    if (J.is_null()) {   // no answer at all: say so, rather than calling a real CVE unknown
+        res->kv("Status", "could not reach the CVE list (cve.org) right now; try again, or open the links below", WARN);
+    } else if (!cna.is_object()) {
         res->kv("Status", "not found in the CVE list (wrong ID, reserved, or not published yet)", WARN);
     } else {
         auto& meta = jo(J, "cveMetadata");

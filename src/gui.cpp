@@ -1330,6 +1330,13 @@ void handle(SOCKET s) {
         else if (what == "sat" && !arg.empty()) args = {"--sat", arg};
         else if (what == "board") args = {"--board"};
         else if (what == "wire") args = {"--wire", arg.empty() ? "live" : arg};
+        else if (str::starts(what, "run:")) {   // a module that needs a console of its own (scans, menu-driven tools)
+            static const std::set<std::string> ok = {"nmap", "holmes", "osintgram", "reconng", "image"};
+            std::string k = what.substr(4);
+            if (!ok.count(k)) return fail(s, 400, "Nothing to open.");
+            args = {"--no-intro", "--run", k};
+            if (!arg.empty()) args.push_back(arg);
+        }
         else return fail(s, 400, "Nothing to open.");
         if (!launch_console(args)) return fail(s, 500, "Could not open a terminal window.");
         return reply(s, json{{"ok", true}});

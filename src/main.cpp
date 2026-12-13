@@ -1942,7 +1942,7 @@ static bool wants_window(int argc, char** argv) {
         std::string a = argv[i];
         if (a == "--window" || a == "--gui") return true;
         if (a == "--cli" || a == "--console" || a == "--json" || a == "--selftest" || a == "--map" || a == "--sat" ||
-            a == "--wire" || a == "--board" || a == "--no-intro")
+            a == "--wire" || a == "--board" || a == "--no-intro" || a == "--run")
             console_flag = true;
     }
     if (console_flag) return false;
@@ -2043,6 +2043,8 @@ int main(int argc, char** argv) {
     }
     for (int i = 1; i < argc; i++)   // reconx.exe --board: straight onto the open case's board, then home
         if (std::string(argv[i]) == "--board") { no_intro = true; app.case_board(); }
+    for (int i = 1; i + 1 < argc; i++)   // reconx.exe --run <module> [target]: one module in this console (from the app), then home
+        if (std::string(argv[i]) == "--run") { no_intro = true; app.run(argv[i + 1], i + 2 < argc ? argv[i + 2] : ""); break; }
     if (CONF.intro && !no_intro && console_input()) anim::play([&app] { return app.stats_line(); });
     app.loop();
     out(std::string(RESET) + SHOW);
