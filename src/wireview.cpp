@@ -1,4 +1,4 @@
-// OMNISIGHT v3 — Wireshark inside the console, in OMNISIGHT's colours.
+// ReconX — Wireshark inside the console, in ReconX's colours.
 //
 // The three classic Wireshark panes (packet list, packet details, packet bytes) drawn full-screen.
 // Dissection is Wireshark's own: sharkd (shipped with Wireshark) answers JSON requests for the packet
@@ -120,7 +120,7 @@ struct Proc {
 };
 
 #else
-struct Proc {   // POSIX: its own process group, stopped with it (and when OMNISIGHT exits)
+struct Proc {   // POSIX: its own process group, stopped with it (and when ReconX exits)
     long pid = -1;
     int in_w = -1, out_r = -1;
     std::string buf;
@@ -209,7 +209,7 @@ struct Sharkd {
     }
 };
 
-// ── colours: Wireshark's colouring rules, re-tinted to OMNISIGHT's dark theme ─
+// ── colours: Wireshark's colouring rules, re-tinted to ReconX's dark theme ─
 struct Tint { RGB bg, fg; };
 RGB hsv(double h, double s, double v) {
     h = std::fmod(h, 360.0);
@@ -505,7 +505,7 @@ struct Wire {
                                  : c(fsx::basename(file), TEXT);
         std::string cnt = c(str::fmt_int((long long)n), WHITE, true) + dim(filtered ? " shown" : " packets");
         if (live && filtered) cnt += dim(" of " + str::fmt_int((long long)live_rows.size()));
-        std::string top_s = " " + acc("\xe2\x97\x89 OMNISIGHT \xc2\xb7 WIRESHARK", true) + "   " + state + "   " + cnt;
+        std::string top_s = " " + acc("\xe2\x97\x89 RECONX \xc2\xb7 WIRESHARK", true) + "   " + state + "   " + cnt;
         if (!status.empty()) top_s += "   " + c(status + "\xe2\x80\xa6", WARN);
         o += bgc(barbg) + pad(trunc_ansi(top_s, (size_t)cols), (size_t)cols) + RESET + "\r\n";
         // filter row doubles as the column header line

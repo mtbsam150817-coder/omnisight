@@ -1,6 +1,6 @@
-# OMNISIGHT Gentoo overlay
+# ReconX Gentoo overlay
 
-A small ebuild repository with `net-analyzer/omnisight`.
+A small ebuild repository with `net-analyzer/reconx`.
 
 ## Add it
 
@@ -24,7 +24,7 @@ Update it with `git -C /var/db/repos/omnisight-src pull`.
 The live ebuild has no keywords, so accept it first:
 
 ```
-echo 'net-analyzer/omnisight **' >> /etc/portage/package.accept_keywords/omnisight
-echo 'net-analyzer/omnisight webp' >> /etc/portage/package.use/omnisight
-emerge -av net-analyzer/omnisight
+echo 'net-analyzer/reconx **' >> /etc/portage/package.accept_keywords/omnisight
+echo 'net-analyzer/reconx webp' >> /etc/portage/package.use/omnisight
+emerge -av net-analyzer/reconx
 ```

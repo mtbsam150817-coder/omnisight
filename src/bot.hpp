@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — search-everything bot: one identifier in, every source, auto-pivot, one merged profile.
+// ReconX — search-everything bot: one identifier in, every source, auto-pivot, one merged profile.
 #pragma once
 #include <map>
 #include <memory>

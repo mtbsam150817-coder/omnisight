@@ -1,11 +1,11 @@
-// OMNISIGHT v2 — self-update.
+// ReconX — self-update.
 //
 // A release is described by a small JSON manifest:
-//     { "version": "2.1.0", "url": "https://…/omnisight.exe",
+//     { "version": "2.1.0", "url": "https://…/reconx.exe",
 //       "sha256": "…", "notes": "what changed" }
 //
 // The source can also be a GitHub repository as "owner/repo", in which case the latest
-// release is read from the API and the hash comes from an omnisight.exe.sha256 asset
+// release is read from the API and the hash comes from an reconx.exe.sha256 asset
 // published beside the binary.
 //
 // Two rules are never relaxed: the download must come over HTTPS, and its SHA-256 must
@@ -92,15 +92,17 @@ std::vector<int> parts(const std::string& v) {
 
 // The release file this build updates itself from.
 #ifdef _WIN32
-const char* const ASSET = "omnisight.exe";
+const char* const ASSET = "reconx.exe";
+const char* const OLD_ASSET = "reconx.exe";   // releases from before the rename
 #else
-const char* const ASSET = "omnisight-linux-x86_64";
+const char* const ASSET = "reconx-linux-x86_64";
+const char* const OLD_ASSET = "omnisight-linux-x86_64";
 #endif
 
 // Pull a release out of the GitHub API answer.
 bool from_github(const std::string& repo, Release& out, std::string& err) {
     std::vector<std::pair<std::string, std::string>> h{{"Accept", "application/vnd.github+json"},
-                                                       {"User-Agent", "OMNISIGHT-updater"}};
+                                                       {"User-Agent", "ReconX-updater"}};
     json j = http::get_json("https://api.github.com/repos/" + repo + "/releases/latest", 15, h);
     if (!j.is_object() || !j.contains("tag_name") || !j["tag_name"].is_string()) {
         err = "no release found for " + repo;
@@ -115,8 +117,8 @@ bool from_github(const std::string& repo, Release& out, std::string& err) {
             if (!a.is_object() || !a.contains("name") || !a["name"].is_string()) continue;
             if (!a.contains("browser_download_url") || !a["browser_download_url"].is_string()) continue;
             std::string name = str::lower(a["name"].get<std::string>()), link = a["browser_download_url"].get<std::string>();
-            if (name == ASSET) out.url = link;
-            if (name == std::string(ASSET) + ".sha256") sha_url = link;
+            if (name == ASSET || (name == OLD_ASSET && out.url.empty())) out.url = link;
+            if (name == std::string(ASSET) + ".sha256" || (name == std::string(OLD_ASSET) + ".sha256" && sha_url.empty())) sha_url = link;
         }
     if (out.url.empty()) {
         err = "the latest release of " + repo + " has no " + ASSET + " asset";
@@ -203,7 +205,7 @@ bool self_updatable(std::string& why) {
     size_t sl = self.find_last_of('/');
     std::string dir = sl == std::string::npos ? "." : self.substr(0, sl);
     if (access(self.c_str(), W_OK) != 0 || access(dir.c_str(), W_OK) != 0) {
-        why = "this copy is installed by your package manager, so update it there (Gentoo: emerge --sync, then emerge -u net-analyzer/omnisight)";
+        why = "this copy is installed by your package manager, so update it there (Gentoo: emerge --sync, then emerge -u net-analyzer/reconx)";
         return false;
     }
     return true;

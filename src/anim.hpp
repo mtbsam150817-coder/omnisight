@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — logo (a sakura blossom with an eye at its heart) + boot animation (the flower film).
+// ReconX — logo (a sakura blossom with an eye at its heart) + boot animation (the flower film).
 #pragma once
 #include <functional>
 #include <string>

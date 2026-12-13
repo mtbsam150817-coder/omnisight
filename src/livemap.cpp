@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — Live map: a full-screen, clickable world map in the console.
+// ReconX — Live map: a full-screen, clickable world map in the console.
 // Inspired by God's Eye View (github.com/bilawalsidhu/gods-eye-view): live public signals on one map.
 // Everything is drawn with half-block characters, two pixels per cell, in 24-bit colour.
 //
@@ -293,7 +293,7 @@ void fetch_events(Feeds& F) {
 
 void fetch_ships(Feeds& F) {
     http::Resp r = http::get("https://meri.digitraffic.fi/api/ais/v1/locations", 40, 40'000'000,
-                             {{"Digitraffic-User", "OMNISIGHT/livemap"}, {"Accept", "application/json"}});
+                             {{"Digitraffic-User", "ReconX/livemap"}, {"Accept", "application/json"}});
     json j = r.ok() ? r.js() : json();
     std::vector<Obj> v;
     double cutoff = (now_unix() - 1800) * 1000;   // positions from the last 30 minutes
@@ -863,7 +863,7 @@ struct View {
         auto tag = [&](int i, const char* k, const std::string& n, RGB col) {
             return (on[i] ? c(std::string(k), col, true) : faint(k)) + (on[i] ? c(" " + n, TEXT) : faint(" " + n)) + "  ";
         };
-        std::string top = " " + acc("\xe2\x97\x89 OMNISIGHT LIVE MAP", true) + dim("  " + std::string(clock) + " UTC  ") +
+        std::string top = " " + acc("\xe2\x97\x89 RECONX LIVE MAP", true) + dim("  " + std::string(clock) + " UTC  ") +
                           tag(0, "1\xe2\x86\x91", commas((long long)nf), {255, 214, 92}) + tag(1, "2\xe2\x86\x91", commas((long long)nm), {255, 84, 84}) +
                           tag(2, "3\xe2\x9c\xa6", commas((long long)nsat), {120, 220, 255}) + tag(3, "4\xe2\x97\x8f", commas((long long)nq), {255, 150, 60}) +
                           tag(4, "5\xe2\x96\xb2", commas((long long)ne), {255, 110, 30}) + tag(5, "6\xe2\x97\x86", commas((long long)ns), {80, 230, 200}) +
@@ -1079,7 +1079,7 @@ struct View {
                 kv("Speed", js("sog") + " kn");
                 kv("Course", js("cog") + "\xc2\xb0");
                 kv("Heading", js("heading") + "\xc2\xb0");
-                json m = http::get_json("https://meri.digitraffic.fi/api/ais/v1/vessels/" + o.id, 5, {{"Digitraffic-User", "OMNISIGHT/livemap"}});
+                json m = http::get_json("https://meri.digitraffic.fi/api/ais/v1/vessels/" + o.id, 5, {{"Digitraffic-User", "ReconX/livemap"}});
                 if (m.is_object()) {
                     std::string nm = m.value("name", "");
                     if (!nm.empty()) { sel.label = nm; }

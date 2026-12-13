@@ -1,5 +1,6 @@
-// OMNISIGHT v2 — core search modules (each merges what many single-purpose tools do).
+// ReconX — core search modules (each merges what many single-purpose tools do).
 #include "modules.hpp"
+#include "recon.hpp"
 
 #include "platform.hpp"
 #ifndef _WIN32
@@ -50,7 +51,7 @@ void Config::load() {
     I("bot_depth", bot_depth); I("bot_max", bot_max); B("bot_web", bot_web); S("scope", scope); B("nsfw", nsfw);
     I("lookup_threads", lookup_threads); S("reports", reports); B("auto_update", auto_update); S("update_url", update_url); B("shortcuts", shortcuts); B("shortcuts_made", shortcuts_made); B("arsenal_offered", arsenal_offered); B("auto_install", auto_install); B("arsenal_auto_done", arsenal_auto_done);
     S("shodan_key", shodan_key); S("censys_token", censys_token); S("mapillary_token", mapillary_token); S("hibp_key", hibp_key); S("serpapi_key", serpapi_key); S("nmap_path", nmap_path);
-    S("virustotal_key", virustotal_key); S("abuseipdb_key", abuseipdb_key); S("wigle_key", wigle_key); S("opensanctions_key", opensanctions_key);
+    S("virustotal_key", virustotal_key); S("abuseipdb_key", abuseipdb_key); S("wigle_key", wigle_key); S("opensanctions_key", opensanctions_key); S("discord_token", discord_token);
     S("tshark_path", tshark_path); S("harvester_path", harvester_path); S("spiderfoot_path", spiderfoot_path);
     S("voidaccess_path", voidaccess_path); S("netryx_path", netryx_path); S("python_path", python_path);
     if (reports.empty()) reports = fsx::join(fsx::app_dir(), "reports");
@@ -61,7 +62,7 @@ void Config::save() const {
               {"bot_depth", bot_depth}, {"bot_max", bot_max}, {"bot_web", bot_web}, {"scope", scope}, {"nsfw", nsfw},
               {"lookup_threads", lookup_threads}, {"reports", reports}, {"auto_update", auto_update}, {"update_url", update_url}, {"shortcuts", shortcuts}, {"shortcuts_made", shortcuts_made}, {"arsenal_offered", arsenal_offered}, {"auto_install", auto_install}, {"arsenal_auto_done", arsenal_auto_done},
               {"shodan_key", shodan_key}, {"censys_token", censys_token}, {"mapillary_token", mapillary_token}, {"hibp_key", hibp_key}, {"serpapi_key", serpapi_key}, {"nmap_path", nmap_path},
-              {"virustotal_key", virustotal_key}, {"abuseipdb_key", abuseipdb_key}, {"wigle_key", wigle_key}, {"opensanctions_key", opensanctions_key},
+              {"virustotal_key", virustotal_key}, {"abuseipdb_key", abuseipdb_key}, {"wigle_key", wigle_key}, {"opensanctions_key", opensanctions_key}, {"discord_token", discord_token},
               {"tshark_path", tshark_path}, {"harvester_path", harvester_path}, {"spiderfoot_path", spiderfoot_path},
               {"voidaccess_path", voidaccess_path}, {"netryx_path", netryx_path}, {"python_path", python_path}};
     fsx::mkdirs(fsx::join(fsx::app_dir(), "data"));
@@ -181,6 +182,7 @@ json Result::to_json() const {
             out["avatar_from"] = avatar_from;
         }
     }
+    if (!data.is_null()) out["data"] = data;
     return out;
 }
 
@@ -203,7 +205,7 @@ void banner(const std::string& title, const std::string& target, const std::stri
         strftime(b, sizeof b, "%d %b %Y · %H:%M:%S", &tm);
         sub = b;
     }
-    outl(box({eye[1] + "   " + acc("OMNISIGHT", true) + dim("  ›  ") + wht(title, true),
+    outl(box({eye[1] + "   " + acc("RECONX", true) + dim("  ›  ") + wht(title, true),
               eye[2] + "   " + dim("Target  ") + wht(target, true),
               eye[3] + "   " + dim(sub)},
              w));
@@ -2883,6 +2885,10 @@ const std::vector<Module>& all() {
         {"cve", "CVE lookup", "Severity, exploited?, PoCs", cve, {"vulnerabilities", "exploits", "threat intelligence"}},
         {"favicon", "Favicon hash", "Icon → same site elsewhere", favicon, {"domain/ip", "website analyze", "iot"}},
         {"tor", "Tor relays", "IP/name → Tor relay, exit node", tor, {"tor technical", "darknet", "domain/ip"}},
+        {"breaches", "Breaches", "Email, site or password → known breaches", breaches, {"leaks", "passwords", "emails"}},
+        {"discord", "Discord ID", "User ID → created, profile, badges", discord, {"discord", "social networks"}},
+        {"minecraft", "Minecraft", "Player → UUID, skin, names", minecraft, {"gaming", "nicknames"}},
+        {"mcserver", "Minecraft server", "MOTD, logo, players, anticheat", mcserver, {"gaming", "domain/ip"}},
     };
     return M;
 }

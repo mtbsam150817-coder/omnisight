@@ -1,8 +1,13 @@
-# OMNISIGHT v3
+# ReconX
 
-An all-in-one OSINT console for Windows and Linux, opened like any other app. It is a native C++ program (a single `omnisight.exe`, no Python needed) and writes interactive HTML reports.
+<img src="linux/reconx.png" width="96" align="right" alt="ReconX logo">
 
-Type anything (a username, email, phone, domain, IP, URL, crypto wallet, file or full name) and the **search-everything bot** will:
+A beginner-friendly OSINT desktop app for Windows and Linux. It is one native C++ program
+(`reconx.exe` on Windows, `reconx` on Linux, no Python needed) with a dark, minimal
+desktop window, and it still includes the full console app it grew out of (formerly OMNISIGHT).
+
+Type anything (a username, email, phone, domain, IP, URL, crypto wallet, Discord ID,
+Minecraft name or server, file or full name) and the **search-everything bot** will:
 
 1. work out what it is,
 2. run every matching module,
@@ -11,16 +16,50 @@ Type anything (a username, email, phone, domain, IP, URL, crypto wallet, file or
 
 ## Run
 
-Double-click `omnisight.exe`. The first time, it also puts an **OMNISIGHT** icon in the Start menu
-(so you can find it with Windows search) and on the desktop; after that, open it from either one
-like any other app. It opens the OMNISIGHT console in Windows Terminal (or the classic console
-when Windows Terminal is not installed).
+Open **ReconX** from the Start menu or your desktop's app menu, or start `reconx` / `reconx.exe`.
+The first run adds the menu entry and icon.
 
 ```
-omnisight.exe              (intro animation, then the console)
-omnisight.exe --no-intro
-omnisight.exe --window     (optional: the same engine in a clickable window instead)
+reconx                  the desktop app (default)
+reconx --cli            the console app (intro animation, then the menus)
+reconx --cli --no-intro
+reconx --json <module> <target>   one search, the result as JSON on stdout
 ```
+
+On Linux the window needs a graphical session. From a plain TTY or over SSH, `reconx` starts the
+console instead. Set `RECONX_CLI=1` to always get the console.
+
+### The desktop app
+
+- **Home**: one search box that recognises what you typed, plus quick-launch tiles, a rotating
+  globe and the latest additions.
+- **Discover**: every module, grouped by category, each with examples to try.
+- **Discord ID**: a user ID gives the creation date (decoded from the snowflake), avatar, banner,
+  badges, Nitro and accent colour. An invite link gives the server's name, icon, banner, member
+  and online counts, features and inviter. Full user profiles need a Discord bot token
+  (Settings → API keys); without one you get everything the ID itself reveals.
+- **Minecraft**: a Java profile with a 3D skin preview you can tilt, head, cape, UUID and short
+  UUID, names used and username history, plus NameMC/LABY links and a skin download.
+- **Minecraft server**: the MOTD with its colours, logo, IP and port (SRV records followed),
+  version and software, players online with a sample, plugins and mods, the detected anticheat,
+  and where the server is hosted.
+- **Breaches**: which known data breaches an email address or website appears in, each with its
+  date, size, exposed data types and description, and a browsable catalogue of every known
+  breach. It also checks a password against Pwned Passwords; only the first 5 characters of its
+  SHA-1 hash are sent. ReconX shows *which* breaches, never leaked records.
+- **Cases**: investigations with a status (open, in progress, closed, archived), priority,
+  category and description. Add any result as evidence, write notes, and filter or search them.
+- **Link graph**: every finding of the session as a Maltego-style graph, with HTML report and
+  Maltego export.
+- **Tools & consoles**: open the live map, satellite view, case board, packet capture or the full
+  console, see which external tools are installed, and install all of them with one button.
+- **Settings**: speed, the bot, proxy and IP masking, API keys, reports and updates.
+
+Searching the same thing again within a few minutes (60 s for Minecraft servers) answers
+instantly from memory. The **Refresh** button runs it fresh. Live data (ships, aircraft, scans,
+captures, local files) and password checks are never cached.
+
+### The console app
 
 Typing `q` at any prompt returns to the main menu. Ctrl+C stops a running search. Type `/help` for all commands.
 Settings → **L** removes the Start menu and desktop icons, or puts them back.
@@ -57,7 +96,7 @@ Settings → **L** removes the Start menu and desktop icons, or puts them back.
 | AM | **Amass** | [OWASP Amass](https://github.com/owasp-amass/amass) maps a domain's attack surface: subdomains with their addresses from 50+ passive sources, in a 3, 10 or 30 minute run. Passive by default; DNS brute force and active mode (zone transfers, certificate grabs) are opt-in, and active mode asks you to confirm you are authorised. Also shows what changed since the last run and links an interactive D3 graph. Results stay in Amass's own database, so later runs add to them |
 | RN | **recon-ng** | Runs [recon-ng](https://github.com/lanmaster53/recon-ng) modules on a domain in its own workspace (HackerTarget, certificate transparency, mail servers and SPF ranges, ThreatMiner, PGP key servers, DNS resolve) and shows the hosts, contacts and other tables it collected. Afterwards, press `c` to keep going in the recon-ng console in that workspace, or `w` for recon-web. With no domain it opens the console |
 | GV | **Live map** | A live world map drawn in the console, inspired by God's Eye View: flights (OpenSky worldwide, adsb.lol when zoomed in), military aircraft, satellites (CelesTrak), earthquakes (USGS), natural events (NASA EONET), Baltic ships (Digitraffic AIS) and the day/night line. Drag to pan, scroll to zoom, click any object for its details and clickable links; `/` searches for a place, `g` opens Google Earth. Press `w` (or run `/godseye` and type 3) to start the full 3D [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view) app in your browser |
-| SV | **Satellite view** | Real aerial photos of any address inside the console (`/sat <place>`), with street and place names: drag to pan, scroll to zoom, click any spot to see its address. Press Space to walk at street level through Mapillary's street photos: up steps forward, down goes back, left/right turn (360° photos turn smoothly), with a small map showing where you are and which way you face. Walking needs a free Mapillary client token (mapillary.com/dashboard/developers), asked for once and kept in Settings → W. Google Earth links in results (hitta.se, the live map, geolocation) open here; `g` opens real Google Earth at the same spot, `v` Street View. Needs a terminal that can show images (sixel), such as Windows Terminal 1.22 or newer; others get a coarser block version. `omnisight.exe --sat "place"` opens it directly |
+| SV | **Satellite view** | Real aerial photos of any address inside the console (`/sat <place>`), with street and place names: drag to pan, scroll to zoom, click any spot to see its address. Press Space to walk at street level through Mapillary's street photos: up steps forward, down goes back, left/right turn (360° photos turn smoothly), with a small map showing where you are and which way you face. Walking needs a free Mapillary client token (mapillary.com/dashboard/developers), asked for once and kept in Settings → W. Google Earth links in results (hitta.se, the live map, geolocation) open here; `g` opens real Google Earth at the same spot, `v` Street View. Needs a terminal that can show images (sixel), such as Windows Terminal 1.22 or newer; others get a coarser block version. `reconx.exe --sat "place"` opens it directly |
 | M | **Maltego export** | Writes `.mtgx` (File → Open), GraphML and per-entity-type CSVs (Import → Graph from Table) |
 | L / F | Tool library | 1,900+ tools from cipher387/osint_stuff_tool_collection, with similar tools combined |
 | S | Save report | Self-contained HTML (overview, interactive force-directed link graph, filterable findings) plus JSON |
@@ -73,11 +112,11 @@ The bot never port-scans. Nmap only runs when you start it yourself and confirm 
 
 ## Optional external tools
 
-Every module works without these, using OMNISIGHT's built-in engines. Install them for the full power of each tool.
+Every module works without these, using ReconX's built-in engines. Install them for the full power of each tool.
 
-**First start:** the first time OMNISIGHT starts and recon tools are missing, it starts the full installer hidden in the background right away, while the search databases download (about 40 MB, for a copy downloaded on its own) and the intro plays. Progress shows in the status bar ("Installing tools · 7 done · SpiderFoot"), the full output goes to `data\install.log`, and the install keeps going if you close OMNISIGHT. Only Windows' own permission prompts (UAC) for the system apps appear; the Nmap + Npcap installer opens last, because Npcap's licence needs a few clicks (keep Npcap ticked). This happens once; Settings → **I** turns it off, and **I** (Tool status) → `i` runs the installer again in a window to update everything.
+**First start:** the first time ReconX starts and recon tools are missing, it starts the full installer hidden in the background right away, while the search databases download (about 40 MB, for a copy downloaded on its own) and the intro plays. Progress shows in the status bar ("Installing tools · 7 done · SpiderFoot"), the full output goes to `data\install.log`, and the install keeps going if you close ReconX. Only Windows' own permission prompts (UAC) for the system apps appear; the Nmap + Npcap installer opens last, because Npcap's licence needs a few clicks (keep Npcap ticked). This happens once; Settings → **I** turns it off, and **I** (Tool status) → `i` runs the installer again in a window to update everything.
 
-**By hand:** double-click `install.bat` (OMNISIGHT writes it next to itself the first time it runs the installer). It installs Git, Python 3.12 and 3.14, Nmap with Npcap, Wireshark and Maltego with winget. It puts theHarvester, SpiderFoot, VoidAccess, holehe, Eyes, Phunter, Mr.Holmes, Osintgram, recon-ng and Netryx into a `tools\` folder next to the app, each in its own Python environment, downloads the latest Amass release (checksum verified), and installs Node.js LTS and God's Eye View, and OMNISIGHT finds them there automatically. Run it again any time to update. Click Yes on the UAC prompts. When the Nmap installer opens, keep Npcap ticked.
+**By hand:** double-click `install.bat` (ReconX writes it next to itself the first time it runs the installer). It installs Git, Python 3.12 and 3.14, Nmap with Npcap, Wireshark and Maltego with winget. It puts theHarvester, SpiderFoot, VoidAccess, holehe, Eyes, Phunter, Mr.Holmes, Osintgram, recon-ng and Netryx into a `tools\` folder next to the app, each in its own Python environment, downloads the latest Amass release (checksum verified), and installs Node.js LTS and God's Eye View, and ReconX finds them there automatically. Run it again any time to update. Click Yes on the UAC prompts. When the Nmap installer opens, keep Npcap ticked.
 
 Press **I** in the app to see what it has detected. To install by hand instead:
 
@@ -102,12 +141,12 @@ If a tool isn't on PATH, set its location in Settings → T.
 
 ## Updates
 
-OMNISIGHT keeps itself up to date, with no setup: new copies already point at
+ReconX keeps itself up to date, with no setup: new copies already point at
 [mtbsam150817-coder/omnisight](https://github.com/mtbsam150817-coder/omnisight/releases).
 Every few hours (at most four times a day) it quietly asks its update source whether a newer
 version exists. If there is one, it downloads it, checks the
 SHA-256, and puts it in place; the status line then reads **vX.Y.Z ready — restart**, and the
-new build runs the next time OMNISIGHT is started. A search is never interrupted by this.
+new build runs the next time ReconX is started. A search is never interrupted by this.
 
 Two rules are never relaxed: the download must arrive over **HTTPS**, and its **SHA-256 must
 match** the published hash before anything replaces the installed program. A release that
@@ -122,12 +161,12 @@ Settings → **A** turns automatic updates off; Settings → **B** sets where th
 release.bat 2.1.0 "https://example.com/omnisight/" "what changed in this version"
 ```
 
-That sets the version, builds, hashes the exe, and fills `release\` with `omnisight.exe`,
-`omnisight.exe.sha256` and `update.json`. Then publish it either way:
+That sets the version, builds, hashes the exe, and fills `release\` with `reconx.exe`,
+`reconx.exe.sha256` and `update.json`. Then publish it either way:
 
 | Where | What to upload | What users set as their update source |
 |---|---|---|
-| GitHub | a release tagged `v2.1.0` with `omnisight.exe` and `omnisight.exe.sha256` attached | `owner/repo` |
+| GitHub | a release tagged `v2.1.0` with `reconx.exe` and `reconx.exe.sha256` attached | `owner/repo` |
 | Your own host | all three files to the base URL you passed | `https://example.com/omnisight/update.json` |
 
 Installed copies pick it up on their own from there — nothing else to do.
@@ -142,7 +181,7 @@ The manifest is small enough to write by hand if you prefer:
 ```json
 {
   "version": "2.1.0",
-  "url": "https://example.com/omnisight/omnisight.exe",
+  "url": "https://example.com/omnisight/reconx.exe",
   "sha256": "9f2c…",
   "notes": "hitta.se household data"
 }
@@ -160,17 +199,17 @@ The source is in `src/`. It is plain Win32: WinHTTP for HTTPS (with system certi
 
 ## Linux and Gentoo
 
-OMNISIGHT also builds as a native Linux terminal program. The Windows parts have POSIX counterparts: libcurl replaces WinHTTP, OpenSSL replaces bcrypt, and the console input layer runs on a raw tty with xterm mouse reporting. All modules, the live map, the board and the `--window` mode work the same way.
+ReconX also builds as a native Linux program. The Windows parts have POSIX counterparts: libcurl replaces WinHTTP, OpenSSL replaces bcrypt, and the console input layer runs on a raw tty with xterm mouse reporting. All modules, the live map, the board and the desktop window work the same way.
 
 ### Gentoo
 
-The repository has an ebuild overlay in `gentoo/` with a live `net-analyzer/omnisight-9999` package. See `gentoo/README.md` for how to add it. In short:
+The repository has an ebuild overlay in `gentoo/` with a live `net-analyzer/reconx-9999` package. See `gentoo/README.md` for how to add it. In short:
 
 ```
 git clone https://github.com/mtbsam150817-coder/omnisight.git /var/db/repos/omnisight-src
 printf '[omnisight]\nlocation = /var/db/repos/omnisight-src/gentoo\n' > /etc/portage/repos.conf/omnisight.conf
-echo 'net-analyzer/omnisight **' >> /etc/portage/package.accept_keywords/omnisight
-emerge -av net-analyzer/omnisight
+echo 'net-analyzer/reconx **' >> /etc/portage/package.accept_keywords/reconx
+emerge -av net-analyzer/reconx
 ```
 
 USE `webp` decodes WebP pictures with libwebp.
@@ -184,26 +223,26 @@ make                     # or: make WEBP=1
 sudo make install PREFIX=/usr
 ```
 
-You can also run `./omnisight` straight from the checkout. It then keeps its data in the checkout's `data/` folder, as on Windows.
+You can also run `./reconx` straight from the checkout. It then keeps its data in the checkout's `data/` folder, as on Windows.
 
 ### Where things live
 
-- **Program data** (cases, config, the tools the installer sets up) goes in `~/.local/share/omnisight`. Set `OMNISIGHT_HOME` to use another folder. On first run it is seeded from `/usr/share/omnisight`.
-- **Window-mode state** goes in `~/.local/state/omnisight`.
-- **The tool installer** is `install.sh`. The first-run offer and `i` in the tool status screen run it, or you can run `/usr/share/omnisight/install.sh` yourself. It installs system packages with `emerge --noreplace` through sudo (on Gentoo; elsewhere it tells you what to install), then sets up the Python tools in their own venvs under `tools/`.
+- **Program data** (cases, config, the tools the installer sets up) goes in `~/.local/share/reconx`. Set `RECONX_HOME` to use another folder (`OMNISIGHT_HOME` still works). On first run it is seeded from `/usr/share/reconx`. An existing `~/.local/share/omnisight` from an older version keeps being used.
+- **Desktop-app state** goes in `~/.local/state/reconx` (or the older `omnisight` folder if it exists).
+- **The tool installer** is `install.sh`. The first-run offer, **Install all tools** in the app and `i` in the console's tool status screen run it, or you can run `/usr/share/reconx/install.sh` yourself. It installs system packages with `emerge --noreplace` through sudo (on Gentoo; elsewhere it tells you what to install), then sets up the Python tools in their own venvs under `tools/`.
 
 ### Differences from Windows
 
-- **Self-update works the same as on Windows** for a copy you own (the release download, or a source checkout): `/upgrade` and the background check fetch `omnisight-linux-x86_64` from the latest GitHub release, verify its SHA-256 and swap it in. A copy installed by `emerge` into `/usr/bin` is left to the package manager.
+- **Self-update works the same as on Windows** for a copy you own (the release download, or a source checkout): `/upgrade` and the background check fetch `reconx-linux-x86_64` from the latest GitHub release, verify its SHA-256 and swap it in. A copy installed by `emerge` into `/usr/bin` is left to the package manager.
 - **Packet capture** needs `net-analyzer/wireshark[sharkd]`, and your user must be in the `pcap` group.
-- **`--window`** opens the page in Chromium, Chrome, Brave, Edge or Vivaldi as an app window, and falls back to your default browser through `xdg-open`.
+- **The desktop window** opens in Chromium, Chrome, Brave, Edge or Vivaldi as an app window, and falls back to your default browser through `xdg-open`.
 - **Clipboard** uses `wl-copy`/`wl-paste`, `xclip` or `xsel`, and falls back to the terminal's OSC 52.
 - **File picker** uses `zenity` or `kdialog`.
 - **Pictures** in the terminal use sixel where the terminal supports it (foot, WezTerm, xterm -ti vt340, konsole), and half-block characters elsewhere.
 
 ## Credits and licences
 
-OMNISIGHT is GPL-3.0 (see `LICENSE`). It builds on, bundles data from, or drives:
+ReconX is GPL-3.0 (see `LICENSE`). It builds on, bundles data from, or drives:
 
 - [Sherlock](https://github.com/sherlock-project/sherlock): MIT
 - [Maigret](https://github.com/soxoj/maigret): MIT (site database in `data/maigret`)
@@ -217,16 +256,16 @@ OMNISIGHT is GPL-3.0 (see `LICENSE`). It builds on, bundles data from, or drives
 - [Netryx Astra V2](https://github.com/sparkyniner/Netryx-Astra-V2-Geolocation-Tool): see its repository
 - [holehe](https://github.com/megadose/holehe), [Eyes](https://github.com/N0rz3/Eyes), [Phunter](https://github.com/N0rz3/Phunter), [Mr.Holmes](https://github.com/Lucksi/Mr.Holmes), [Osintgram](https://github.com/Datalux/Osintgram): GPL-3.0
 - [OWASP Amass](https://github.com/owasp-amass/amass): Apache-2.0
-- [recon-ng](https://github.com/lanmaster53/recon-ng): GPL-3.0. On Windows, OMNISIGHT changes two lines of its local copy (marked `OMNISIGHT-win`) so marketplace modules install; the installer undoes this before updating
-- [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view): MIT; the name is the author's trademark. OMNISIGHT launches it as a separate app; the console Live map is OMNISIGHT's own
+- [recon-ng](https://github.com/lanmaster53/recon-ng): GPL-3.0. On Windows, ReconX changes two lines of its local copy (marked `ReconX-win`) so marketplace modules install; the installer undoes this before updating
+- [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view): MIT; the name is the author's trademark. ReconX launches it as a separate app; the console Live map is ReconX's own
 - Live map data: [Natural Earth](https://www.naturalearthdata.com/) (public domain, bundled as `src/worldmap.bin`), OpenSky Network, adsb.lol (ODbL), adsbdb, CelesTrak, USGS, NASA EONET and Fintraffic Digitraffic (CC BY 4.0): public feeds, subject to their own terms
 - Street-level photos: [Mapillary](https://www.mapillary.com/) contributors, CC BY-SA 4.0 (your own free token)
 - Satellite view imagery: Esri World Imagery and Esri reference layers (Maxar, Earthstar Geographics and the GIS user community), shown with attribution
-- [GhostTrack](https://github.com/HunxByts/GhostTrack): its features are re-implemented in OMNISIGHT; no code is copied
+- [GhostTrack](https://github.com/HunxByts/GhostTrack): its features are re-implemented in ReconX; no code is copied
 - [Have I Been Pwned](https://haveibeenpwned.com/): breach data under CC BY 4.0; email searches use your own API key
 - Censys Platform API (your own token), ipwho.is, ipify, Shodan InternetDB, Hudson Rock, ransomware.live, AlienVault OTX, BigDataCloud, Photon and crt.sh: public APIs, subject to their own terms
-- [Maltego](https://www.maltego.com/): OMNISIGHT exports files for it and does not bundle it
+- [Maltego](https://www.maltego.com/): ReconX exports files for it and does not bundle it
 
-The external tools are launched as separate programs and are not shipped with OMNISIGHT.
+The external tools are launched as separate programs and are not shipped with ReconX.
 
 **Use responsibly.** Verify every finding. Only investigate and scan what you are lawfully authorised to.

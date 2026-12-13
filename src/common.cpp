@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — shared utilities implementation.
+// ReconX — shared utilities implementation.
 #include "common.hpp"
 
 #include "platform.hpp"
@@ -240,7 +240,7 @@ void enable_vt() {
     if (GetConsoleMode(h, &mode)) SetConsoleMode(h, mode | 0x0004 /*VT*/ | 0x0001);
     HANDLE hi = GetStdHandle(STD_INPUT_HANDLE);
     g_console_in = GetConsoleMode(hi, &mode) != 0;
-    SetConsoleTitleW(L"OMNISIGHT v2  ·  OSINT console");
+    SetConsoleTitleW(L"ReconX  ·  OSINT console");
     SetConsoleCtrlHandler(ctrl_handler, TRUE);
     static char buf[1 << 16];
     setvbuf(stdout, buf, _IOFBF, sizeof buf);
@@ -260,7 +260,7 @@ void enable_vt() {
     sa.sa_handler = on_sigint;   // no SA_RESTART: Ctrl+C ends a line being typed, as on Windows
     sigemptyset(&sa.sa_mask);
     sigaction(SIGINT, &sa, nullptr);
-    if (plat::stdout_is_tty()) fputs("\x1b]0;OMNISIGHT v2  \xc2\xb7  OSINT console\x07", stdout);
+    if (plat::stdout_is_tty()) fputs("\x1b]0;ReconX  \xc2\xb7  OSINT console\x07", stdout);
     static char buf[1 << 16];
     setvbuf(stdout, buf, _IOFBF, sizeof buf);
 }
@@ -1209,13 +1209,15 @@ std::string exe_dir() {
     return s == std::string::npos ? "." : p.substr(0, s);
 }
 // Where data/, tools/ and reports/ live:
-//   $OMNISIGHT_HOME when set;
+//   $RECONX_HOME (or the older $OMNISIGHT_HOME) when set;
 //   the program's own folder (or its parent) when it holds a writable data/ (a source checkout);
-//   otherwise ~/.local/share/omnisight, seeded from the packaged copy in /usr/share/omnisight.
+//   otherwise ~/.local/share/reconx (an existing ~/.local/share/omnisight is kept), seeded from the
+//   packaged copy in /usr/share/reconx.
 std::string app_dir() {
     static std::string d;
     if (!d.empty()) return d;
-    std::string h = plat::env("OMNISIGHT_HOME");
+    std::string h = plat::env("RECONX_HOME");
+    if (h.empty()) h = plat::env("OMNISIGHT_HOME");
     if (!h.empty()) {
         mkdirs(h + "/data");
         return d = h;
@@ -1223,7 +1225,8 @@ std::string app_dir() {
     std::string e = exe_dir();
     for (std::string c : {e, e.substr(0, std::max<size_t>(1, e.find_last_of('/')))})
         if (exists(c + "/data") && plat::writable_dir(c + "/data")) return d = c;
-    d = plat::data_home() + "/omnisight";
+    d = plat::data_home() + "/reconx";
+    if (!exists(d) && exists(plat::data_home() + "/omnisight/data")) d = plat::data_home() + "/omnisight";
     mkdirs(d + "/data");
     plat::copy_tree_missing(plat::system_data_dir() + "/data", d + "/data");
     return d;

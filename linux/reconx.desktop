@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=ReconX
+GenericName=OSINT Toolkit
+Comment=Beginner-friendly open-source intelligence desktop app
+Exec=reconx
+Icon=reconx
+Terminal=false
+StartupWMClass=reconx
+Categories=Network;Security;Utility;
+Keywords=osint;recon;username;whois;dns;discord;minecraft;breach;
+Actions=Console;
+
+[Desktop Action Console]
+Name=ReconX console
+Exec=reconx --cli
+Terminal=true

@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — reports: interactive HTML (graph + findings), JSON, Maltego (MTGX + CSV tables) and GraphML.
+// ReconX — reports: interactive HTML (graph + findings), JSON, Maltego (MTGX + CSV tables) and GraphML.
 #pragma once
 #include <string>
 #include <utility>

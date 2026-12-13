@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — self-update: check a release feed, verify the download, swap the exe.
+// ReconX — self-update: check a release feed, verify the download, swap the exe.
 #pragma once
 #include <string>
 

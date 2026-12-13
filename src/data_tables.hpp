@@ -1,4 +1,4 @@
-// Generated from OMNISIGHT v1 data_tables.py / sites.py — static lookup tables.
+// Generated from ReconX v1 data_tables.py / sites.py — static lookup tables.
 #pragma once
 #include <map>
 #include <set>

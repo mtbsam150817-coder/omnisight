@@ -1,4 +1,4 @@
-// OMNISIGHT v3 — live ticker for the home screen.
+// ReconX — live ticker for the home screen.
 #pragma once
 #include <string>
 #include <vector>

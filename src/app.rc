@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — icon, manifest and version details for omnisight.exe
+// ReconX — icon, manifest and version details for reconx.exe
 #include <winver.h>
 1 ICON "app.ico"
 1 24 "app.manifest"
@@ -14,10 +14,10 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "OMNISIGHT"
-      VALUE "FileDescription", "OMNISIGHT OSINT"
-      VALUE "ProductName", "OMNISIGHT"
-      VALUE "OriginalFilename", "omnisight.exe"
+      VALUE "CompanyName", "ReconX"
+      VALUE "FileDescription", "ReconX OSINT"
+      VALUE "ProductName", "ReconX"
+      VALUE "OriginalFilename", "reconx.exe"
       VALUE "LegalCopyright", "GPL-3.0"
     END
   END

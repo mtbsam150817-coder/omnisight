@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — Sherlock + Maigret + Consensus lookup engine (port of v1 consensus.py).
+// ReconX — Sherlock + Maigret + Consensus lookup engine (port of v1 consensus.py).
 #include "lookup.hpp"
 
 #include <algorithm>

@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — result model, configuration and search modules.
+// ReconX — result model, configuration and search modules.
 #pragma once
 #include <array>
 #include <functional>
@@ -43,6 +43,7 @@ struct Config {
     std::string abuseipdb_key;      // AbuseIPDB API key (threat intel, IPs)
     std::string wigle_key;          // WiGLE "API name:API token" (Wi-Fi locator)
     std::string opensanctions_key;  // OpenSanctions API key (sanctions & PEP, optional)
+    std::string discord_token;      // Discord bot token: full profiles in the Discord ID module (optional)
     std::string nmap_path, tshark_path, harvester_path, spiderfoot_path, voidaccess_path, netryx_path, python_path;
     void load();
     void save() const;
@@ -65,6 +66,7 @@ struct Result {
     std::string sec;
     std::string avatar, avatar_from;   // raw image bytes of the profile picture, for the HTML report
     std::vector<std::pair<std::string, std::string>> notes;   // (section, text): printed remarks, kept for the app
+    json data;   // a module's structured payload, for the desktop app's own views (Minecraft, Discord …)
 
     Result(std::string k, std::string t);
     void section(const std::string& name);

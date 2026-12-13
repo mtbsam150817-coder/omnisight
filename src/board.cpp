@@ -1,4 +1,4 @@
-// OMNISIGHT v3 — the case board: the open case as a living link graph, full-screen in the console.
+// ReconX — the case board: the open case as a living link graph, full-screen in the console.
 //
 // Every search in the case becomes nodes (usernames, emails, domains, IPs, people, places…) joined by
 // what links them. The layout is a force simulation, so new findings bloom out of the node they came

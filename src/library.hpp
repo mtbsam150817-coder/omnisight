@@ -1,4 +1,4 @@
-// OMNISIGHT v2 — tool library: cipher387/osint_stuff_tool_collection, deduplicated, similar tools combined.
+// ReconX — tool library: cipher387/osint_stuff_tool_collection, deduplicated, similar tools combined.
 #pragma once
 #include <string>
 #include <utility>

@@ -1,4 +1,4 @@
-// OMNISIGHT v3 — the live ticker on the home screen: real things happening right now, refreshed in
+// ReconX — the live ticker on the home screen: real things happening right now, refreshed in
 // the background (USGS earthquakes, military aircraft on adsb.lol, the ISS, CISA's newest known
 // exploited vulnerability, Stockholm weather). Nothing here waits on the network: the home screen
 // just shows whatever has arrived.
