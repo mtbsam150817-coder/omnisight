@@ -2561,9 +2561,17 @@ static http::Resp merinfo_get(const std::string& url) {
 
 // the page as lines of visible text
 static std::vector<std::string> merinfo_lines(const std::string& html) {
-    std::string s = html;
-    static const std::regex DROP(R"((<script[\s\S]*?</script>)|(<style[\s\S]*?</style>))", std::regex::icase);
-    s = std::regex_replace(s, DROP, "\n");
+    // drop scripts and styles (plain finds: std::regex overflows the stack on big pages)
+    std::string s, lo = str::lower(html);
+    for (size_t pos = 0;;) {
+        size_t a = std::min(lo.find("<script", pos), lo.find("<style", pos));
+        if (a == std::string::npos) { s += html.substr(pos); break; }
+        s += html.substr(pos, a - pos) + "\n";
+        bool scr = lo.compare(a, 7, "<script") == 0;
+        size_t b = lo.find(scr ? "</script>" : "</style>", a);
+        if (b == std::string::npos) break;
+        pos = b + (scr ? 9 : 8);
+    }
     std::string o;
     bool in = false;
     for (char ch : s) {
@@ -3058,6 +3066,12 @@ const std::vector<Module>& all() {
         {"discord", "Discord ID", "User ID → created, profile, badges", discord, {"discord", "social networks"}},
         {"minecraft", "Minecraft", "Player → UUID, skin, names", minecraft, {"gaming", "nicknames"}},
         {"mcserver", "Minecraft server", "MOTD, logo, players, anticheat", mcserver, {"gaming", "domain/ip"}},
+        {"platforms", "Platforms", "Discord, Roblox, Minecraft, TikTok, Steam, FiveM, Facebook", platforms, {"gaming", "social networks", "nicknames"}},
+        {"tiktok", "TikTok", "Username → followers, likes, created, ID", tiktok, {"social networks", "nicknames"}},
+        {"roblox", "Roblox", "Username → created, friends, groups, old names", roblox, {"gaming", "nicknames"}},
+        {"steam", "Steam", "Profile → SteamIDs, bans, games", steam, {"gaming", "nicknames"}},
+        {"fivem", "FiveM", "Cfx.re user or server code", fivem, {"gaming"}},
+        {"facebook", "Facebook", "Profile link and searches", facebook, {"social networks"}},
     };
     return M;
 }

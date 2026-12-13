@@ -769,6 +769,123 @@ img,a,svg{-webkit-user-drag:none}
 .toolrow .tlogo>svg.brand,.toolrow .tlogo>.favw{width:100%!important;height:100%!important;border-radius:9px}
 .toolrow .tlogo:has(.brand),.toolrow .tlogo:has(.favw){background:none;border:0}
 .tile .tic:has(svg.brand){background:none}
+
+/* ══ v4 ══════════════════════════════════════════════════════════════ */
+:root{--bg:#000;--bg2:#050505;--panel:#0a0a0a;--panel2:#0f0f0f;--panel3:#151515;--line:#1a1a1a;--line2:#262626;--text:#ededed;--dim:#a3a3a3;--faint:#5f5f5f}
+#rail,#side{background:#030303}
+.card{background:#0a0a0a;border-color:#1a1a1a}
+.btn{background:#111;border-color:#232323}
+.btn:hover{background:#171717;border-color:#2e2e2e}
+.input,select.input{background:#0a0a0a;border-color:#1f1f1f}
+.input:focus{border-color:#3a3a3a}
+
+/* clock: a quiet instrument panel, not a lock screen */
+.rxclock.v4{margin-top:12px;padding:14px 16px 13px;border-radius:14px;text-align:left;cursor:pointer;background:#0a0a0a;border:1px solid #1a1a1a;transition:border-color .2s}
+.rxclock.v4::before,.rxclock.v4::after{display:none}
+.rxclock.v4:hover{border-color:#2a2a2a}
+.ck-top{display:flex;justify-content:space-between;align-items:center;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#6b6b6b;font-weight:600}
+.ck-top .ck-lbl{display:flex;align-items:center;gap:7px}
+.ck-dot{width:6px;height:6px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px #22c55e1f}
+.ck-tz{font-family:var(--mono);letter-spacing:.02em;text-transform:none;font-weight:500}
+.ck-time{display:flex;align-items:baseline;gap:6px;margin-top:9px;font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.ck-time #rxTime{font-size:38px;font-weight:600;letter-spacing:-.035em;line-height:1;color:#f5f5f5}
+.ck-time .ck-sec{font-size:16px;font-weight:500;color:#6b6b6b;letter-spacing:-.01em;min-width:22px}
+.ck-time .ck-ap{font-size:12px;font-weight:600;color:#8a8a8a;margin-left:auto;align-self:center;padding:3px 7px;border:1px solid #222;border-radius:6px}
+.ck-date{margin-top:6px;font-size:12.5px;color:#a3a3a3}
+.ck-bar{margin-top:11px;height:2px;border-radius:2px;background:#1c1c1c;overflow:hidden}
+.ck-bar i{display:block;height:100%;background:linear-gradient(90deg,#ffffff55,#fff);border-radius:2px;transition:width 1s linear}
+.ck-foot{display:flex;justify-content:space-between;margin-top:9px;font-size:11px;color:#6b6b6b;font-family:var(--mono)}
+.ck-foot b{color:#a3a3a3;font-weight:500}
+
+/* cases: glass tiles over a coloured shape */
+.stk{gap:10px}
+.stk .sq{width:70px;height:70px}
+.stk .sq::before{inset:-8px -14px 12px 16px;border-radius:18px;transform:rotate(-24deg);background:linear-gradient(140deg,var(--c),color-mix(in srgb,var(--c) 55%,#000));opacity:1;filter:saturate(1.15)}
+.stk .sq::after{border-radius:17px;background:linear-gradient(150deg,#0d0d0fcc,#050506e6);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px);border:1px solid #ffffff12;box-shadow:0 12px 26px #000c,inset 0 1px 0 #ffffff0d}
+.stk:hover .sq::before{transform:rotate(-18deg) translate(3px,-3px)}
+.stk .sq b{display:none}
+.stk small{visibility:hidden;font-size:12.5px;color:#d4d4d4;white-space:nowrap}
+.stk:hover small{visibility:visible;color:#8a8a8a}
+.stk.on small{visibility:visible;color:#fff}
+.stk.on .sq::after{border:1.5px solid #ffffffd9;box-shadow:0 0 0 3px #ffffff12,0 12px 26px #000c}
+.folder .tab{background:#232427;border-color:#2c2d31}
+.folder .fbody{background:linear-gradient(170deg,#2a2b2f,#1b1c1f 60%,#17181a);border-color:#2c2d31;box-shadow:inset 0 1px 0 #ffffff12}
+.cases-empty .card.empty{background:#0a0a0b;border:1px solid #1a1a1a}
+
+/* platform picker */
+.pfsel{position:relative;flex:none;margin-left:6px}
+.pfbtn{display:flex;align-items:center;gap:8px;height:42px;padding:0 12px 0 10px;border-radius:12px;background:#111;border:1px solid #242424;cursor:pointer;font-weight:600;font-size:13.5px;white-space:nowrap;color:#eee}
+.pfbtn:hover{background:#161616}
+.pfbtn>svg:first-child{width:20px;height:20px}
+.pfbtn .chev{width:14px;height:14px;opacity:.6}
+.pfmenu{position:absolute;left:0;top:calc(100% + 8px);min-width:200px;padding:6px;border-radius:12px;background:#0b0b0b;border:1px solid #262626;box-shadow:0 20px 50px #000e;z-index:50;display:none}
+.pfmenu.on{display:block;animation:pfin .16s ease-out}
+@keyframes pfin{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.pfmenu div{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;font-size:14px;color:#a3a3a3;cursor:pointer}
+.pfmenu div svg{width:18px;height:18px}
+.pfmenu div:hover,.pfmenu div.on{background:#1a1a1a;color:#fff}
+
+/* profile card (TikTok, Roblox, Steam, FiveM, Facebook) */
+.pf{padding:8px 4px}
+.pf-head{display:flex;gap:26px;align-items:center;padding:6px 8px 26px}
+.pf-av{display:flex;flex-direction:column;align-items:center;gap:8px;flex:none}
+.pf-av .ph{width:92px;height:92px;border-radius:50%;object-fit:cover;background:#111;border:1px solid #222;display:grid;place-items:center}
+.pf-av .ph svg{width:44px;height:44px}
+.pf-av small{font-size:11.5px;font-weight:700;color:#d4d4d4}
+.pf-badge{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.12em;font-weight:700;color:#bdbdbd}
+.pf-badge i{width:7px;height:7px;border-radius:50%;background:#3f3f46}
+.pf-badge span{letter-spacing:0;font-weight:500;color:#8a8a8a;font-size:11.5px}
+.pf-head h2{font-size:28px;font-weight:700;letter-spacing:-.02em;margin:4px 0 8px}
+.pf-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:#111;border:1px solid #1e1e1e;font-size:12.5px;color:#d4d4d4}
+.pf-chip.mono{font-family:var(--mono);font-size:12px}
+.pf-chip.click{cursor:pointer}.pf-chip.click:hover{background:#181818}
+.pf-chip svg{width:12px;height:12px;opacity:.6}
+.pf-rows{border-top:1px solid #1c1c1c;margin:0 4px}
+.pf-row{display:grid;grid-template-columns:136px 1fr;align-items:center;padding:12px 4px;border-bottom:1px dashed #262626;font-size:13.5px}
+.pf-row:last-child{border-bottom:0}
+.pf-row>span{color:#a3a3a3}
+.pf-row img{width:30px;height:30px;border-radius:50%;object-fit:cover;border:1px solid #333}
+.pf-sep{height:1px;background:#262626;margin:14px 4px 20px}
+.pf-card{max-width:440px;border:1px solid #2a2a2a;border-radius:14px;background:#060606;padding:16px}
+.pf-ch{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.pf-ch>svg{width:22px;height:22px}
+.pf-ch b{font-size:14.5px}
+.pf-ch .ext{margin-left:auto;color:#8a8a8a;cursor:pointer;font-size:14px}
+.pf-ch .ext:hover{color:#fff}
+.pf-body{display:flex;gap:12px;align-items:flex-start}
+.pf-tbl{flex:1;min-width:0}
+.pf-tbl div{display:grid;grid-template-columns:102px 1fr;gap:8px;padding:8px 0;border-bottom:1px solid #1f1f1f;font-size:13px}
+.pf-tbl div:last-child{border-bottom:0}
+.pf-tbl span{color:#a3a3a3}
+.pf-tbl b{font-weight:500;color:#f2f2f2;overflow-wrap:anywhere}
+.pf-tbl b.lnk{cursor:pointer;text-decoration:underline;text-decoration-color:#ffffff40;text-underline-offset:3px}
+.pf-thumb{width:56px;height:56px;border-radius:10px;object-fit:cover;border:1px solid #333;flex:none}
+.pf-bio{margin-top:12px;padding-top:12px;border-top:1px solid #1f1f1f;font-size:13px;color:#cfcfcf;white-space:pre-wrap}
+.pf-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+
+/* minecraft: history and locator bar */
+.mc4{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:14px;padding:16px 22px 22px}
+.mc4 .card{padding:18px}
+.mc4h{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#9ca3af;font-weight:700;display:flex;align-items:center;gap:8px}
+.mc4h span{color:#6b7280;letter-spacing:0}
+.skh{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.skh canvas{width:54px;height:54px;image-rendering:pixelated;border-radius:8px;border:1px solid #2a2a2a;background:#111;padding:4px;cursor:default}
+.skh canvas.cur{border-color:#e5e5e5;box-shadow:0 0 0 2px #ffffff1f}
+.locbar{position:relative;height:4px;border-radius:4px;margin:22px 4px 0;background:linear-gradient(90deg,#e6393955,#e6e63955,#39e63955,#39e6e655,#3939e655,#e639e655,#e6393955)}
+.locbar i{position:absolute;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:2px;opacity:.55}
+.locbar b{position:absolute;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:4px;border:2px solid #000;box-shadow:0 0 0 1.5px #fff,0 0 22px var(--lc)}
+.lochex{display:flex;align-items:center;justify-content:space-between;margin-top:20px;gap:10px}
+.lochex .hex{font:700 13px var(--mono);padding:6px 10px;border-radius:6px;color:#fff;cursor:pointer}
+.lochex small{color:#8a8a8a;font-size:12px;text-align:right}
+.nh{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.nh div{display:grid;grid-template-columns:28px 1fr auto auto;gap:12px;align-items:center;padding:12px 14px;border-radius:10px;background:#060606;border:1px solid #1f1f1f}
+.nh .n{color:#7c8cff;font-weight:700;text-align:center}
+.nh b{font-size:15px;font-weight:650;overflow:hidden;text-overflow:ellipsis}
+.nh .when{font:12px var(--mono);color:#a3a3a3;display:flex;align-items:center;gap:6px}
+.nh .when svg{width:13px;height:13px;color:#f59e0b}
+.nh .ago{font:12px var(--mono);color:#6b7280;min-width:40px;text-align:right}
+.mc4 .src{display:block;margin-top:12px;color:#6b7280;font-size:12px}
+@media (max-width:1100px){.mc4{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -1051,7 +1168,7 @@ function copy(t) { (navigator.clipboard ? navigator.clipboard.writeText(t) : Pro
 const NAV = [
   {r:"home", i:"home", n:"Home"},
   {s:"Intelligence", k:"intel", items:[
-    {r:"m/discord", i:"discord", n:"Discord ID"}, {r:"m/minecraft", i:"minecraft", n:"Minecraft"}, {r:"m/mcserver", i:"mcserver", n:"MC server"},
+    {r:"m/platforms", i:"layers", n:"Platforms"}, {r:"m/minecraft", i:"minecraft", n:"Minecraft"}, {r:"m/mcserver", i:"mcserver", n:"MC server"},
     {r:"breaches", i:"shield", n:"Breaches"}, {r:"m/username", i:"user", n:"Username"}, {r:"m/email", i:"mail", n:"Email"},
     {r:"m/domain", i:"globe", n:"Domain"}, {r:"m/ip", i:"pin", n:"IP address"}]},
   {s:"Investigation", k:"inv", items:[{r:"cases", i:"folder", n:"Cases", cnt:"cases"}, {r:"graph", i:"graph", n:"Link graph"}]},
@@ -1117,7 +1234,7 @@ function side() {
   s.innerHTML = `
     <div class="me"><div class="av">${LOGO(24)}</div><div class="grow"><b>ReconX</b><small>● Online · local session</small></div>
       <button class="iconbtn" onclick="toggleSide()" title="Hide">${ic("arrow")}</button></div>
-    <div class="rxclock" id="rxClock" onclick="clockFlip()" title="Click to switch between 12- and 24-hour time"><div class="d" id="rxDate"></div><div class="t" id="rxTime"></div></div>
+    <div class="rxclock v4" id="rxClock" onclick="clockFlip()" title="Click to switch between 12- and 24-hour time"><div class="ck-top"><span class="ck-lbl"><i class="ck-dot"></i>Local time</span><span class="ck-tz" id="rxTz"></span></div><div class="ck-time"><span id="rxTime"></span><span class="ck-sec" id="rxSec"></span><span class="ck-ap" id="rxAp"></span></div><div class="ck-date" id="rxDate"></div><div class="ck-bar"><i id="rxDay"></i></div><div class="ck-foot"><span>UTC <b id="rxUtc"></b></span><span id="rxWeek"></span></div></div>
     <div class="tabs3">${tabs.map((t,i) => `<button class="${S.sideTab===i?"on":""}" title="${t[1]}" onclick="sideTab(${i})">${ic(t[0])}</button>`).join("")}</div>
     <div class="side-search">${ic("search")}<input id="sideQ" placeholder="Search" value="${esc(S.sideFilter)}" oninput="S.sideFilter=this.value;sideList()"></div>
     <div class="side-list" id="sideList"></div>`;
@@ -1262,7 +1379,7 @@ function pHome(pg) {
       <input id="homeQ" placeholder="Search anything — a username, email, domain, IP, Discord ID, Minecraft server…" onkeydown="if(event.key==='Enter')homeGo()">
       <button class="go" onclick="homeGo()" title="Search everything">${ic("arrow")}</button></div></div>
   <div class="sec-h"><h2>Quick launch<small>jump straight into a module</small></h2><button class="btn ghost sm" onclick="go('discover')">All modules ${ic("arrow")}</button></div>
-  <div class="grid tiles">${["discord","minecraft","mcserver","breaches","username","email","domain","ip"].map(k => {
+  <div class="grid tiles">${["platforms","minecraft","mcserver","breaches","username","email","domain","ip"].map(k => {
       const m = M(k), mi = modInfo(k) || {name:k, desc:""};
       return `<div class="card tile glowcard" style="color:${m.c}" onclick="go('${k==="breaches"?"breaches":"m/"+k}')"><div class="tic">${ic(m.i)}</div><div style="color:var(--text)"><b>${esc(mi.name)}</b><small>${esc(mi.desc)}</small></div></div>`; }).join("")}</div>
   <div class="sec-h"><h2>What's new<small>ReconX</small></h2></div>
@@ -1385,7 +1502,7 @@ function pModule(pg) {
   if (custom) {
     pg.innerHTML = `<div id="modTop" class="center-hero">
       <div class="mark" style="color:${m.c};width:60px;height:60px">${ic(m.i)}</div>
-      <h1>${key === "discord" ? "Who's behind this Discord ID?" : key === "minecraft" ? "Which player do you want to look up?" : key === "mcserver" ? "Which server do you want to scan?" : esc(mi.name)}</h1>
+      <h1>${key === "discord" ? "Who's behind this Discord ID?" : key === "minecraft" ? "Which player do you want to look up?" : key === "mcserver" ? "Which server do you want to scan?" : key === "platforms" ? "Which account do you want to look up?" : esc(mi.name)}</h1>
       <div class="sub">${esc(mi.desc)}</div>
       <div class="bigsearch"><span class="ic">${ic("search")}</span><input id="modQ" placeholder="${esc(m.ph)}" onkeydown="if(event.key==='Enter')modRun()"><button class="go" id="modGo" onclick="modRun()">${ic("search")}</button></div>
       <div class="meta">${pick}${consoleBtn}${exs}</div></div>
@@ -1418,7 +1535,7 @@ function pModule(pg) {
       showModResults(key, S.lastResults[key]);
     }
   };
-  window.modRun = () => run(key, $("#modQ").value, owner);
+  window.modRun = () => run(key, key === "platforms" ? pfTarget($("#modQ").value) : $("#modQ").value, owner);
   S.owner = (S.job && S.job.running && S.job.kind === key) ? owner : S.owner;
   if (S.job && S.job.running && S.job.kind === key) { S.owner = owner; owner.tick(S.job, S.log); $("#modQ").value = S.job.target || ""; }
   else if (S.lastResults[key]) { $("#modQ").value = S.lastResults[key].target || ""; showModResults(key, S.lastResults[key]); }
@@ -1443,6 +1560,7 @@ function renderResult(r) {
   const v = r.data && r.data.view;
   if (v === "discord") return renderDiscord(r);
   if (v === "minecraft") return renderMinecraft(r);
+  if (v === "profile") return renderProfile(r);
   if (v === "mcserver") return renderServer(r);
   if (v === "breaches") return renderBreaches(r);
   return renderGeneric(r);
@@ -1809,7 +1927,7 @@ function casesDraw() {
   const all = S.cases?.cases || []; if (!$("#cgrid")) return;
   const real = all.filter(c => c.searches || c.notes || c.description || c.slug !== S.cases.current || all.length > 1);
   const count = k => k === "all" ? real.length : k === "urgent" ? real.filter(c => ["high","critical"].includes(c.priority) && c.status !== "closed" && c.status !== "archived").length : real.filter(c => c.status === k).length;
-  $("#stack").innerHTML = Object.entries(STAT).map(([k, v]) => `<div class="stk ${S.caseFilter === k ? "on" : ""}" onclick="S.caseFilter='${k}';casesDraw()"><div class="sq" style="--c:${v.c}">${ic(v.i)}${count(k) ? `<b>${count(k)}</b>` : ""}</div><small>${v.n}${S.caseFilter === k ? " · " + count(k) : ""}</small></div>`).join("");
+  $("#stack").innerHTML = Object.entries(STAT).map(([k, v]) => `<div class="stk ${S.caseFilter === k ? "on" : ""}" title="${v.n} · ${count(k)}" onclick="S.caseFilter='${k}';casesDraw()"><div class="sq" style="--c:${v.c}">${ic(v.i)}</div><small>${v.n} · ${count(k)}</small></div>`).join("");
   const q = $("#cq").value.toLowerCase(), st = $("#cst").value, pr = $("#cpr").value, ca = $("#cca").value, so = $("#cso").value;
   let L = real.filter(c => (S.caseFilter === "all" || (S.caseFilter === "urgent" ? ["high","critical"].includes(c.priority) && !["closed","archived"].includes(c.status) : c.status === S.caseFilter))
     && (!q || c.haystack.includes(q)) && (!st || c.status === st) && (!pr || c.priority === pr) && (!ca || c.category === ca));
@@ -2204,6 +2322,32 @@ async function boot() {
   try { const j = await api("job?since=0"); if (j.running) { S.job = j; poll(); } } catch {}
   setInterval(async () => { try { const i = await api("info"); $("#ipChip").textContent = i.ip ? "IP " + i.ip : "Offline"; } catch {} }, 30000);
 }
+BRAND.tiktok = '<rect width="24" height="24" rx="6" fill="#000000" stroke="#ffffff26"/><path transform="translate(5 5) scale(.5834)" fill="#fff" d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/>';
+BRAND.roblox = '<rect width="24" height="24" rx="6" fill="#1b1d1f"/><path transform="translate(5 5) scale(.5834)" fill="#fff" d="M18.926 23.998 0 18.892 5.075.002 24 5.108ZM15.348 10.09l-5.282-1.453-1.414 5.273 5.282 1.453z"/>';
+BRAND.steam = '<rect width="24" height="24" rx="6" fill="#1b2838"/><path transform="translate(5 5) scale(.5834)" fill="#fff" d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/>';
+BRAND.fivem = '<rect width="24" height="24" rx="6" fill="#f40552"/><path transform="translate(5 5) scale(.5834)" fill="#fff" d="M22.4 24h-5.225c-.117 0-.455-1.127-1.026-3.375-1.982-6.909-3.124-10.946-3.417-12.12l3.37-3.325h.099c.454 1.42 2.554 7.676 6.299 18.768ZM12.342 7.084h-.048a3.382 3.385 0 0 1-.098-.492v-.098a102.619 102.715 0 0 1 3.272-3.275c.13.196.196.356.196.491v.05a140.694 140.826 0 0 1-3.322 3.324ZM5.994 10.9h-.05c.67-2.12 1.076-3.209 1.223-3.275L14.492.343c.08 0 .258.524.533 1.562zm1.37-4.014h-.05C8.813 2.342 9.612.048 9.71 0h4.495v.05a664.971 664.971 0 0 1-6.841 6.839Zm-2.69 7.874h-.05c.166-.798.554-1.418 1.174-1.855a312.918 313.213 0 0 1 5.71-5.717h.05c-.117.672-.375 1.175-.781 1.52zM1.598 24l-.098-.05c1.399-4.172 2.148-6.322 2.248-6.45l6.74-6.694v.05C10.232 11.88 8.974 16.263 6.73 24Z"/>';
+BRAND.facebook = '<rect width="24" height="24" rx="6" fill="#0866ff"/><path transform="translate(5 5) scale(.5834)" fill="#fff" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z"/>';
+
+P.layers = '<path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5" opacity=".55"/>';
+Object.assign(STAT.open, {c:"#2563eb"}); Object.assign(STAT.in_progress, {c:"#9333ea"}); Object.assign(STAT.closed, {c:"#16a34a"});
+Object.assign(STAT.urgent, {c:"#e11d48"}); Object.assign(STAT.archived, {c:"#ea7a0c"}); Object.assign(STAT.all, {c:"#3b3bdc"});
+Object.assign(MODS, {
+  platforms:{i:"layers",c:"#ffffff",cat:"Gaming & social",ph:"Username or ID…",ex:[]},
+  tiktok:{i:"tiktok",c:"#ff2d55",cat:"Gaming & social",ph:"TikTok username, e.g. @tiktok…",ex:["tiktok","khaby.lame"]},
+  roblox:{i:"roblox",c:"#e5e7eb",cat:"Gaming & social",ph:"Roblox username or user ID…",ex:["builderman","Roblox"]},
+  steam:{i:"steam",c:"#66c0f4",cat:"Gaming & social",ph:"Steam custom URL or SteamID64…",ex:["gabelogannewell","76561197960287930"]},
+  fivem:{i:"fivem",c:"#f40552",cat:"Gaming & social",ph:"Cfx.re username or cfx.re/join/code…",ex:["Elipse458"]},
+  facebook:{i:"facebook",c:"#3b82f6",cat:"Gaming & social",ph:"Facebook username or profile ID…",ex:["zuck"]}});
+Object.assign(LOGOS, {tiktok:"tiktok", roblox:"roblox", steam:"steam", fivem:"fivem", facebook:"facebook", platforms:"layers"});
+const PLATFORMS = [
+  {k:"discord", n:"Discord ID", ph:"Discord user ID or invite link…", ex:["80351110224678912","discord.gg/discord-developers"]},
+  {k:"roblox", n:"Roblox", ph:"Roblox username or user ID…", ex:["builderman","Roblox"]},
+  {k:"minecraft", n:"Minecraft", ph:"Minecraft username or UUID…", ex:["Notch","jeb_","Dream"]},
+  {k:"tiktok", n:"TikTok", ph:"TikTok username, e.g. @tiktok…", ex:["tiktok","khaby.lame"]},
+  {k:"steam", n:"Steam", ph:"Steam custom URL name or SteamID64…", ex:["gabelogannewell","76561197960287930"]},
+  {k:"fivem", n:"FiveM", ph:"Cfx.re username or cfx.re/join/code…", ex:["Elipse458"]},
+  {k:"facebook", n:"Facebook", ph:"Facebook username or profile ID…", ex:["zuck"]}];
+
 boot();
 
 document.addEventListener("dragstart", e => e.preventDefault(), true);
@@ -2224,6 +2368,127 @@ function clockTick() {
 }
 (function clockLoop() { clockTick(); setTimeout(clockLoop, 1000 - Date.now() % 1000 + 5); })();
 new MutationObserver(clockTick).observe(document.getElementById("sideIn"), {childList: true});
+
+const pfIcon = k => ic(k === "minecraft" ? "minecraft" : k);
+function platformsUi() {
+  if ((S.param || "") !== "platforms") return;
+  S.pf ||= localStorage.getItem("rx.pf") || "discord";
+  const q = $("#modQ"); if (!q) return;
+  const m = /^([a-z]+):(.*)$/i.exec(q.value); if (m && PLATFORMS.some(p => p.k === m[1].toLowerCase())) { S.pf = m[1].toLowerCase(); q.value = m[2]; }
+  const bs = q.closest(".bigsearch"), lead = $(".ic", bs);
+  const sel = document.createElement("div"); sel.className = "pfsel"; sel.id = "pfSel";
+  if (lead) lead.replaceWith(sel); else bs.prepend(sel);
+  $(".sub", $("#modTop")).textContent = "Discord, Roblox, Minecraft, TikTok, Steam, FiveM and Facebook, in one place.";
+  pfDraw();
+  document.addEventListener("click", e => { if (!e.target.closest || !e.target.closest("#pfSel")) $("#pfMenu")?.classList.remove("on"); });
+}
+function pfDraw() {
+  const p = PLATFORMS.find(x => x.k === S.pf) || PLATFORMS[0], sel = $("#pfSel"); if (!sel) return;
+  sel.innerHTML = `<button class="pfbtn" onclick="$('#pfMenu').classList.toggle('on')">${pfIcon(p.k)}<span>${esc(p.n)}</span>${ic("chev").replace("<svg", '<svg class="chev"')}</button>
+    <div class="pfmenu" id="pfMenu">${PLATFORMS.map(x => `<div class="${x.k === p.k ? "on" : ""}" onclick="pfPick('${x.k}')">${pfIcon(x.k)}${esc(x.n)}</div>`).join("")}</div>`;
+  const q = $("#modQ"); if (q) q.placeholder = p.ph;
+  const meta = $(".meta", $("#modTop")); if (meta) meta.innerHTML = p.ex.map(e => `<span class="tag" onclick="$('#modQ').value='${esc(e)}';modRun()">${esc(e)}</span>`).join("");
+  const mk = $(".mark", $("#modTop")); if (mk) mk.innerHTML = pfIcon(p.k);
+}
+function pfTarget(v) {
+  v = (v || "").trim(); const m = /^([a-z]+):(.*)$/i.exec(v);
+  if (m && PLATFORMS.some(p => p.k === m[1].toLowerCase())) { pfPick(m[1].toLowerCase()); $("#modQ").value = m[2].trim(); return m[1].toLowerCase() + ":" + m[2].trim(); }
+  return (S.pf || "discord") + ":" + v;
+}
+function pfPick(k) { S.pf = k; localStorage.setItem("rx.pf", k); pfDraw(); $("#modQ")?.focus(); }
+{ const _pm = pModule; pModule = function (pg) { _pm(pg); platformsUi(); }; }
+
+function guessPlatform(q) {
+  if (/tiktok\.com\/@/i.test(q)) return "tiktok";
+  if (/roblox\.com\/users\//i.test(q)) return "roblox";
+  if (/steamcommunity\.com\/(id|profiles)\//i.test(q)) return "steam";
+  if (/cfx\.re\/join\//i.test(q)) return "fivem";
+  if (/facebook\.com\//i.test(q)) return "facebook";
+  return "";
+}
+{ const _g = guess; guess = function (q) { return guessPlatform(q) || _g(q); }; }
+
+function renderProfile(r) {
+  const d = r.data || {};
+  if (!d.found) return `<div class="card empty">${ic(d.icon || "user")}<b>Nothing found on ${esc(d.platform || "this platform")}</b>${esc(d.why || "")}</div>`;
+  const u = d.username || "", ph = d.avatar ? `<img class="ph" src="${d.avatar}">` : `<div class="ph">${ic(d.icon)}</div>`;
+  const rows = (d.fields || []).map(f => `<div><span>${esc(f.k)}</span><b${f.url ? ` class="lnk" onclick="openUrl('${esc(f.url)}')"` : ""}>${esc(f.v)}</b></div>`).join("");
+  return `<div class="card pf">
+    <div class="pf-head"><div class="pf-av">${ph}<small>${esc(d.platform)} Profile</small></div>
+      <div><div class="pf-badge"><i></i>BEST MATCH <span>from 1 site</span></div><h2>${esc(d.name || u)}</h2><span class="pf-chip">${esc(d.platform)} Profile</span></div></div>
+    <div class="pf-rows">
+      ${d.avatar ? `<div class="pf-row"><span>Photos</span><div><img src="${d.avatar}"></div></div>` : ""}
+      <div class="pf-row"><span>Names</span><div><span class="pf-chip">${esc(d.name || u)}</span></div></div>
+      ${u ? `<div class="pf-row"><span>Usernames</span><div><span class="pf-chip mono click" title="Search this username everywhere" onclick="openUrl('omnisight://username/${esc(u)}')">@${esc(u)} ${ic("search")}</span></div></div>` : ""}</div>
+    <div class="pf-sep"></div>
+    <div class="pf-card"><div class="pf-ch">${ic(d.icon)}<b>${esc(d.platform)} Profile</b>${d.url ? `<span class="ext" title="Open" onclick="openUrl('${esc(d.url)}')">↗</span>` : ""}</div>
+      <div class="pf-body"><div class="pf-tbl">${rows}</div>${d.avatar ? `<img class="pf-thumb" src="${d.avatar}">` : ""}</div>
+      ${d.bio ? `<div class="pf-bio">${esc(d.bio)}</div>` : ""}</div>
+    <div class="pf-acts">${resActions(r)}</div></div>`;
+}
+
+// Minecraft, with the name and skin history and the locator bar colour
+const _renderMc3 = renderMinecraft;
+renderMinecraft = function (r) {
+  const d = r.data || {};
+  let html = _renderMc3(r);
+  if (!d.found) return html;
+  const cut = html.lastIndexOf('<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:16px 22px 22px">');
+  if (cut < 0) return html;
+  const names = d.names || [], skins = d.skins || [];
+  const now = Date.now(), days = s => { const t = Date.parse((s || "").replace(" ", "T") + "Z"); return isNaN(t) ? "" : Math.max(0, Math.floor((now - t) / 864e5)) + "d"; };
+  const fmtWhen = s => { if (!s) return ""; const t = new Date((s || "").replace(" ", "T") + "Z"); if (isNaN(t)) return esc(s);
+    return t.toLocaleDateString("en-US", {month: "2-digit", day: "2-digit", year: "numeric"}) + ", " + t.toLocaleTimeString("en-GB", {hour12: false}); };
+  const loc = d.locator || "#ffffff";
+  const hue = (() => { const n = parseInt(loc.slice(1), 16), R = (n >> 16 & 255) / 255, G = (n >> 8 & 255) / 255, B = (n & 255) / 255;
+    const mx = Math.max(R, G, B), mn = Math.min(R, G, B); if (mx === mn) return 0; let h = mx === R ? (G - B) / (mx - mn) : mx === G ? 2 + (B - R) / (mx - mn) : 4 + (R - G) / (mx - mn); h /= 6; return h < 0 ? h + 1 : h; })();
+  const skinsHtml = skins.length ? skins.map((s, i) => `<canvas class="${i === 0 ? "cur" : ""}" data-head="${s.png}" width="8" height="8" title="${s.seen ? "First seen " + esc(s.seen) + " UTC" : "Skin"}${s.slim ? " · slim" : ""}"></canvas>`).join("")
+    : (d.skin ? `<canvas class="cur" data-head="${d.skin}" width="8" height="8" title="Current skin"></canvas>` : "");
+  const nameRows = names.map((n, i) => `<div><span class="n">${names.length - i}</span><b>${esc(n.name)}</b>
+      <span class="when">${n.since ? (n.accurate === false ? ic("warn") : "") + fmtWhen(n.since) : "first name"}</span><span class="ago">${n.since ? days(n.since) : ""}</span></div>`).join("");
+  const right = `<div class="card"><div class="mc4h">Name history <span>(${names.length})</span></div><div class="nh">${nameRows}</div>
+      ${names.length <= 1 ? `<small class="src">Mojang no longer publishes old names. ReconX asks laby.net and crafty.gg${d.history_from ? `; ${esc(d.history_from)} knows this name only` : ""}.</small>` : d.history_from ? `<small class="src">History from ${esc(d.history_from)}.</small>` : ""}</div>`;
+  const left = `<div style="display:flex;flex-direction:column;gap:14px">
+      <div class="card"><div class="mc4h">Skin history <span>(${skins.length || (d.skin ? 1 : 0)})</span></div><div class="skh">${skinsHtml}</div></div>
+      <div class="card"><div class="mc4h">Locator bar colour</div>
+        <div class="locbar"><b style="left:${(hue * 100).toFixed(1)}%;background:${loc};--lc:${loc}88"></b></div>
+        <div class="lochex"><span class="hex" style="background:${loc}" title="Copy" onclick="copy('${loc}')">${esc(loc)}</span><small>This player's dot on the locator bar<br>(Java 1.21.6+), worked out from the UUID</small></div></div></div>`;
+  return html.slice(0, cut) + `<div class="mc4">${left}${right}</div></div>`;
+};
+
+// A clock for a work tool: hours and minutes, quiet seconds, the date, the zone and UTC.
+function clockTick() {
+  const t = document.getElementById("rxTime"); if (!t) return;
+  const n = new Date(), h12 = clock12();
+  let h = n.getHours(); const mi = String(n.getMinutes()).padStart(2, "0"), se = String(n.getSeconds()).padStart(2, "0");
+  let ap = ""; if (h12) { ap = h < 12 ? "AM" : "PM"; h = h % 12 || 12; } else h = String(h).padStart(2, "0");
+  const set = (id, v) => { const e = document.getElementById(id); if (e && e.textContent !== v) e.textContent = v; };
+  set("rxTime", `${h}:${mi}`); set("rxSec", se);
+  const a = document.getElementById("rxAp"); if (a) { a.textContent = ap; a.style.display = ap ? "" : "none"; }
+  set("rxDate", n.toLocaleDateString("en-GB", {weekday: "long", day: "numeric", month: "long", year: "numeric"}));
+  const off = -n.getTimezoneOffset(), sg = off >= 0 ? "+" : "-", ao = Math.abs(off);
+  set("rxTz", `UTC${sg}${String(Math.floor(ao / 60)).padStart(2, "0")}:${String(ao % 60).padStart(2, "0")}`);
+  set("rxUtc", `${String(n.getUTCHours()).padStart(2, "0")}:${String(n.getUTCMinutes()).padStart(2, "0")}`);
+  const d0 = new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())), dn = d0.getUTCDay() || 7; d0.setUTCDate(d0.getUTCDate() + 4 - dn);
+  const wk = Math.ceil(((d0 - Date.UTC(d0.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
+  set("rxWeek", `Week ${wk} · Day ${Math.floor((n - new Date(n.getFullYear(), 0, 0)) / 864e5)}`);
+  const bar = document.getElementById("rxDay"); if (bar) bar.style.width = (((n.getHours() * 60 + n.getMinutes()) * 60 + n.getSeconds()) / 864).toFixed(2) + "%";
+}
+
+function changelog() {
+  modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
+    <div class="gsteps" style="margin-top:16px">${[
+      "ReconX 4: a true-black look, calmer cards and borders across the whole app.",
+      "Platforms: one module for Discord, Roblox, Minecraft, TikTok, Steam, FiveM and Facebook. Pick the platform from the list next to the search box.",
+      "TikTok: name, followers, following, friends, likes, videos, created date, language, TikTok ID, account type and whether the following list is public.",
+      "Roblox (created, friends, followers, groups, old names), Steam (all three SteamIDs, bans, most played) and FiveM (Cfx.re accounts and server codes).",
+      "Minecraft: old names with dates, skin history, and the player's locator bar colour.",
+      "A new clock: local time with seconds, the date, your time zone, UTC and the week number.",
+      "Cases: glass tiles over colour, like the rest of the new look.",
+      "The window keeps its own frame after you minimise and restore it."
+    ].map(t => `<div style="cursor:default">${esc(t)}</div>`).join("")}</div>`);
+}
+
 </script>
 </body>
 </html>

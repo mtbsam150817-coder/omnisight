@@ -15,6 +15,7 @@
 #include <cstring>
 #include <ctime>
 #include <future>
+#include <regex>
 #include <map>
 #include <mutex>
 #include <set>
@@ -155,26 +156,160 @@ json find_names(const json& j, int depth = 0) {
         }
     return json();
 }
-json name_history(const std::string& uuid) {
-    json j = http::get_json("https://api.crafty.gg/api/v2/players/" + dashed(uuid), 8);
-    json arr = find_names(j);
-    json out = json::array();
-    if (!arr.is_array()) return out;
-    for (auto& e : arr) {
-        std::string n = js(e, "username");
-        if (n.empty()) n = js(e, "name");
-        if (n.empty()) continue;
-        std::string when = js(e, "changed_at");
-        if (when.empty()) when = js(e, "changedToAt");
-        if (when.empty()) when = js(e, "date");
-        if (!when.empty() && str::is_digits(when)) {   // epoch, seconds or milliseconds
-            long long t = std::stoll(when);
-            if (t > 100000000000LL) t /= 1000;
-            when = utc((time_t)t, "%Y-%m-%d");
-        } else if (when.size() > 10) when = when.substr(0, 10);
-        out.push_back({{"name", n}, {"since", when}});
+// ISO time or epoch (s / ms) → "YYYY-MM-DD HH:MM:SS" UTC; "" when there is none.
+std::string mc_when(const json& v) {
+    if (v.is_number()) {
+        long long t = v.get<long long>();
+        if (t > 100000000000LL) t /= 1000;
+        return t > 0 ? utc((time_t)t, "%Y-%m-%d %H:%M:%S") : "";
     }
+    if (!v.is_string()) return "";
+    std::string w = v.get<std::string>();
+    if (w.empty()) return "";
+    if (str::is_digits(w)) return mc_when(json(std::stoll(w)));
+    if (w.size() >= 19) { w = w.substr(0, 19); if (w[10] == 'T') w[10] = ' '; }
+    return w;
+}
+std::string first_str(const json& o, std::initializer_list<const char*> keys) {
+    for (auto k : keys) if (o.is_object() && o.contains(k) && o[k].is_string() && !o[k].get<std::string>().empty()) return o[k].get<std::string>();
+    return "";
+}
+json first_of(const json& o, std::initializer_list<const char*> keys) {
+    for (auto k : keys) if (o.is_object() && o.contains(k) && !o[k].is_null()) return o[k];
+    return json();
+}
+// Names newest first; the first name (no change date) last.
+void sort_names(json& names) {
+    std::vector<json> v(names.begin(), names.end());
+    std::stable_sort(v.begin(), v.end(), [](const json& a, const json& b) {
+        std::string x = js(a, "since"), y = js(b, "since");
+        if (x.empty() != y.empty()) return y.empty();
+        return x > y;
+    });
+    names = json::array();
+    for (auto& e : v) names.push_back(e);
+}
+
+struct McHistory { json names = json::array(), skins = json::array(); std::string source; };
+
+// laby.net: the longest name and skin history around. It sits behind a browser check, so it
+// answers some connections and not others; when it does not, crafty.gg is asked instead.
+McHistory laby_history(const std::string& uuid) {
+    McHistory h;
+    http::Resp r = http::get("https://laby.net/api/v3/user/" + dashed(uuid) + "/profile", 10, 2'000'000,
+                             {{"Accept", "application/json"}, {"Referer", "https://laby.net/"}});
+    json j = r.ok() ? r.js() : json();
+    if (!j.is_object() || j.contains("error")) return h;
+    json nh = first_of(j, {"name_history", "nameHistory", "usernames", "names"});
+    if (nh.is_array())
+        for (auto& e : nh) {
+            std::string n = first_str(e, {"name", "username"});
+            if (n.empty()) continue;
+            h.names.push_back({{"name", n}, {"since", mc_when(first_of(e, {"changed_at", "changedAt", "changed_to_at"}))},
+                               {"accurate", !e.contains("accurate") || !e["accurate"].is_boolean() || e["accurate"].get<bool>()}});
+        }
+    json tx = first_of(j, {"textures"});
+    json sk = tx.is_object() ? first_of(tx, {"SKIN", "skin", "skins"}) : json();
+    if (sk.is_array())
+        for (auto& e : sk) {
+            std::string hash = first_str(e, {"image_hash", "imageHash", "hash", "texture_hash"});
+            if (hash.empty() || hash.size() > 80) continue;
+            h.skins.push_back({{"hash", hash}, {"url", "https://textures.minecraft.net/texture/" + hash},
+                               {"slim", str::lower(first_str(e, {"model", "variant"})) == "slim"},
+                               {"seen", mc_when(first_of(e, {"first_seen_at", "firstSeenAt", "first_seen"}))},
+                               {"last", mc_when(first_of(e, {"last_seen_at", "lastSeenAt", "last_seen"}))}});
+        }
+    if (!h.names.empty() || !h.skins.empty()) h.source = "laby.net";
+    return h;
+}
+McHistory crafty_history(const std::string& uuid) {
+    McHistory h;
+    json j = http::get_json("https://api.crafty.gg/api/v2/players/" + dashed(uuid), 8);
+    const json& d = j.is_object() && j.contains("data") && j["data"].is_object() ? j["data"] : j;
+    json arr = d.is_object() && d.contains("usernames") ? d["usernames"] : find_names(j);
+    if (arr.is_array())
+        for (auto& e : arr) {
+            std::string n = first_str(e, {"username", "name"});
+            if (n.empty()) continue;
+            h.names.push_back({{"name", n}, {"since", mc_when(first_of(e, {"changed_at", "changedToAt", "date"}))}, {"accurate", true}});
+        }
+    if (d.is_object() && d.contains("skins") && d["skins"].is_array())
+        for (auto& e : d["skins"]) {
+            std::string tex = js(e, "texture");
+            if (tex.empty() || tex.size() > 200000) continue;
+            h.skins.push_back({{"hash", js(e, "hash")}, {"png", "data:image/png;base64," + tex}, {"slim", e.value("slim", false)},
+                               {"seen", mc_when(first_of(e, {"created_at"}))}, {"last", ""}});
+        }
+    if (!h.names.empty() || !h.skins.empty()) h.source = "crafty.gg";
+    return h;
+}
+McHistory mc_history(const std::string& uuid) {
+    auto fl = std::async(std::launch::async, [&] { return laby_history(uuid); });
+    McHistory c = crafty_history(uuid), l = fl.get();
+    McHistory out = l.names.size() >= c.names.size() && !l.names.empty() ? l : c;
+    if (out.skins.empty()) out.skins = l.skins.empty() ? c.skins : l.skins;
+    else if (out.source == "crafty.gg" && l.skins.size() > c.skins.size()) out.skins = l.skins;
+    sort_names(out.names);
+    // laby.net gives hashes: fetch the pictures from Mojang's own texture server, a few at a time
+    std::vector<std::future<std::string>> imgs;
+    size_t n = std::min<size_t>(out.skins.size(), 12);
+    for (size_t i = 0; i < n; i++) {
+        std::string u = js(out.skins[i], "url");
+        imgs.push_back(std::async(std::launch::async, [u] { return u.empty() ? std::string() : data_url(fetch_image(u, 200'000)); }));
+    }
+    json kept = json::array();
+    for (size_t i = 0; i < n; i++) {
+        json s = out.skins[i];
+        std::string png = imgs[i].get();
+        if (!png.empty()) s["png"] = png;
+        if (js(s, "png").empty()) continue;
+        kept.push_back(s);
+    }
+    std::stable_sort(kept.begin(), kept.end(), [](const json& a, const json& b) { return js(a, "seen") > js(b, "seen"); });
+    out.skins = kept;
     return out;
+}
+
+// The colour a player's dot has on the locator bar (Java 1.21.6+): the game takes UUID.hashCode()
+// as an RGB colour and sets its HSB brightness to 0.9, exactly as java.awt.Color does.
+std::string locator_color(const std::string& uuid32) {
+    if (uuid32.size() != 32) return "";
+    uint64_t hi = std::stoull(uuid32.substr(0, 16), nullptr, 16), lo = std::stoull(uuid32.substr(16), nullptr, 16);
+    uint64_t hilo = hi ^ lo;
+    uint32_t h = (uint32_t)(hilo >> 32) ^ (uint32_t)hilo;
+    int r = (h >> 16) & 255, g = (h >> 8) & 255, b = h & 255;
+    // Color.RGBtoHSB
+    int cmax = std::max({r, g, b}), cmin = std::min({r, g, b});
+    float hue = 0, sat = cmax ? (float)(cmax - cmin) / (float)cmax : 0;
+    if (sat != 0) {
+        float rc = (float)(cmax - r) / (float)(cmax - cmin), gc = (float)(cmax - g) / (float)(cmax - cmin), bc = (float)(cmax - b) / (float)(cmax - cmin);
+        if (r == cmax) hue = bc - gc;
+        else if (g == cmax) hue = 2.0f + rc - bc;
+        else hue = 4.0f + gc - rc;
+        hue /= 6.0f;
+        if (hue < 0) hue += 1.0f;
+    }
+    // Color.HSBtoRGB with brightness 0.9
+    float bri = 0.9f;
+    int R, G, B;
+    if (sat == 0) R = G = B = (int)(bri * 255.0f + 0.5f);
+    else {
+        float hh = (hue - (float)std::floor(hue)) * 6.0f, f = hh - (float)std::floor(hh);
+        float p = bri * (1.0f - sat), qq = bri * (1.0f - sat * f), t = bri * (1.0f - sat * (1.0f - f));
+        float rr, gg, bb;
+        switch ((int)hh) {
+            case 0: rr = bri, gg = t, bb = p; break;
+            case 1: rr = qq, gg = bri, bb = p; break;
+            case 2: rr = p, gg = bri, bb = t; break;
+            case 3: rr = p, gg = qq, bb = bri; break;
+            case 4: rr = t, gg = p, bb = bri; break;
+            default: rr = bri, gg = p, bb = qq; break;
+        }
+        R = (int)(rr * 255.0f + 0.5f), G = (int)(gg * 255.0f + 0.5f), B = (int)(bb * 255.0f + 0.5f);
+    }
+    char buf[8];
+    snprintf(buf, sizeof buf, "#%02X%02X%02X", R, G, B);
+    return buf;
 }
 
 }  // namespace
@@ -205,11 +340,12 @@ ResultPtr minecraft(const std::string& in, const Opt&) {
             return res;
         }
     }
-    json prof, names;
+    json prof, names, skins;
+    McHistory hist;
     std::string skin, cape, skin_url, cape_url, model = "classic";
     {
         Spinner sp("session server \xc2\xb7 skin \xc2\xb7 name history");
-        auto fh = std::async(std::launch::async, [&] { return name_history(uuid); });
+        auto fh = std::async(std::launch::async, [&] { return mc_history(uuid); });
         prof = http::get_json("https://sessionserver.mojang.com/session/minecraft/profile/" + uuid + "?unsigned=true", 10);
         if (name.empty()) name = js(prof, "name");
         json tex;
@@ -225,7 +361,9 @@ ResultPtr minecraft(const std::string& in, const Opt&) {
         auto fc = std::async(std::launch::async, [&] { return fetch_image(cape_url, 200'000); });
         skin = fetch_image(skin_url, 200'000);
         cape = fc.get();
-        names = fh.get();
+        hist = fh.get();
+        names = hist.names;
+        skins = hist.skins;
     }
     if (name.empty() && prof.is_null()) {
         res->note("No Minecraft Java account has that UUID.", BAD);
@@ -241,10 +379,17 @@ ResultPtr minecraft(const std::string& in, const Opt&) {
     res->kv("Skin", skin_url.empty() ? "default skin" : skin_url, TEXT, skin_url);
     res->kv("Cape", cape_url.empty() ? "none" : cape_url, cape_url.empty() ? DIM : OK, cape_url, !cape_url.empty());
     res->kv("Names used", std::to_string(names.size()));
+    std::string loc = locator_color(uuid);
+    res->kv("Locator bar colour", loc);
     if (names.size() > 1) {
         res->section("Username history");
-        for (auto& n : names) res->kv(js(n, "name"), js(n, "since").empty() ? "earlier name" : "since " + js(n, "since"));
+        for (auto& n : names) res->kv(js(n, "name"), js(n, "since").empty() ? "first name" : "since " + js(n, "since") + " UTC");
     }
+    if (skins.size() > 1) {
+        res->section("Skin history");
+        for (auto& k : skins) res->kv(js(k, "seen").empty() ? "skin" : "first seen " + js(k, "seen").substr(0, 10), js(k, "url").empty() ? js(k, "hash") : js(k, "url"), TEXT, js(k, "url"));
+    }
+    if (!hist.source.empty()) res->note("Name and skin history from " + hist.source + ".", DIM);
     res->pivots({{"NameMC", "https://namemc.com/profile/" + dashed(uuid)},
                  {"LABY", "https://laby.net/@" + name},
                  {"Crafty", "https://crafty.gg/players/" + dashed(uuid)},
@@ -261,6 +406,9 @@ ResultPtr minecraft(const std::string& in, const Opt&) {
                  {"cape", data_url(cape)},
                  {"skin_url", skin_url},
                  {"names", names},
+                 {"skins", skins},
+                 {"history_from", hist.source},
+                 {"locator", loc},
                  {"links", {{"NameMC", "https://namemc.com/profile/" + dashed(uuid)}, {"LABY", "https://laby.net/@" + name}}}};
     return res;
 }
@@ -1049,6 +1197,384 @@ ResultPtr breaches(const std::string& in, const Opt&) {
     }
     res->data = {{"view", "breaches"}, {"mode", mode}, {"query", mode == "password" ? "" : t}, {"found", found},
                  {"password_count", pw_count}, {"sources", sources}};
+    return res;
+}
+
+}  // namespace mod
+
+// ══ Platforms: TikTok, Roblox, Steam, FiveM, Facebook ═════════════════════════
+// Every platform answers in one shape, which the app draws as a profile card:
+// data = {view:"profile", platform, icon, found, name, username, avatar, url, fields:[{k,v,url}]}
+namespace mod {
+namespace {
+
+struct Profile {
+    std::string platform, icon, name, username, avatar_url, url, bio;
+    std::vector<std::array<std::string, 3>> fields;   // key, value, link
+    void f(const std::string& k, const std::string& v, const std::string& u = "") { if (!v.empty()) fields.push_back({k, v, u}); }
+};
+std::string num(const json& v) {
+    if (v.is_number_integer() || v.is_number_unsigned()) return str::fmt_int(v.get<long long>());
+    if (v.is_number()) return str::fmt_int((long long)v.get<double>());
+    if (v.is_string() && str::is_digits(v.get<std::string>()) && !v.get<std::string>().empty()) return str::fmt_int(std::stoll(v.get<std::string>()));
+    return v.is_string() ? v.get<std::string>() : "";
+}
+std::string day(time_t t) { return t > 0 ? utc(t, "%Y-%m-%d") : ""; }
+std::string day_iso(const std::string& s) { return s.size() >= 10 ? s.substr(0, 10) : s; }
+
+ResultPtr profile_out(ResultPtr res, Profile& p) {
+    std::string av = p.avatar_url.empty() ? "" : fetch_image(p.avatar_url, 3'000'000);
+    res->section(p.platform + " profile");
+    bool named = false;
+    for (auto& f : p.fields) named |= f[0] == "Name";
+    if (!named) res->kv("Name", p.name, WHITE, p.url, true);
+    for (auto& f : p.fields) res->kv(f[0], f[1], f[0] == "Name" ? WHITE : TEXT, f[2], f[0] == "Name");
+    if (!p.bio.empty()) res->kv("Bio", p.bio);
+    if (!av.empty()) { res->avatar = av; res->avatar_from = p.platform + " profile picture"; }
+    json fl = json::array();
+    for (auto& f : p.fields) fl.push_back({{"k", f[0]}, {"v", f[1]}, {"url", f[2]}});
+    res->data = {{"view", "profile"}, {"found", true},      {"platform", p.platform}, {"icon", p.icon},  {"name", p.name},
+                 {"username", p.username}, {"avatar", data_url(av)}, {"url", p.url},     {"bio", p.bio},    {"fields", fl}};
+    return res;
+}
+ResultPtr not_found(ResultPtr res, const std::string& platform, const std::string& icon, const std::string& q0, const std::string& why) {
+    res->note(why, BAD);
+    res->data = {{"view", "profile"}, {"found", false}, {"platform", platform}, {"icon", icon}, {"query", q0}, {"why", why}};
+    return res;
+}
+std::string clean_handle(std::string t) {
+    t = str::trim(t);
+    for (const char* pre : {"https://", "http://", "www."}) if (str::starts(str::lower(t), pre)) t = t.substr(strlen(pre));
+    size_t sl = t.find('/');
+    if (sl != npos && t.find('.') < sl) t = t.substr(sl + 1);   // tiktok.com/@name → @name
+    if (!t.empty() && t[0] == '@') t = t.substr(1);
+    size_t cut = t.find_first_of("/?#");
+    if (cut != npos) t = t.substr(0, cut);
+    return str::trim(t);
+}
+const std::vector<std::pair<std::string, std::string>> BROWSER = {
+    {"User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"},
+    {"Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"},
+    {"Accept-Language", "en-US,en;q=0.9"}};
+
+}  // namespace
+
+// TikTok: the public profile page carries the account as JSON.
+ResultPtr tiktok(const std::string& in, const Opt&) {
+    std::string t = clean_handle(unquote(in));
+    auto res = std::make_shared<Result>("tiktok", t);
+    banner("TikTok profile", t, "username \xe2\x86\x92 followers, likes, created, ID, privacy");
+    if (t.empty() || t.size() > 40) return not_found(res, "TikTok", "tiktok", t, "Give a TikTok username, e.g. @tiktok.");
+    http::Resp r;
+    {
+        Spinner sp("tiktok.com");
+        r = http::get("https://www.tiktok.com/@" + q(t) + "?lang=en", 20, 3'000'000, BROWSER);
+    }
+    if (!r.ok()) return not_found(res, "TikTok", "tiktok", t, "TikTok did not answer (" + (r.status ? "HTTP " + std::to_string(r.status) : r.error) + ").");
+    // std::regex recurses per character and overflows the stack on a page this size: plain finds
+    json j;
+    size_t a0 = r.body.find("id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\"");
+    size_t a1 = a0 == npos ? npos : r.body.find('>', a0);
+    size_t a2 = a1 == npos ? npos : r.body.find("</script>", a1);
+    if (a2 != npos) j = json::parse(r.body.substr(a1 + 1, a2 - a1 - 1), nullptr, false);
+    const json& ud = jo(jo(j, "__DEFAULT_SCOPE__"), "webapp.user-detail");
+    const json& u = jo(jo(ud, "userInfo"), "user");
+    json st = jo(jo(ud, "userInfo"), "statsV2");
+    if (!st.is_object() || st.empty()) st = jo(jo(ud, "userInfo"), "stats");
+    if (!u.is_object() || js(u, "uniqueId").empty()) {
+        int code = ud.is_object() && ud.contains("statusCode") && ud["statusCode"].is_number() ? ud["statusCode"].get<int>() : -1;
+        return not_found(res, "TikTok", "tiktok", t,
+                         code == 10221 || code == 10202 ? "No TikTok account is called @" + t + " (or it was banned)."
+                         : code == 10222               ? "@" + t + " exists but is private."
+                                                       : "TikTok did not show this profile. Try again in a minute.");
+    }
+    Profile p{"TikTok", "tiktok"};
+    p.username = js(u, "uniqueId");
+    p.name = js(u, "nickname").empty() ? p.username : js(u, "nickname");
+    p.url = "https://www.tiktok.com/@" + p.username;
+    p.avatar_url = js(u, "avatarLarger").empty() ? js(u, "avatarMedium") : js(u, "avatarLarger");
+    p.bio = js(u, "signature");
+    std::string id = js(u, "id");
+    long long ct = u.contains("createTime") && u["createTime"].is_number() ? u["createTime"].get<long long>() : 0;
+    if (ct <= 0 && str::is_digits(id) && id.size() > 12) ct = (long long)(std::stoull(id) >> 32);   // the ID holds its creation time
+    p.f("Name", p.name);
+    p.f("Username", "@" + p.username, p.url);
+    p.f("Followers", num(st.value("followerCount", json())));
+    p.f("Following", num(st.value("followingCount", json())));
+    p.f("Friends", num(st.value("friendCount", json())));
+    p.f("Total Likes", num(st.value("heartCount", st.value("heart", json()))));
+    p.f("Videos", num(st.value("videoCount", json())));
+    p.f("Liked videos", num(st.value("diggCount", json())));
+    p.f("Created", day((time_t)ct));
+    p.f("Language", js(u, "language"));
+    p.f("TikTok ID", id);
+    p.f("Sec UID", js(u, "secUid"));
+    p.f("Account type", u.value("privateAccount", false) ? "Private" : "Public");
+    int fv = u.contains("followingVisibility") && u["followingVisibility"].is_number() ? u["followingVisibility"].get<int>() : 0;
+    p.f("Following list", fv == 1 ? "public" : fv == 2 ? "private" : "");
+    if (u.value("verified", false)) p.f("Verified", "Yes");
+    if (u.contains("isOrganization") && u["isOrganization"].is_number() && u["isOrganization"].get<int>() == 1) p.f("Organisation", "Yes");
+    if (jo(u, "commerceUserInfo").value("commerceUser", false)) p.f("Business account", js(jo(u, "commerceUserInfo"), "category").empty() ? "Yes" : js(jo(u, "commerceUserInfo"), "category"));
+    long long um = u.contains("uniqueIdModifyTime") && u["uniqueIdModifyTime"].is_number() ? u["uniqueIdModifyTime"].get<long long>() : 0;
+    long long nm = u.contains("nickNameModifyTime") && u["nickNameModifyTime"].is_number() ? u["nickNameModifyTime"].get<long long>() : 0;
+    if (um > 0) p.f("Username changed", day((time_t)um));
+    if (nm > 0) p.f("Name changed", day((time_t)nm));
+    if (!js(u, "roomId").empty()) p.f("Live now", "Yes");
+    profile_out(res, p);
+    res->pivots({{"TikTok", p.url}, {"\xe2\x86\x92 Username search", "omnisight://username/" + p.username}});
+    return res;
+}
+
+// Roblox: the public web APIs.
+ResultPtr roblox(const std::string& in, const Opt&) {
+    std::string t = clean_handle(unquote(in));
+    if (str::starts(t, "users/")) t = t.substr(6);
+    auto res = std::make_shared<Result>("roblox", t);
+    banner("Roblox profile", t, "username or user ID \xe2\x86\x92 created, friends, groups, old names");
+    if (t.empty()) return not_found(res, "Roblox", "roblox", t, "Give a Roblox username or user ID.");
+    std::string id;
+    {
+        Spinner sp("users.roblox.com");
+        if (str::is_digits(t)) id = t;
+        else {
+            http::Resp r = http::post("https://users.roblox.com/v1/usernames/users", json{{"usernames", {t}}, {"excludeBannedUsers", false}}.dump(), "application/json", 12);
+            json j = r.ok() ? r.js() : json();
+            if (j.contains("data") && j["data"].is_array() && !j["data"].empty()) id = num(j["data"][0].value("id", json()));
+            id = str::replace_all(str::replace_all(id, ",", ""), " ", "");
+            if (id.empty() && !r.ok()) return not_found(res, "Roblox", "roblox", t, "Roblox did not answer (" + (r.status ? "HTTP " + std::to_string(r.status) : r.error) + ").");
+        }
+    }
+    if (id.empty()) return not_found(res, "Roblox", "roblox", t, "No Roblox account is called " + t + ".");
+    json u, fr, fo, fg, hist, groups, thumb;
+    {
+        Spinner sp("profile \xc2\xb7 friends \xc2\xb7 groups");
+        auto a = std::async(std::launch::async, [&] { return http::get_json("https://friends.roblox.com/v1/users/" + id + "/friends/count", 10); });
+        auto b = std::async(std::launch::async, [&] { return http::get_json("https://friends.roblox.com/v1/users/" + id + "/followers/count", 10); });
+        auto c = std::async(std::launch::async, [&] { return http::get_json("https://friends.roblox.com/v1/users/" + id + "/followings/count", 10); });
+        auto d = std::async(std::launch::async, [&] { return http::get_json("https://users.roblox.com/v1/users/" + id + "/username-history?limit=50&sortOrder=Desc", 10); });
+        auto e = std::async(std::launch::async, [&] { return http::get_json("https://groups.roblox.com/v2/users/" + id + "/groups/roles", 10); });
+        auto f = std::async(std::launch::async, [&] { return http::get_json("https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=" + id + "&size=420x420&format=Png", 10); });
+        u = http::get_json("https://users.roblox.com/v1/users/" + id, 10);
+        fr = a.get(), fo = b.get(), fg = c.get(), hist = d.get(), groups = e.get(), thumb = f.get();
+    }
+    if (js(u, "name").empty()) return not_found(res, "Roblox", "roblox", t, "No Roblox account has the ID " + id + ".");
+    Profile p{"Roblox", "roblox"};
+    p.username = js(u, "name");
+    p.name = js(u, "displayName").empty() ? p.username : js(u, "displayName");
+    p.url = "https://www.roblox.com/users/" + id + "/profile";
+    p.bio = js(u, "description");
+    if (thumb.contains("data") && thumb["data"].is_array() && !thumb["data"].empty()) p.avatar_url = js(thumb["data"][0], "imageUrl");
+    p.f("Display name", p.name);
+    p.f("Username", "@" + p.username, p.url);
+    p.f("User ID", id);
+    p.f("Created", day_iso(js(u, "created")));
+    p.f("Friends", num(fr.value("count", json())));
+    p.f("Followers", num(fo.value("count", json())));
+    p.f("Following", num(fg.value("count", json())));
+    p.f("Verified badge", u.value("hasVerifiedBadge", false) ? "Yes" : "No");
+    if (u.value("isBanned", false)) p.f("Banned", "Yes");
+    std::vector<std::string> old;
+    if (hist.contains("data") && hist["data"].is_array())
+        for (auto& h : hist["data"]) if (!js(h, "name").empty()) old.push_back(js(h, "name"));
+    p.f("Old usernames", old.empty() ? "none public" : str::join(old, ", "));
+    std::vector<std::string> gs;
+    if (groups.contains("data") && groups["data"].is_array())
+        for (auto& g : groups["data"]) {
+            std::string gn = js(jo(g, "group"), "name"), role = js(jo(g, "role"), "name");
+            if (!gn.empty()) gs.push_back(gn + (role.empty() ? "" : " (" + role + ")"));
+            if (gs.size() >= 12) break;
+        }
+    if (!gs.empty()) p.f("Groups", std::to_string(groups["data"].size()) + ": " + str::join(gs, ", "));
+    profile_out(res, p);
+    res->pivots({{"Roblox profile", p.url}, {"Rolimons", "https://www.rolimons.com/player/" + id}, {"\xe2\x86\x92 Username search", "omnisight://username/" + p.username}});
+    return res;
+}
+
+// Steam: the community profile's public XML.
+ResultPtr steam(const std::string& in, const Opt&) {
+    std::string t = unquote(in), path;
+    std::string lt = str::lower(t);
+    size_t at = lt.find("steamcommunity.com/");
+    if (at != npos) {
+        std::string rest = t.substr(at + 19);
+        if (str::starts(rest, "profiles/") || str::starts(rest, "id/")) path = rest.substr(0, rest.find('/', rest.find('/') + 1));
+    }
+    t = str::trim(t);
+    if (path.empty()) path = (str::is_digits(t) && t.size() == 17 ? "profiles/" : "id/") + t;
+    auto res = std::make_shared<Result>("steam", t);
+    banner("Steam profile", t, "custom URL name or SteamID64 \xe2\x86\x92 profile, bans, games");
+    if (t.empty()) return not_found(res, "Steam", "steam", t, "Give a Steam custom URL name or a SteamID64 (17 digits).");
+    http::Resp r;
+    {
+        Spinner sp("steamcommunity.com");
+        r = http::get("https://steamcommunity.com/" + path + "/?xml=1", 15, 2'000'000, BROWSER);
+    }
+    if (!r.ok()) return not_found(res, "Steam", "steam", t, "Steam did not answer (" + (r.status ? "HTTP " + std::to_string(r.status) : r.error) + ").");
+    auto tag_at = [&](const std::string& name, size_t from, size_t* next) {
+        size_t a = r.body.find("<" + name + ">", from);
+        if (a == npos) return std::string();
+        a += name.size() + 2;
+        size_t b = r.body.find("</" + name + ">", a);
+        if (b == npos) return std::string();
+        if (next) *next = b;
+        std::string v = r.body.substr(a, b - a);
+        if (str::starts(v, "<![CDATA[") && str::ends(v, "]]>")) v = v.substr(9, v.size() - 12);
+        return str::trim(str::html_unesc(v));
+    };
+    auto tag = [&](const std::string& name) { return tag_at(name, 0, nullptr); };
+    std::string id64 = tag("steamID64");
+    if (id64.empty()) return not_found(res, "Steam", "steam", t, "No Steam profile at steamcommunity.com/" + path + ".");
+    Profile p{"Steam", "steam"};
+    p.name = tag("steamID");
+    p.username = tag("customURL").empty() ? id64 : tag("customURL");
+    p.url = "https://steamcommunity.com/profiles/" + id64;
+    p.avatar_url = tag("avatarFull");
+    p.bio = str::squash(str::strip_tags(str::replace_all(tag("summary"), "<br>", " ")));
+    if (p.bio == "No information given.") p.bio.clear();
+    uint64_t n64 = std::stoull(id64);
+    uint32_t acc = (uint32_t)(n64 & 0xFFFFFFFF);
+    p.f("Name", p.name);
+    p.f("Custom URL", tag("customURL"), tag("customURL").empty() ? "" : "https://steamcommunity.com/id/" + tag("customURL"));
+    p.f("SteamID64", id64, p.url);
+    p.f("SteamID", "STEAM_0:" + std::to_string(acc & 1) + ":" + std::to_string(acc >> 1));
+    p.f("SteamID3", "[U:1:" + std::to_string(acc) + "]");
+    p.f("Real name", tag("realname"));
+    p.f("Location", tag("location"));
+    p.f("Member since", tag("memberSince"));
+    p.f("Status", tag("stateMessage").empty() ? tag("onlineState") : str::squash(str::strip_tags(tag("stateMessage"))));
+    std::string priv = tag("privacyState");
+    p.f("Profile", priv == "public" ? "Public" : priv == "friendsonly" ? "Friends only" : priv == "private" ? "Private" : priv);
+    p.f("VAC banned", tag("vacBanned") == "1" ? "Yes" : "No");
+    p.f("Trade ban", tag("tradeBanState"));
+    p.f("Limited account", tag("isLimitedAccount") == "1" ? "Yes" : "No");
+    p.f("Hours played (2 weeks)", tag("hoursPlayed2Wk"));
+    std::vector<std::string> games;
+    for (size_t pos = 0, nx = 0; games.size() < 6; pos = nx + 1) {
+        std::string g = tag_at("gameName", pos, &nx);
+        if (g.empty()) break;
+        games.push_back(g);
+    }
+    if (!games.empty()) p.f("Most played", str::join(games, ", "));
+    profile_out(res, p);
+    res->pivots({{"Steam profile", p.url}, {"SteamDB", "https://steamdb.info/calculator/" + id64 + "/"}, {"SteamID.uk", "https://steamid.uk/profile/" + id64}});
+    return res;
+}
+
+// FiveM: a server join code (cfx.re/join/abc123) or a Cfx.re forum account.
+ResultPtr fivem(const std::string& in, const Opt&) {
+    std::string t = str::trim(unquote(in)), lt = str::lower(t);
+    auto res = std::make_shared<Result>("fivem", t);
+    banner("FiveM", t, "Cfx.re username, or a server code (cfx.re/join/xxxxxx)");
+    if (t.empty()) return not_found(res, "FiveM", "fivem", t, "Give a Cfx.re forum username or a server join code.");
+    size_t jn = lt.find("cfx.re/join/");
+    std::string code = jn != npos ? t.substr(jn + 12) : str::starts(lt, "join:") ? t.substr(5) : "";
+    if (!code.empty()) {
+        code = code.substr(0, code.find_first_of("/?# "));
+        json j;
+        {
+            Spinner sp("FiveM server list");
+            http::Resp r = http::get("https://servers-frontend.fivem.net/api/servers/single/" + q(code), 15, 3'000'000, BROWSER);
+            j = r.ok() ? r.js() : json();
+        }
+        const json& d = jo(j, "Data");
+        if (!d.is_object() || d.empty()) return not_found(res, "FiveM", "fivem", t, "No FiveM server answers to the code " + code + " (it may be offline).");
+        Profile p{"FiveM", "fivem"};
+        p.name = strip_codes(js(d, "hostname"));
+        static const std::regex CARET(R"(\^[0-9])");
+        p.name = std::regex_replace(p.name, CARET, "");
+        p.username = code;
+        p.url = "https://cfx.re/join/" + code;
+        p.f("Server", p.name);
+        p.f("Join code", code, p.url);
+        p.f("Players", std::to_string(d.value("clients", 0)) + " / " + num(d.value("sv_maxclients", d.value("svMaxclients", json()))));
+        const json& vars = jo(d, "vars");
+        p.f("Project", js(vars, "sv_projectName"));
+        p.f("Description", js(vars, "sv_projectDesc"));
+        p.f("Locale", js(vars, "locale"));
+        p.f("Tags", js(vars, "tags"));
+        p.f("Game build", js(vars, "sv_enforceGameBuild"));
+        p.f("Map / mode", str::trim(js(d, "mapname") + " " + js(d, "gametype")));
+        p.f("Owner", js(d, "ownerName"), js(d, "ownerProfile"));
+        p.f("Server software", js(d, "server"));
+        p.f("Resources", d.contains("resources") && d["resources"].is_array() ? std::to_string(d["resources"].size()) : "");
+        p.f("Discord", js(vars, "Discord").empty() ? js(vars, "discord") : js(vars, "Discord"));
+        p.avatar_url = js(d, "ownerAvatar");
+        profile_out(res, p);
+        return res;
+    }
+    std::string name = clean_handle(t);
+    if (str::starts(name, "u/")) name = name.substr(2);
+    json j;
+    {
+        Spinner sp("forum.cfx.re");
+        http::Resp r = http::get("https://forum.cfx.re/u/" + q(name) + ".json", 15, 2'000'000, {{"Accept", "application/json"}});
+        j = r.ok() ? r.js() : json();
+    }
+    const json& u = jo(j, "user");
+    if (js(u, "username").empty()) return not_found(res, "FiveM", "fivem", t, "No Cfx.re (FiveM forum) account is called " + name + ".");
+    Profile p{"FiveM", "fivem"};
+    p.username = js(u, "username");
+    p.name = js(u, "name").empty() ? p.username : js(u, "name");
+    p.url = "https://forum.cfx.re/u/" + p.username;
+    std::string av = js(u, "avatar_template");
+    if (!av.empty()) p.avatar_url = (str::starts(av, "http") ? "" : "https://forum.cfx.re") + str::replace_all(av, "{size}", "240");
+    p.bio = js(u, "bio_raw");
+    p.f("Username", p.username, p.url);
+    p.f("Forum user ID", num(u.value("id", json())));
+    p.f("Joined", day_iso(js(u, "created_at")));
+    p.f("Last seen", day_iso(js(u, "last_seen_at")));
+    p.f("Last posted", day_iso(js(u, "last_posted_at")));
+    p.f("Trust level", num(u.value("trust_level", json())));
+    p.f("Title", js(u, "title"));
+    p.f("Badges", num(u.value("badge_count", json())));
+    p.f("Profile views", num(u.value("profile_view_count", json())));
+    p.f("Location", js(u, "location"));
+    p.f("Time zone", js(u, "timezone"));
+    p.f("Website", js(u, "website"), js(u, "website"));
+    if (u.value("moderator", false) || u.value("admin", false)) p.f("Staff", u.value("admin", false) ? "Admin" : "Moderator");
+    profile_out(res, p);
+    res->pivots({{"Cfx.re forum", p.url}, {"\xe2\x86\x92 Username search", "omnisight://username/" + p.username}});
+    return res;
+}
+
+// Facebook shows nothing to visitors who are not signed in, so this checks the profile link
+// and hands over the searches that work in a browser.
+ResultPtr facebook(const std::string& in, const Opt&) {
+    std::string t = clean_handle(unquote(in));
+    if (str::starts(t, "profile.php")) t = t.substr(t.find("id=") != npos ? t.find("id=") + 3 : 0);
+    auto res = std::make_shared<Result>("facebook", t);
+    banner("Facebook", t, "username or profile ID \xe2\x86\x92 profile link, searches");
+    if (t.empty()) return not_found(res, "Facebook", "facebook", t, "Give a Facebook username or numeric profile ID.");
+    std::string url = str::is_digits(t) ? "https://www.facebook.com/profile.php?id=" + t : "https://www.facebook.com/" + q(t);
+    Profile p{"Facebook", "facebook"};
+    p.name = t;
+    p.username = t;
+    p.url = url;
+    p.f("Profile", url, url);
+    p.f(str::is_digits(t) ? "Profile ID" : "Username", t);
+    p.f("Note", "Facebook needs a signed-in browser to show profiles, so open it there.");
+    profile_out(res, p);
+    res->pivots({{"Facebook profile", url},
+                 {"Facebook people search", "https://www.facebook.com/search/people/?q=" + q(t)},
+                 {"Google", "https://www.google.com/search?q=site%3Afacebook.com+%22" + q(t) + "%22"},
+                 {"\xe2\x86\x92 Username search", "omnisight://username/" + t}});
+    return res;
+}
+
+// One entry point for all of them: "tiktok:name", "roblox:name", … (the app picks the platform from a list)
+ResultPtr platforms(const std::string& in, const Opt& o) {
+    std::string t = str::trim(unquote(in));
+    size_t c = t.find(':');
+    std::string pf = c == npos ? "" : str::lower(t.substr(0, c)), rest = c == npos ? t : str::trim(t.substr(c + 1));
+    if (pf == "discord") return discord(rest, o);
+    if (pf == "minecraft" || pf == "mc") return minecraft(rest, o);
+    if (pf == "tiktok") return tiktok(rest, o);
+    if (pf == "roblox") return roblox(rest, o);
+    if (pf == "steam") return steam(rest, o);
+    if (pf == "fivem" || pf == "cfx") return fivem(rest, o);
+    if (pf == "facebook" || pf == "fb") return facebook(rest, o);
+    auto res = std::make_shared<Result>("platforms", t);
+    res->note("Pick a platform: discord:, roblox:, minecraft:, tiktok:, steam:, fivem: or facebook: before the name, e.g. tiktok:samlamm14.", BAD);
     return res;
 }
 

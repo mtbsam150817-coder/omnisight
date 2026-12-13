@@ -225,7 +225,7 @@ double cache_ttl(const std::string& kind, const std::string& target) {
                                              "holehe", "harvester", "shodan", "censys", "darkweb", "wayback", "company",
                                              "sanctions", "threat", "activity", "wigle", "breaches", "discord", "minecraft",
                                              "mcserver", "reddit", "web", "subdomains", "phunter", "ghosttrack",
-                                             "asn", "pgp", "typo", "cve", "favicon", "tor"};
+                                             "asn", "pgp", "typo", "cve", "favicon", "tor", "tiktok", "roblox", "steam", "fivem", "platforms"};
     if (!ok.count(kind)) return 0;
     if (kind == "breaches" && str::starts(str::lower(target), "password:")) return 0;   // never keep a password around
     return kind == "mcserver" ? 60 : 300;
@@ -797,6 +797,16 @@ void CALLBACK edge_moved(HWINEVENTHOOK, DWORD, HWND h, LONG obj, LONG, DWORD, DW
         edge_sync();
     }
 }
+void CALLBACK edge_restored(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG, DWORD, DWORD) {
+    HWND w;
+    {
+        std::lock_guard<std::mutex> g(g_winmx);
+        w = g_hwnd;
+    }
+    if (h != w || obj != OBJID_WINDOW || !g_frameless || !IsWindow(w)) return;
+    frame_check(w);   // MINIMIZESTART marks it minimised; MINIMIZEEND cuts it again straight away
+    if (ev == EVENT_SYSTEM_MINIMIZEEND) edge_sync();
+}
 LRESULT CALLBACK edge_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     if (m == WM_NCHITTEST) return HTTRANSPARENT;
     if (m == EDGE_SYNC) {
@@ -820,6 +830,9 @@ void edge_start(HWND app) {
         GetWindowThreadProcessId(app, &pid);
         HWINEVENTHOOK hook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr, edge_moved, pid, 0,
                                              WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        // minimise / restore: re-cut the window the moment it comes back
+        HWINEVENTHOOK hook2 = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, nullptr, edge_restored, pid, 0,
+                                              WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         g_edge = e;
         g_edge_hook = hook;
         edge_sync();
@@ -830,6 +843,7 @@ void edge_start(HWND app) {
             if (!IsWindow(app)) break;
         }
         if (hook) UnhookWinEvent(hook);
+        if (hook2) UnhookWinEvent(hook2);
         if (g_edge == e) g_edge = nullptr;
         if (IsWindow(e)) DestroyWindow(e);
     }).detach();
@@ -853,12 +867,14 @@ std::mutex g_checkmx;
 void frame_check(HWND w) {
     std::lock_guard<std::mutex> g(g_checkmx);
     static bool was_min = false;
+    static int force = 0;   // after a restore, cut again for a second: the browser resets its shape in stages
     if (IsIconic(w)) { was_min = true; return; }
     RECT c;
     if (!content_rect(w, c)) return;
-    bool back = was_min;
+    if (was_min) force = 12;
     was_min = false;
-    if (back || !region_ok(w, c) || memcmp(&c, &g_clip, sizeof c) != 0) clip_now(w);
+    if (force > 0) { force--; clip_now(w); return; }
+    if (!region_ok(w, c) || memcmp(&c, &g_clip, sizeof c) != 0) clip_now(w);
 }
 // Keeps the cut in place: the browser resets the region when the window is resized or restored,
 // and the page area moves when it is maximised.
