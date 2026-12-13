@@ -319,7 +319,17 @@ textarea.input{height:auto;padding:11px 13px;resize:vertical;min-height:80px}
 /* minecraft */
 .mcwrap{display:grid;grid-template-columns:240px 1fr;gap:26px;padding:22px}
 .mcskin{height:300px;border-radius:14px;background:repeating-linear-gradient(45deg,#ffffff06 0 10px,transparent 10px 20px),#0b0b11;border:1px solid var(--line);display:grid;place-items:center;perspective:700px;overflow:hidden;position:relative}
-.mcskin canvas{image-rendering:pixelated;transition:transform .15s ease-out;filter:drop-shadow(0 18px 18px #000a)}
+.mcskin{height:340px;perspective:900px}
+.mc3d{position:absolute;inset:0;cursor:grab;touch-action:none;user-select:none}
+.mc3d.grab{cursor:grabbing}
+.mc3d .scene,.mc3d .joint,.mc3d .off,.mc3d .cube{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d}
+.mc3d .joint{transform:translate3d(var(--px),var(--py),0)}
+.mc3d .cube i{position:absolute;display:block;background-repeat:no-repeat;image-rendering:pixelated;backface-visibility:hidden}
+.mc3d .shadow{position:absolute;left:-56px;top:56px;width:112px;height:112px;border-radius:50%;background:radial-gradient(closest-side,#000a,transparent);transform:rotateX(90deg) translateZ(-2px)}
+.mcctl{position:absolute;top:10px;right:10px;display:flex;gap:6px;z-index:2}
+.mcctl button{width:30px;height:30px;border-radius:9px;border:1px solid var(--line2);background:#0e0e15cc;color:var(--faint);display:grid;place-items:center;cursor:pointer}
+.mcctl button svg{width:15px;height:15px}
+.mcctl button.on{color:var(--text);border-color:#5b8cff66}
 .mcskin .hint{position:absolute;bottom:8px;font-size:11px;color:var(--faint)}
 .mcname{font-size:34px;font-weight:800;letter-spacing:-.02em;display:flex;align-items:center;gap:12px}
 .mchead{width:40px;height:40px;image-rendering:pixelated;border-radius:6px}
@@ -1034,7 +1044,7 @@ function renderBot(b, results) {
 }
 function hydrate(el) {
   $$(".lnk[data-url]", el).forEach(a => a.onclick = () => openUrl(a.dataset.url));
-  $$("canvas[data-skin]", el).forEach(drawSkin);
+  $$(".mc3d[data-skin]", el).forEach(skin3d);
   $$("canvas[data-head]", el).forEach(drawHead);
   $$("canvas[data-cape]", el).forEach(drawCape);
   $$("img[data-fallback]", el).forEach(i => i.onerror = () => { i.replaceWith(Object.assign(document.createElement("div"), {className: "blogo none", textContent: i.dataset.fallback})); });
@@ -1094,7 +1104,9 @@ function renderMinecraft(r) {
   const names = d.names || [];
   return `<div class="card" style="overflow:hidden">
     <div class="mcwrap">
-      <div class="mcskin" id="skinbox">${d.skin ? `<canvas data-skin="${d.skin}" data-slim="${d.model === "slim" ? 1 : 0}" width="16" height="32"></canvas>` : `<div class="empty">No skin</div>`}<span class="hint">move the mouse to turn</span></div>
+      <div class="mcskin" id="skinbox">${d.skin ? `<div class="mc3d" data-skin="${d.skin}" data-slim="${d.model === "slim" ? 1 : 0}"${d.cape ? ` data-cape="${d.cape}"` : ""}></div>
+        <div class="mcctl"><button class="on" data-k="walk" title="Walk">${ic("activity")}</button><button class="on" data-k="spin" title="Spin">${ic("refresh")}</button><button data-k="reset" title="Front view">${ic("user")}</button></div>
+        <span class="hint">drag to turn · scroll to zoom</span>` : `<div class="empty">No skin</div>`}</div>
       <div><div class="row" style="gap:8px;color:#5fd068;font-weight:600;font-size:13px">${ic("cube")} Minecraft Java account</div>
         <div class="mcname">${d.skin ? `<canvas class="mchead" data-head="${d.skin}" width="8" height="8"></canvas>` : ""}${esc(d.name)}</div>
         <div class="mcfields">
@@ -1123,27 +1135,82 @@ async function drawHead(cv) { const im = await loadImg(cv.dataset.head); const c
   const a = x.getImageData(0, 0, 8, 8).data; let clear = false; for (let i = 3; i < a.length; i += 4) if (a[i] < 128) clear = true;
   if (clear || im.height === 64) c.drawImage(t, 0, 0); }
 async function drawCape(cv) { const im = await loadImg(cv.dataset.cape); const c = cv.getContext("2d"); c.imageSmoothingEnabled = false; c.drawImage(im, 1, 1, 10, 16, 0, 0, 10, 16); }
-// a front view from the skin texture (both layers), turned in 3D with CSS as the mouse moves
-async function drawSkin(cv) {
-  const im = await loadImg(cv.dataset.skin); const slim = cv.dataset.slim === "1"; const legacy = im.height === 32;
-  const c = cv.getContext("2d"); c.imageSmoothingEnabled = false; c.clearRect(0, 0, 16, 32);
-  const aw = slim ? 3 : 4;
-  const part = (sx, sy, w, h, dx, dy) => c.drawImage(im, sx, sy, w, h, dx, dy, w, h);
-  part(8, 8, 8, 8, 4, 0); part(20, 20, 8, 12, 4, 8);                     // head, body
-  part(44, 20, aw, 12, 4 - aw, 8);                                        // right arm
-  if (legacy) { c.save(); c.translate(16, 0); c.scale(-1, 1); part(44, 20, aw, 12, 4 - aw, 8); c.restore(); } else part(36, 52, aw, 12, 12, 8);
-  part(4, 20, 4, 12, 4, 20);                                              // right leg
-  if (legacy) { c.save(); c.translate(16, 0); c.scale(-1, 1); part(4, 20, 4, 12, 4, 20); c.restore(); } else part(20, 52, 4, 12, 8, 20);
-  // the hat layer: Minecraft ignores it on old 64×32 skins when it has no transparent pixel at all
-  const hat = (() => { if (!legacy) return true; const t = document.createElement("canvas"); t.width = 32; t.height = 16; const x = t.getContext("2d"); x.drawImage(im, 32, 0, 32, 16, 0, 0, 32, 16);
-    const a = x.getImageData(0, 0, 32, 16).data; for (let i = 3; i < a.length; i += 4) if (a[i] < 128) return true; return false; })();
-  if (hat) part(40, 8, 8, 8, 4, 0);
-  if (!legacy) { part(20, 36, 8, 12, 4, 8); part(44, 36, aw, 12, 4 - aw, 8); part(52, 52, aw, 12, 12, 8); part(4, 36, 4, 12, 4, 20); part(4, 52, 4, 12, 8, 20); }
-  cv.style.width = "128px"; cv.style.height = "256px";
-  const box = cv.parentElement;
-  box.onmousemove = e => { const r = box.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
-    cv.style.transform = `rotateY(${x * 50}deg) rotateX(${-y * 18}deg)`; };
-  box.onmouseleave = () => cv.style.transform = "";
+// The player as a real 3D model: every body part is a box whose six faces are cut from the skin
+// texture (Minecraft's own UV layout), with the second layer (hat, jacket, sleeves, trousers) as a
+// slightly bigger box around it. Drag to turn, scroll to zoom; the arms and legs swing as it walks.
+const MCPX = 7;   // screen pixels per skin pixel
+function legacyTo64(im) {   // 64×32 skins: build the left arm and leg by mirroring the right ones, as Minecraft does
+  const c = document.createElement("canvas"); c.width = 64; c.height = 64; const x = c.getContext("2d"); x.imageSmoothingEnabled = false;
+  x.drawImage(im, 0, 0);
+  const flip = (sx, sy, w, h, dx, dy) => { x.save(); x.translate(dx + w, dy); x.scale(-1, 1); x.drawImage(im, sx, sy, w, h, 0, 0, w, h); x.restore(); };
+  const limb = (u, v, w, h, d, du, dv) => {
+    flip(u + d, v, w, d, du + d, dv); flip(u + d + w, v, w, d, du + d + w, dv);                         // top, bottom
+    flip(u + d + w, v + d, d, h, du, dv + d); flip(u + d, v + d, w, h, du + d, dv + d);                 // left→right, front
+    flip(u, v + d, d, h, du + d + w, dv + d); flip(u + 2 * d + w, v + d, w, h, du + 2 * d + w, dv + d); // right→left, back
+  };
+  limb(0, 16, 4, 12, 4, 16, 48);    // leg
+  limb(40, 16, 4, 12, 4, 32, 48);   // arm
+  return c.toDataURL();
+}
+function mcBox(tex, tw, th, u, v, w, h, d, grow, cls) {
+  const S = MCPX, f = (fu, fv, fw, fh, tr) => `<i style="width:${fw*S}px;height:${fh*S}px;left:${-fw*S/2}px;top:${-fh*S/2}px;background-image:${tex};background-size:${tw*S}px ${th*S}px;background-position:${-fu*S}px ${-fv*S}px;transform:${tr}"></i>`;
+  const g = grow ? `scale3d(${(w+grow)/w},${(h+grow)/h},${(d+grow)/d})` : "";
+  return `<div class="cube${cls ? " " + cls : ""}" style="transform:${g}">` +
+    f(u+d, v+d, w, h, `translateZ(${d*S/2}px)`) + f(u+2*d+w, v+d, w, h, `rotateY(180deg) translateZ(${d*S/2}px)`) +
+    f(u, v+d, d, h, `rotateY(-90deg) translateZ(${w*S/2}px)`) + f(u+d+w, v+d, d, h, `rotateY(90deg) translateZ(${w*S/2}px)`) +
+    f(u+d, v, w, d, `rotateX(90deg) translateZ(${h*S/2}px)`) + f(u+d+w, v, w, d, `rotateX(-90deg) translateZ(${h*S/2}px)`) + `</div>`;
+}
+async function skin3d(el) {
+  let im = await loadImg(el.dataset.skin); const slim = el.dataset.slim === "1";
+  let src = el.dataset.skin, hat = true;
+  if (im.height === 32) {   // old skins: a fully opaque hat layer is ignored by the game too
+    const t = document.createElement("canvas"); t.width = 32; t.height = 16; const x = t.getContext("2d"); x.drawImage(im, 32, 0, 32, 16, 0, 0, 32, 16);
+    const a = x.getImageData(0, 0, 32, 16).data; hat = false; for (let i = 3; i < a.length; i += 4) if (a[i] < 128) { hat = true; break; }
+    src = legacyTo64(im);
+  }
+  const T = `url('${src}')`, S = MCPX, aw = slim ? 3 : 4, B = (...a) => mcBox(T, 64, 64, ...a);
+  // joints: [class, pivot x/y, box offset from the pivot, inner box, outer box]
+  const part = (cls, px, py, ox, oy, inner, outer) => `<div class="joint ${cls}" style="--px:${px*S}px;--py:${py*S}px"><div class="off" style="transform:translate3d(${ox*S}px,${oy*S}px,0)">${inner}${outer || ""}</div></div>`;
+  let cape = "";
+  if (el.dataset.cape) cape = `<div class="joint cape" style="--px:0px;--py:${-8*S}px"><div class="off" style="transform:translate3d(0,${8*S}px,${-2.6*S}px) rotateY(180deg)">${mcBox(`url('${el.dataset.cape}')`, 64, 32, 0, 0, 10, 16, 1, 0)}</div></div>`;
+  el.innerHTML = `<div class="scene">
+    ${part("head", 0, -8, 0, -4, B(0, 0, 8, 8, 8, 0), hat ? B(32, 0, 8, 8, 8, 1, "outer") : "")}
+    ${part("body", 0, -2, 0, 0, B(16, 16, 8, 12, 4, 0), B(16, 32, 8, 12, 4, .5, "outer"))}
+    ${part("armR", -(4 + aw / 2), -7, 0, 5, B(40, 16, aw, 12, 4, 0), B(40, 32, aw, 12, 4, .5, "outer"))}
+    ${part("armL", 4 + aw / 2, -7, 0, 5, B(32, 48, aw, 12, 4, 0), B(48, 48, aw, 12, 4, .5, "outer"))}
+    ${part("legR", -2, 4, 0, 6, B(0, 16, 4, 12, 4, 0), B(0, 32, 4, 12, 4, .5, "outer"))}
+    ${part("legL", 2, 4, 0, 6, B(16, 48, 4, 12, 4, 0), B(0, 48, 4, 12, 4, .5, "outer"))}
+    ${cape}<div class="shadow"></div></div>`;
+  const sc = $(".scene", el), J = k => $(".joint." + k, el), box = el.parentElement;
+  const st = {yaw: -28, pitch: -8, zoom: 1, walk: true, spin: true, drag: null, vel: 0, t: 0};
+  $$(".mcctl button", box).forEach(b => b.onclick = () => {
+    const k = b.dataset.k;
+    if (k === "reset") { st.yaw = 0; st.pitch = 0; st.zoom = 1; st.vel = 0; return; }
+    st[k] = !st[k]; b.classList.toggle("on", st[k]);
+  });
+  el.onpointerdown = e => { st.drag = {x: e.clientX, y: e.clientY, yaw: st.yaw, pitch: st.pitch, lx: e.clientX, lt: performance.now()}; st.vel = 0; el.setPointerCapture(e.pointerId); el.classList.add("grab"); };
+  el.onpointermove = e => { if (!st.drag) return; const D = st.drag, now = performance.now();
+    st.yaw = D.yaw + (e.clientX - D.x) * .6; st.pitch = Math.max(-35, Math.min(35, D.pitch - (e.clientY - D.y) * .4));
+    st.vel = (e.clientX - D.lx) * .6 / Math.max(8, now - D.lt) * 16; D.lx = e.clientX; D.lt = now; };
+  el.onpointerup = el.onpointercancel = () => { st.drag = null; el.classList.remove("grab"); };
+  el.onwheel = e => { e.preventDefault(); st.zoom = Math.max(.6, Math.min(1.7, st.zoom * (e.deltaY < 0 ? 1.08 : .93))); };
+  let last = performance.now();
+  const frame = now => {
+    if (!document.body.contains(el)) return;
+    const dt = Math.min(.05, (now - last) / 1000); last = now;
+    if (!st.drag) { if (Math.abs(st.vel) > .05) { st.yaw += st.vel; st.vel *= .94; } else if (st.spin) st.yaw += dt * 22; }
+    if (st.walk) st.t += dt * 6;
+    const sw = st.walk ? Math.sin(st.t) : 0, bob = st.walk ? Math.abs(Math.cos(st.t)) * .5 * S : 0;
+    sc.style.transform = `translateY(${18 - bob}px) scale(${st.zoom}) rotateX(${st.pitch}deg) rotateY(${st.yaw}deg)`;
+    J("armR").style.transform = `translate3d(var(--px),var(--py),0) rotateX(${sw * 38}deg) rotateZ(${4}deg)`;
+    J("armL").style.transform = `translate3d(var(--px),var(--py),0) rotateX(${-sw * 38}deg) rotateZ(${-4}deg)`;
+    J("legR").style.transform = `translate3d(var(--px),var(--py),0) rotateX(${-sw * 34}deg)`;
+    J("legL").style.transform = `translate3d(var(--px),var(--py),0) rotateX(${sw * 34}deg)`;
+    J("head").style.transform = `translate3d(var(--px),var(--py),0) rotateY(${Math.sin(st.t * .25) * 10}deg)`;
+    const c = J("cape"); if (c) c.style.transform = `translate3d(var(--px),var(--py),0) rotateX(${-(8 + (st.walk ? 14 + Math.sin(st.t * 2) * 4 : 0))}deg)`;
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
 }
 
 /* minecraft server */
