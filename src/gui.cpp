@@ -39,6 +39,7 @@
 
 #include "bot.hpp"
 #include "common.hpp"
+#include "gui_font.hpp"
 #include "gui_icon.hpp"
 #include "gui_page.hpp"
 #include "http.hpp"
@@ -538,7 +539,8 @@ void respond(SOCKET s, int code, const std::string& type, const std::string& bod
     h += "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n";
     if (page)
         h += "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-             "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n";
+             "img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com; "
+             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n";
     h += "\r\n";
     send_all(s, h + body);
 }
@@ -590,6 +592,203 @@ void apply_case_meta(cases::Case& c, const json& in) {
     if (in.contains("description") && in["description"].is_string()) c.description = S("description").substr(0, 4000);
 }
 
+// ── the window frame ─────────────────────────────────────────────────────────
+// The page draws its own title bar (logo, status, minimise / maximise / close). On Windows the
+// browser's title bar and borders are cut off the app window with a window region, so only the
+// page shows; dragging and resizing are done here, following the mouse, since the page cannot
+// move its own window. Elsewhere the desktop's own frame stays and the page hides its buttons.
+#ifdef _WIN32
+HWND g_hwnd = nullptr;
+std::mutex g_winmx;
+std::atomic<bool> g_frameless{false};
+std::atomic<bool> g_moving{false};
+RECT g_clip{0, 0, 0, 0}, g_restore{0, 0, 0, 0};
+bool g_fakemax = false;
+struct FindTitle { std::wstring title; HWND found = nullptr; };
+BOOL CALLBACK find_title(HWND h, LPARAM lp) {
+    auto* c = (FindTitle*)lp;
+    wchar_t cls[64], t[256];
+    GetClassNameW(h, cls, 64);
+    if (wcscmp(cls, L"Chrome_WidgetWin_1") != 0) return TRUE;
+    int n = GetWindowTextW(h, t, 256);
+    if (n > 0 && c->title == std::wstring(t, n)) {
+        c->found = h;
+        return FALSE;
+    }
+    return TRUE;
+}
+BOOL CALLBACK find_content(HWND h, LPARAM lp) {
+    wchar_t cls[64];
+    GetClassNameW(h, cls, 64);
+    if (wcscmp(cls, L"Chrome_RenderWidgetHostHWND") == 0 && IsWindowVisible(h)) {
+        RECT r;
+        GetWindowRect(h, &r);
+        auto* best = (std::pair<HWND, long>*)lp;
+        long a = (r.right - r.left) * (r.bottom - r.top);
+        if (a > best->second) *best = {h, a};
+    }
+    return TRUE;
+}
+// Where the page sits inside the window, in window coordinates.
+bool content_rect(HWND w, RECT& out) {
+    std::pair<HWND, long> best{nullptr, 0};
+    EnumChildWindows(w, find_content, (LPARAM)&best);
+    if (!best.first) return false;
+    RECT wr, cr;
+    GetWindowRect(w, &wr);
+    GetWindowRect(best.first, &cr);
+    out = {cr.left - wr.left, cr.top - wr.top, cr.right - wr.left, cr.bottom - wr.top};
+    return out.right - out.left > 200 && out.bottom - out.top > 150;
+}
+void clip_now(HWND w) {
+    RECT c;
+    if (!content_rect(w, c)) return;
+    HRGN rg = g_fakemax || IsZoomed(w) ? CreateRectRgn(c.left, c.top, c.right, c.bottom)
+                                       : CreateRoundRectRgn(c.left, c.top, c.right + 1, c.bottom + 1, 18, 18);
+    SetWindowRgn(w, rg, TRUE);   // the system owns the region from here on
+    g_clip = c;
+}
+void unclip(HWND w) { SetWindowRgn(w, nullptr, TRUE); }
+// Keeps the cut in place: the browser resets the region when the window is resized, and the page
+// area moves when it is maximised.
+void frame_watch() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        std::thread([] {
+            for (;;) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(150));
+                HWND w;
+                {
+                    std::lock_guard<std::mutex> g(g_winmx);
+                    w = g_hwnd;
+                }
+                if (!w || !IsWindow(w) || !g_frameless || g_moving) continue;
+                RECT c;
+                HRGN probe = CreateRectRgn(0, 0, 0, 0);
+                int kind = GetWindowRgn(w, probe);
+                DeleteObject(probe);
+                if (!content_rect(w, c)) continue;
+                if (kind == ERROR || kind == NULLREGION || memcmp(&c, &g_clip, sizeof c) != 0) clip_now(w);
+            }
+        }).detach();
+    });
+}
+// The page fills the screen's work area (the browser's own maximise would leave a gap where its
+// hidden title bar is).
+void toggle_max(HWND w) {
+    if (IsZoomed(w)) ShowWindow(w, SW_RESTORE);
+    if (g_fakemax) {
+        g_fakemax = false;
+        SetWindowPos(w, nullptr, g_restore.left, g_restore.top, g_restore.right - g_restore.left, g_restore.bottom - g_restore.top,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+        return;
+    }
+    RECT c;
+    if (!content_rect(w, c)) {
+        ShowWindow(w, SW_MAXIMIZE);
+        return;
+    }
+    RECT wr;
+    GetWindowRect(w, &wr);
+    g_restore = wr;
+    MONITORINFO mi{sizeof mi};
+    GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mi);
+    RECT a = mi.rcWork;
+    int ww = wr.right - wr.left, wh = wr.bottom - wr.top;
+    int x = a.left - c.left, y = a.top - c.top;
+    int nw = (a.right - a.left) + c.left + (ww - c.right), nh = (a.bottom - a.top) + c.top + (wh - c.bottom);
+    g_fakemax = true;
+    SetWindowPos(w, nullptr, x, y, nw, nh, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+// Follow the mouse until its button comes up: moving (edge empty) or resizing from an edge.
+void follow_mouse(HWND w, const std::string& edge) {
+    if (g_moving.exchange(true)) return;
+    std::thread([w, edge] {
+        POINT p0;
+        GetCursorPos(&p0);
+        if (edge.empty() && g_fakemax) {   // dragging a maximised window: restore it under the cursor
+            RECT cur;
+            GetWindowRect(w, &cur);
+            double fx = (p0.x - cur.left) / double(std::max<LONG>(1, cur.right - cur.left));
+            g_fakemax = false;
+            int rw = g_restore.right - g_restore.left, rh = g_restore.bottom - g_restore.top;
+            SetWindowPos(w, nullptr, p0.x - int(fx * rw), cur.top, rw, rh, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        RECT r0;
+        GetWindowRect(w, &r0);
+        while (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) {
+            POINT p;
+            GetCursorPos(&p);
+            int dx = p.x - p0.x, dy = p.y - p0.y;
+            if (edge.empty()) {
+                SetWindowPos(w, nullptr, r0.left + dx, r0.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            } else {
+                int nw = r0.right - r0.left, nh = r0.bottom - r0.top;
+                if (edge.find('r') != std::string::npos) nw = std::max(880, nw + dx);
+                if (edge.find('b') != std::string::npos) nh = std::max(560, nh + dy);
+                SetWindowPos(w, nullptr, 0, 0, nw, nh, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(6));
+        }
+        if (edge.empty()) {   // let go at the top of the screen: fill it, as Windows does
+            POINT p;
+            GetCursorPos(&p);
+            MONITORINFO mi{sizeof mi};
+            GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mi);
+            if (p.y <= mi.rcMonitor.top + 2) toggle_max(w);
+        }
+        g_moving = false;
+    }).detach();
+}
+#endif
+
+json window_op(const json& in) {
+    std::string op = in.contains("op") && in["op"].is_string() ? in["op"].get<std::string>() : "";
+#ifdef _WIN32
+    if (op == "bind") {
+        std::string t = in.contains("title") && in["title"].is_string() ? in["title"].get<std::string>() : "";
+        FindTitle f{wide(t)};
+        for (int i = 0; i < 25 && !f.found; i++) {
+            EnumWindows(find_title, (LPARAM)&f);
+            if (!f.found) std::this_thread::sleep_for(std::chrono::milliseconds(80));
+        }
+        if (!f.found) return {{"native", false}};
+        {
+            std::lock_guard<std::mutex> g(g_winmx);
+            g_hwnd = f.found;
+        }
+        bool on = !in.contains("frameless") || !in["frameless"].is_boolean() || in["frameless"].get<bool>();
+        g_frameless = on;
+        if (on) clip_now(f.found);
+        frame_watch();
+        return {{"native", true}, {"frameless", on}};
+    }
+    HWND w;
+    {
+        std::lock_guard<std::mutex> g(g_winmx);
+        w = g_hwnd;
+    }
+    if (!w || !IsWindow(w)) return {{"native", false}};
+    if (op == "frameless") {
+        bool on = in.contains("on") && in["on"].is_boolean() && in["on"].get<bool>();
+        g_frameless = on;
+        if (on) clip_now(w);
+        else {
+            if (g_fakemax) toggle_max(w);
+            unclip(w);
+        }
+    } else if (op == "min") ShowWindow(w, SW_MINIMIZE);
+    else if (op == "max") toggle_max(w);
+    else if (op == "close") PostMessageW(w, WM_CLOSE, 0, 0);
+    else if (op == "drag") follow_mouse(w, "");
+    else if (op == "resize") follow_mouse(w, in.contains("edge") && in["edge"].is_string() ? in["edge"].get<std::string>() : "br");
+    return {{"native", true}, {"frameless", g_frameless.load()}, {"max", g_fakemax || IsZoomed(w)}};
+#else
+    (void)op;
+    return {{"native", false}};
+#endif
+}
+
 // ── pictures from the web, for the page (its CSP only lets it load from here) ─
 std::mutex g_imgmx;
 std::map<std::string, std::string> g_imgs;
@@ -599,6 +798,8 @@ bool img_host_ok(const std::string& url) {
     for (const char* ok : {"logos.haveibeenpwned.com", "xposedornot.com", "cdn.discordapp.com", "media.discordapp.net",
                            "textures.minecraft.net", "avatars.githubusercontent.com", "www.gravatar.com", "gravatar.com"})
         if (h == ok) return true;
+    // a site's own icon, for services with no logo built in (Shodan, Censys, WiGLE …)
+    if (h == "www.google.com" && str::starts(url, "https://www.google.com/s2/favicons?")) return true;
     return false;
 }
 std::string sniff_image(const std::string& b) {
@@ -651,6 +852,8 @@ void handle(SOCKET s) {
         page = str::replace_all(page, "%%VERSION%%", OMNISIGHT_VERSION);
         return respond(s, 200, "text/html; charset=utf-8", page, true);
     }
+    if (r.method == "GET" && r.path == "/font/inter.woff2")
+        return respond(s, 200, "font/woff2", std::string((const char*)INTER_WOFF2, sizeof INTER_WOFF2));
     if (r.method == "GET" && (r.path == "/icon.png" || r.path == "/favicon.ico"))
         return respond(s, 200, "image/png", std::string((const char*)ICON_PNG, sizeof ICON_PNG));
     if (r.method == "GET" && r.path == "/img") {
@@ -925,6 +1128,7 @@ void handle(SOCKET s) {
         const json& cat = mod::breach_catalog();
         return reply(s, json{{"breaches", cat}, {"count", cat.size()}});
     }
+    if (api == "win" && r.method == "POST") return reply(s, window_op(in));
     if (api == "install-tools" && r.method == "POST") {
         std::string err;
         if (!start_tool_installer(err)) return fail(s, 500, "Could not start the installer: " + err);
