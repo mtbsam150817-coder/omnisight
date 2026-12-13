@@ -2020,7 +2020,7 @@ static void lens(ResultPtr& res, const std::string& url_in, const std::string& d
     }
     std::string url = url_in;
     if (url.empty()) {
-        if (QUIET || !console_input()) { res->note("Google Lens runs on local pictures when you open them yourself (7 on the home screen).", DIM); return; }
+        if (QUIET || (!console_input() && !in_app())) { res->note("Google Lens runs on local pictures when you open them yourself (7 on the home screen).", DIM); return; }
         if (!confirm(wht("Search Google Lens for this picture?") + dim(" It is uploaded to litterbox.catbox.moe for 1 hour so Google can see it, then deleted.")))
             return;
         Spinner sp("uploading for 1 hour");

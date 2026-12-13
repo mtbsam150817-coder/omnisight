@@ -268,6 +268,8 @@ void enable_vt() {
 #endif
 
 bool console_input() { return g_console_in; }
+std::function<bool(const std::vector<std::string>&)> OPEN_CONSOLE;
+bool in_app() { return (bool)ASKER && !g_console_in && !QUIET; }
 
 // ── what the terminal can draw ───────────────────────────────────────────────
 // A terminal that understands sixel answers a primary-device-attributes request with

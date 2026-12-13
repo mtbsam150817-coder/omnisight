@@ -649,6 +649,7 @@ double scale_of(HWND w) {
     return (dpi ? dpi : 96) / 96.0;
 }
 void edge_kick();
+void frame_check(HWND w);
 // Windows 11 draws its own 1px border, rounded corners and shadow around the whole window,
 // title bar included, even when only the page is left visible. Those showed as thin lines
 // above and beside the app. Turn them off while the built-in frame is on.
@@ -791,7 +792,10 @@ void CALLBACK edge_moved(HWINEVENTHOOK, DWORD, HWND h, LONG obj, LONG, DWORD, DW
         std::lock_guard<std::mutex> g(g_winmx);
         w = g_hwnd;
     }
-    if (h == w && obj == OBJID_WINDOW) edge_sync();
+    if (h == w && obj == OBJID_WINDOW) {
+        if (g_frameless && !g_moving && IsWindow(w)) frame_check(w);   // straight away, not at the next poll
+        edge_sync();
+    }
 }
 LRESULT CALLBACK edge_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     if (m == WM_NCHITTEST) return HTTRANSPARENT;
@@ -833,26 +837,44 @@ void edge_start(HWND app) {
 void edge_kick() {
     if (g_edge) PostMessageW(g_edge, EDGE_SYNC, 0, 0);
 }
-// Keeps the cut in place: the browser resets the region when the window is resized, and the page
-// area moves when it is maximised.
+// Is the window still cut to our shape? Ours lies inside the page area; after a minimise and
+// restore (or a resize) the browser sets a region of its own that covers the whole window, its
+// title bar included, so "has a region" is not enough.
+bool region_ok(HWND w, const RECT& c) {
+    HRGN probe = CreateRectRgn(0, 0, 0, 0);
+    int kind = GetWindowRgn(w, probe);
+    RECT b{};
+    if (kind != ERROR && kind != NULLREGION) GetRgnBox(probe, &b);
+    DeleteObject(probe);
+    if (kind == ERROR || kind == NULLREGION) return false;
+    return b.left >= c.left && b.top >= c.top && b.right <= c.right && b.bottom <= c.bottom;
+}
+std::mutex g_checkmx;
+void frame_check(HWND w) {
+    std::lock_guard<std::mutex> g(g_checkmx);
+    static bool was_min = false;
+    if (IsIconic(w)) { was_min = true; return; }
+    RECT c;
+    if (!content_rect(w, c)) return;
+    bool back = was_min;
+    was_min = false;
+    if (back || !region_ok(w, c) || memcmp(&c, &g_clip, sizeof c) != 0) clip_now(w);
+}
+// Keeps the cut in place: the browser resets the region when the window is resized or restored,
+// and the page area moves when it is maximised.
 void frame_watch() {
     static std::once_flag once;
     std::call_once(once, [] {
         std::thread([] {
             for (;;) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(150));
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 HWND w;
                 {
                     std::lock_guard<std::mutex> g(g_winmx);
                     w = g_hwnd;
                 }
                 if (!w || !IsWindow(w) || !g_frameless || g_moving) continue;
-                RECT c;
-                HRGN probe = CreateRectRgn(0, 0, 0, 0);
-                int kind = GetWindowRgn(w, probe);
-                DeleteObject(probe);
-                if (!content_rect(w, c)) continue;
-                if (kind == ERROR || kind == NULLREGION || memcmp(&c, &g_clip, sizeof c) != 0) clip_now(w);
+                frame_check(w);
             }
         }).detach();
     });
@@ -1541,6 +1563,7 @@ int gui_main() {
     SINK = sink_line;
     STATUS = status_line;
     ASKER = ask_window;
+    OPEN_CONSOLE = launch_console;
 
     std::thread([ls] {
         for (;;) {

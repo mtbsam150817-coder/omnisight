@@ -1149,6 +1149,12 @@ function appText(t) {
     .replace(/Install it with the recon installer: home screen → I, then type i \(installs every tool; safe to repeat\)\./, "Install it from Tools & consoles → Install all tools.")
     .replace(/ \((?:N|MH|OG|7) on the home screen\)/, " (press Open interactive view above)")
     .replace(/open it from the home screen \((?:MH|OG)\)/, "press Open interactive view above")
+    .replace(/Tool status \(I\) → g\d+ has a step-by-step guide/g, "Settings → API keys has a step-by-step guide")
+    .replace(/Tool status \(I\) → API keys/g, "Settings → API keys")
+    .replace(/Tool status(?: \(I\)|, I)/g, "Settings → API keys")
+    .replace(/run the installer \(I, then i\)/g, "use Tools & consoles → Install all tools")
+    .replace(/Settings → T tools/g, "Settings")
+    .replace(/ \((?:GV|SV|M)\)/g, "")
     .replace(/Settings → [A-Z]{1,2}\b/g, "Settings → API keys");
 }
 function appify(r) { if (r && Array.isArray(r.notes)) r.notes = r.notes.map(n => typeof n === "string" ? appText(n) : n && n.text ? Object.assign(n, {text: appText(n.text)}) : n);

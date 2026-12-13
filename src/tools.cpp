@@ -1472,6 +1472,19 @@ static ResultPtr need_install(ResultPtr res, const std::string& name, const std:
 // asks its own questions, and ReconX carries on when it ends (Ctrl+C stops it).
 #ifdef _WIN32
 static int run_here(const std::string& title, const std::string& cmd, const std::string& cwd) {
+    if (in_app()) {   // the app has no terminal to hand over: the tool opens in a window of its own
+        std::string t;
+        for (char ch : title) t += isalnum((unsigned char)ch) || ch == ' ' || ch == '-' || ch == '.' ? ch : ' ';
+        std::wstring cl = wide("cmd.exe /d /s /k \"title " + t + " && " + cmd + "\"");
+        std::wstring wd = wide(cwd);
+        STARTUPINFOW si{};
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(nullptr, &cl[0], nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, wd.empty() ? nullptr : wd.c_str(), &si, &pi)) return -1;
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return 0;
+    }
     HANDLE hin = GetStdHandle(STD_INPUT_HANDLE);
     DWORD mode = 0;
     bool got = GetConsoleMode(hin, &mode);
@@ -1545,6 +1558,7 @@ static bool launch_window(const std::string& title, const std::string& cmd, cons
 }
 #else
 static int run_here(const std::string& title, const std::string& cmd, const std::string& cwd) {
+    if (in_app()) return plat::open_terminal(title, cmd, cwd) ? 0 : -1;   // the app has no terminal to hand over
     int w = width();
     out("");
     out("  " + acc("✿ " + title, true) + dim(" is running here — answer its questions below. Ctrl+C stops it; you come back to ReconX when it ends."));
@@ -2097,7 +2111,7 @@ ResultPtr holmes(const std::string& in, const Opt& opt) {
         res->note("Mr.Holmes is menu-driven: open it from the home screen (MH).", DIM);
         return res;
     }
-    if (confirm(wht("Start Mr.Holmes") + dim(" here? It is menu-driven — pick the search in its menu" +
+    if (confirm(wht("Start Mr.Holmes") + dim(std::string(in_app() ? " in a window of its own?" : " here?") + " It is menu-driven — pick the search in its menu" +
                                             std::string(t.empty() ? "." : " and enter: " + t)))) {
         if (run_here("Mr.Holmes", venv_python("venv-mrholmes") + " MrHolmes.py", dir_of(mh)) == -1) res->note("Could not start Mr.Holmes.", BAD);
         else res->note("Mr.Holmes saves its reports inside its own folder: " + dir_of(mh), OK);
@@ -2526,6 +2540,22 @@ ResultPtr godseye(const std::string& in, const Opt& opt) {
     res->kv("In this console", "the live map (GV): flights, military aircraft, satellites, quakes, events, ships — clickable");
     res->kv("Full 3D", find_godseye().empty() ? "not installed — run the installer (I, then i)" : "installed: " + find_godseye(),
             find_godseye().empty() ? WARN : OK);
+    if (in_app()) {   // no menu in the app: open the best view there is
+        std::string err;
+        if (!find_godseye().empty() && godseye_start(err))
+            res->note("God's Eye View (3D) is starting and opens in your browser (http://localhost:4173). It keeps running until you close ReconX.", OK);
+        else {
+            std::vector<std::string> a = {"--map"};
+            if (!str::trim(in).empty()) a.push_back(str::trim(in));
+            bool opened = OPEN_CONSOLE && OPEN_CONSOLE(a);
+            res->note(opened ? "The live map opened in a window of its own: flights, military aircraft, satellites, quakes and ships. Drag, zoom and click anything."
+                             : "Could not open a terminal window for the live map.", opened ? OK : BAD);
+            if (!err.empty()) res->note(err, WARN);
+            else res->note("For the full 3D globe in your browser, install God's Eye View: Tools & consoles → Install all tools (it needs Node.js).", DIM);
+        }
+        res->pivots({{"God's Eye View on GitHub", "https://github.com/bilawalsidhu/gods-eye-view"}, {"godseyeview.ai", "https://godseyeview.ai/"}});
+        return res;
+    }
     if (opt.interactive && !QUIET) {
         std::string v = str::lower(ask(dim("Enter open the console live map · 3 start the full 3D God's Eye View · q back:")));
         if (v == "3") {

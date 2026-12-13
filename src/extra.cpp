@@ -995,7 +995,7 @@ ResultPtr mailheader(const std::string& in, const Opt& opt) {
     auto res = std::make_shared<Result>("mailheader", from_where.empty() ? src : from_where);
     banner("E-mail header analysis", from_where.empty() ? src : from_where, "hops \xc2\xb7 origin IP \xc2\xb7 SPF/DKIM/DMARC \xc2\xb7 spoofing signs");
     if (text.empty()) {
-        res->note(src.empty() ? "The clipboard is empty. Copy the full headers first (Gmail: \xe2\x8b\xae \xe2\x86\x92 Show original \xe2\x86\x92 Copy to clipboard; Outlook: File \xe2\x86\x92 Properties \xe2\x86\x92 Internet headers), then run this again with no target."
+        res->note(from_where == "clipboard" ? "The clipboard is empty. Copy the full headers first (Gmail: \xe2\x8b\xae \xe2\x86\x92 Show original \xe2\x86\x92 Copy to clipboard; Outlook: File \xe2\x86\x92 Properties \xe2\x86\x92 Internet headers), then run this again with  clipboard  as the target."
                               : "Not a file: " + src + ". Give a .eml/.txt file, or leave the target empty to read the headers from the clipboard.", BAD);
         return res;
     }

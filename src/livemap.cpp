@@ -1235,7 +1235,10 @@ ResultPtr livemap(const std::string& in, const Opt& opt) {
             V.draw();
             fputs("\n", stdout);
         }
-        res->note("Run it from the console for the interactive map: drag, zoom, click anything.", DIM);
+        std::vector<std::string> a = {"--map"};
+        if (!target.empty()) a.push_back(target);
+        if (in_app() && OPEN_CONSOLE && OPEN_CONSOLE(a)) res->note("The interactive map opened in a window of its own: drag, zoom, click anything.", OK);
+        else res->note("Run it from the console for the interactive map: drag, zoom, click anything.", DIM);
         res->pivots({{"God's Eye View (full 3D)", "https://github.com/bilawalsidhu/gods-eye-view"}, {"ADS-B Exchange", "https://globe.adsbexchange.com/"}});
         return res;
     }

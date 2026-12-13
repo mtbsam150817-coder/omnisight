@@ -77,6 +77,10 @@ extern std::function<void(const std::string&)> SINK;
 extern std::function<void(const std::string&)> STATUS;
 extern std::function<std::string(const std::string&)> ASKER;
 bool console_input();
+// Running inside the desktop app: questions go to its window and there is no terminal of our own.
+bool in_app();
+// Set by the app: opens ReconX itself, with these arguments, in a terminal window of its own.
+extern std::function<bool(const std::vector<std::string>&)> OPEN_CONSOLE;
 bool input_eof();
 
 class Spinner {
