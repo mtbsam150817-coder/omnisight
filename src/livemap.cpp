@@ -1497,8 +1497,8 @@ json geo_api(const std::map<std::string, std::string>& q) {
         double la, lo;
         if (sscanf(s.c_str(), "%lf , %lf", &la, &lo) == 2 && std::fabs(la) <= 90 && std::fabs(lo) <= 180) return json{{"found", true}, {"lat", la}, {"lon", lo}, {"name", s}, {"zoom", 11}};
         // photon first, then Open-Meteo's place search, then Nominatim: any one of them can be busy
-        for (int tries = 0; tries < 2; tries++) {
-            json j = http::get_json("https://photon.komoot.io/api/?limit=1&q=" + http::q(s), 8);
+        for (int tries = 0; tries < 1; tries++) {
+            json j = http::get_json("https://photon.komoot.io/api/?limit=1&q=" + http::q(s), 5);
             if (j.is_object() && j.contains("features") && j["features"].is_array() && !j["features"].empty()) {
                 auto& c = j["features"][0]["geometry"]["coordinates"];
                 auto& p = j["features"][0]["properties"];
@@ -1510,7 +1510,7 @@ json geo_api(const std::map<std::string, std::string>& q) {
                 }
             }
         }
-        json m = http::get_json("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=" + http::q(s), 8);
+        json m = http::get_json("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=" + http::q(s), 5);
         if (m.is_object() && m.contains("results") && m["results"].is_array() && !m["results"].empty()) {
             auto& r = m["results"][0];
             if (r.contains("latitude") && r.contains("longitude"))

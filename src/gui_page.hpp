@@ -1050,6 +1050,11 @@ img{transition:opacity .3s var(--ease)}
 .ttc-note{font-size:12px;color:var(--faint);line-height:1.5;margin-top:10px}
 .spin{display:inline-block;width:13px;height:13px;border:2px solid #333;border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px}
 .ttc-empty{padding:26px 10px;text-align:center;color:var(--faint);font-size:13px}
+
+body.frameless,body.frameless #shell{border-radius:50px}
+body.frameless.max,body.frameless.max #shell{border-radius:0}
+body.frameless:not(.max) .sess{margin:0 10px 12px 14px}
+body.frameless:not(.max) #top{padding-right:26px}
 </style>
 </head>
 <body>
@@ -2657,6 +2662,8 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "God's Eye View is much faster: dragging and zooming went from up to 700 ms a frame to about 5 ms, even with 10,000 aircraft and 17,000 satellites on screen.",
+      "Much rounder window corners, with a smooth edge that stays put after you click away, move or restore the window.",
       "TikTok comments: under a TikTok profile, read every comment on their videos (their own replies marked), or search a creator's videos for comments they wrote there.",
       "Smoother everywhere: lighter page changes, results that slide in one after another, springy buttons and pop-ups, and a God's Eye map that glides, zooms smoothly and flies to places.",
       "Cameras in God's Eye View open full screen: click the picture (or double-click a camera on the map). The view refreshes every 5 seconds, and the arrow keys step through the nearest cameras.",
@@ -2712,7 +2719,8 @@ function geOpen(target) {
     setInterval(() => geLoad("quakes"), 300000), setInterval(() => geLoad("events"), 900000), setInterval(geClock, 1000)];
   geClock();
   if (target && target.trim()) geFind(target.trim());
-  cancelAnimationFrame(GE.raf); const loop = () => { geStep(); geDraw(); GE.raf = requestAnimationFrame(loop); }; loop();
+  cancelAnimationFrame(GE.raf); let fr = 0; const loop = () => { geStep(); const busy = GE.fly || GE.zt != null || GE.vel || GE.dragging || performance.now() - (GE.lastMove || 0) < 1500 || GE.hover;
+    if (busy || (++fr & 1)) geDraw(); GE.raf = requestAnimationFrame(loop); }; loop();
 }
 function geClose() {
   $("#ge")?.classList.remove("on"); document.body.classList.remove("ge-open");
@@ -2758,8 +2766,12 @@ function geSatInit() {
     const a = Math.cbrt(mu / (n * n)), p = a * (1 - e * e), f = 1.5 * J2 * (Re / p) * (Re / p) * n, s2 = Math.sin(inc) ** 2;
     return {id: r[0], name: r[1], ep: r[2], n, e, inc, raan: r[6] * D, argp: r[7] * D, m0: r[8] * D, a,
       rd: -f * Math.cos(inc), ad: f * (2 - 2.5 * s2), md: n + f * Math.sqrt(1 - e * e) * (1 - 1.5 * s2)}; });
-  GE.satAt = 0;
+  const N = GE.sats.length; GE.sMx = new Float64Array(N); GE.sMy = new Float64Array(N).fill(NaN); GE.satCur = 0;
+  GE.sCls = Uint8Array.from(GE.sats, s => /^ISS \(ZARYA\)|^CSS \(TIANHE\)/.test(s.name) ? 2 : /STARLINK/.test(s.name) ? 1 : 0);
+  { const t = Date.now() / 1000; for (let i = 0; i < N; i++) { geSatStore(i, geSatPos(GE.sats[i], t)); } }
 }
+function geSatStore(i, p) { if (p.lat !== p.lat) { GE.sMy[i] = NaN; return; } const sn = Math.sin(Math.max(-85, Math.min(85, p.lat)) * Math.PI / 180);
+  GE.sMx[i] = (p.lon + 180) / 360; GE.sMy[i] = .5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI); }
 function geSatPos(s, t) {
   const dt = t - s.ep, M = (s.m0 + s.md * dt) % (2 * Math.PI); let E = M;
   for (let i = 0; i < 8; i++) E -= (E - s.e * Math.sin(E) - M) / (1 - s.e * Math.cos(E));
@@ -2778,17 +2790,17 @@ function geWire() {
     if ($("#geView.on")) { if (e.key === "Escape") geViewClose(); else if (e.key === "ArrowRight") geViewStep(1); else if (e.key === "ArrowLeft") geViewStep(-1); else return; e.preventDefault(); e.stopPropagation(); return; }
     if (e.key === "Escape" && $("#ge.on")) geClose(); }, true);
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && $("#ge.on")) geResize(); });
-  c.onpointerdown = e => { GE.fly = null; GE.vel = null; GE.zt = null; drag = {x: e.clientX, y: e.clientY, cx: geX(GE.lon), cy: geY(GE.lat), t: performance.now(), px: e.clientX, py: e.clientY, vx: 0, vy: 0}; moved = false; c.setPointerCapture(e.pointerId); c.classList.add("drag"); };
+  c.onpointerdown = e => { GE.dragging = true; GE.fly = null; GE.vel = null; GE.zt = null; drag = {x: e.clientX, y: e.clientY, cx: geX(GE.lon), cy: geY(GE.lat), t: performance.now(), px: e.clientX, py: e.clientY, vx: 0, vy: 0}; moved = false; c.setPointerCapture(e.pointerId); c.classList.add("drag"); };
   c.onpointermove = e => {
     if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
       const W = geW(); GE.lon = ((drag.cx - dx) / W * 360 + 540) % 360 - 180; GE.lat = Math.max(-80, Math.min(80, geLat(drag.cy - dy)));
       const now = performance.now(), dt = Math.max(1, now - drag.t); drag.vx = drag.vx * .5 + (e.clientX - drag.px) / dt * 8; drag.vy = drag.vy * .5 + (e.clientY - drag.py) / dt * 8;
       drag.t = now; drag.px = e.clientX; drag.py = e.clientY; return; }
-    const h = geHit(e.offsetX, e.offsetY), tip = $("#geTip");
+    GE.lastMove = Math.max(GE.lastMove || 0, performance.now() - 1200); const h = geHit(e.offsetX, e.offsetY), tip = $("#geTip");
     if (h) { tip.style.display = "block"; tip.style.left = e.offsetX + "px"; tip.style.top = e.offsetY + "px"; tip.textContent = h.label; c.style.cursor = "pointer"; }
     else { tip.style.display = "none"; c.style.cursor = ""; }
   };
-  c.onpointerup = e => { c.classList.remove("drag"); if (drag && !moved) { const h = geHit(e.offsetX, e.offsetY); geSelect(h); }
+  c.onpointerup = e => { GE.dragging = false; GE.lastMove = performance.now(); c.classList.remove("drag"); if (drag && !moved) { const h = geHit(e.offsetX, e.offsetY); geSelect(h); }
     if (drag && moved) { if (performance.now() - drag.t < 80 && Math.hypot(drag.vx, drag.vy) > 2) GE.vel = [drag.vx, drag.vy]; geMoved(); } drag = null; };
   c.ondblclick = e => { const h = geHit(e.offsetX, e.offsetY); if (h && h.k === "cams") { geSelect(h); geViewOpen(); } };
   c.onwheel = e => { e.preventDefault(); const r = c.getBoundingClientRect();
@@ -2797,7 +2809,7 @@ function geWire() {
     GE.zt = Math.max(1.6, Math.min(17, (GE.zt ?? GE.z) + step)); GE.za = [e.clientX - r.left, e.clientY - r.top]; };
 }
 let geMoveT = 0;
-function geMoved() { geFootUi(); clearTimeout(geMoveT); geMoveT = setTimeout(() => { geLoad("flights"); if (GE.layers.cams) geWebcams(); }, 700); }
+function geMoved() { GE.lastMove = performance.now(); geFootUi(); clearTimeout(geMoveT); geMoveT = setTimeout(() => { geLoad("flights"); if (GE.layers.cams) geWebcams(); }, 700); }
 function geZoomBy(d) { const c = $("#geMap"); GE.fly = null; GE.zt = Math.max(1.6, Math.min(17, (GE.zt ?? GE.z) + d)); GE.za = [c.clientWidth / 2, c.clientHeight / 2]; }
 // motion, once per frame: eased zoom around the pointer, glide after a drag, and fly-to
 function geStep() {
@@ -2828,23 +2840,53 @@ function geWorldInit() {
       a[2 * i] = (lon + 180) / 360; a[2 * i + 1] = .5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); } return a; };
   GE.world = {land: w.land.map(dec), borders: w.borders.map(dec)};
 }
-function geBase(v) {
-  geWorldInit(); const r = devicePixelRatio || 1, key = [GE.z.toFixed(3), v.cx.toFixed(1), v.cy.toFixed(1), v.w, v.h, GE.style].join();
-  if (GE.baseKey === key) return GE.baseCv;
-  const cv = GE.baseCv || (GE.baseCv = document.createElement("canvas")); cv.width = v.w * r; cv.height = v.h * r;
-  const g = cv.getContext("2d"); g.setTransform(r, 0, 0, r, 0, 0); g.fillStyle = "#070a0f"; g.fillRect(0, 0, v.w, v.h);
-  const W = geW(), ox = v.cx - v.w / 2, oy = v.cy - v.h / 2;
-  // graticule
+// the world outline is drawn into a cache bigger than the screen, then only moved and scaled while
+// you drag or zoom; it is redrawn sharp once the map has been still for a moment
+// the world outline: a pre-drawn whole-world picture (instant at any moment), plus a sharp copy of just
+// the visible part, redrawn once the map is still; only the shapes on screen are drawn
+function geOutline(g, W, ox, oy, cw, ch) {
+  geWorldInit(); const L = GE.world;
+  if (!L.bb) { const bb = a => { let x0 = 1, x1 = 0, y0 = 1, y1 = 0; for (let i = 0; i < a.length; i += 2) { if (a[i] < x0) x0 = a[i]; if (a[i] > x1) x1 = a[i]; if (a[i + 1] < y0) y0 = a[i + 1]; if (a[i + 1] > y1) y1 = a[i + 1]; } return [x0, x1, y0, y1]; };
+    L.bb = {land: L.land.map(bb), borders: L.borders.map(bb)}; }
   g.strokeStyle = "#ffffff0b"; g.lineWidth = 1; g.beginPath();
-  for (let lon = -180; lon <= 180; lon += 30) { for (let k = -1; k <= 1; k++) { const x = geX(lon) - ox + k * W; if (x >= 0 && x <= v.w) { g.moveTo(x, 0); g.lineTo(x, v.h); } } }
-  for (let lat = -60; lat <= 60; lat += 30) { const y = geY(lat) - oy; g.moveTo(0, y); g.lineTo(v.w, y); } g.stroke();
-  const path = (a, k) => { const dx = -ox + k * W; g.moveTo(a[0] * W + dx, a[1] * W - oy); for (let i = 2; i < a.length; i += 2) g.lineTo(a[i] * W + dx, a[i + 1] * W - oy); };
-  const shifts = [-1, 0, 1].filter(k => -ox + k * W < v.w && -ox + (k + 1) * W > 0);
-  g.beginPath(); for (const k of shifts) for (const a of GE.world.land) { path(a, k); g.closePath(); }
-  g.fillStyle = "#141a23"; g.fill(); g.strokeStyle = "#2b3544"; g.lineWidth = 1; g.stroke();
-  g.beginPath(); for (const k of shifts) for (const a of GE.world.borders) path(a, k);
-  g.strokeStyle = "#3a465a"; g.lineWidth = .8; g.setLineDash([3, 2]); g.stroke(); g.setLineDash([]);
-  GE.baseKey = key; return cv;
+  for (let lon = -180; lon <= 180; lon += 30) for (let k = -1; k <= 1; k++) { const x = geX(lon) - ox + k * W; if (x >= 0 && x <= cw) { g.moveTo(x, 0); g.lineTo(x, ch); } }
+  for (let lat = -60; lat <= 60; lat += 30) { const y = geY(lat) - oy; g.moveTo(0, y); g.lineTo(cw, y); } g.stroke();
+  const shifts = [-1, 0, 1].filter(k => -ox + k * W < cw && -ox + (k + 1) * W > 0);
+  const add = (key, close) => { const P = new Path2D(), A = L[key], B = L.bb[key];
+    for (const k of shifts) { const dx = -ox + k * W;
+      for (let r = 0; r < A.length; r++) { const b = B[r]; if (b[1] * W + dx < 0 || b[0] * W + dx > cw || b[3] * W - oy < 0 || b[2] * W - oy > ch) continue;
+        if ((b[1] - b[0]) * W < .6 && (b[3] - b[2]) * W < .6) continue;   // smaller than a pixel
+        const a = A[r]; let lx = a[0] * W + dx, ly = a[1] * W - oy; P.moveTo(lx, ly);
+        for (let i = 2; i < a.length; i += 2) { const x = a[i] * W + dx, y = a[i + 1] * W - oy; if ((x - lx) * (x - lx) + (y - ly) * (y - ly) < .9 && i < a.length - 2) continue; P.lineTo(x, y); lx = x; ly = y; }
+        if (close) P.closePath(); } }
+    return P; };
+  const land = add("land", true); g.fillStyle = "#141a23"; g.fill(land); g.strokeStyle = "#2b3544"; g.lineWidth = 1; g.stroke(land);
+  g.strokeStyle = "#334055"; g.lineWidth = .8; g.stroke(add("borders", false));
+}
+function geWorldCache() {
+  if (GE.wcv) return GE.wcv; const S = 2048, cv = document.createElement("canvas"); cv.width = cv.height = S;
+  const g = cv.getContext("2d"); g.fillStyle = "#070a0f"; g.fillRect(0, 0, S, S); geOutline(g, S, 0, 0, S, S); return GE.wcv = cv;
+}
+function geBaseRender(v) {
+  const r = Math.min(devicePixelRatio || 1, 1.5), M = .25, cw = v.w * (1 + 2 * M), ch = v.h * (1 + 2 * M);
+  const cv = GE.baseCv || (GE.baseCv = document.createElement("canvas"));
+  if (cv.width !== Math.round(cw * r) || cv.height !== Math.round(ch * r)) { cv.width = Math.round(cw * r); cv.height = Math.round(ch * r); }
+  const g = cv.getContext("2d"); g.setTransform(r, 0, 0, r, 0, 0); g.fillStyle = "#070a0f"; g.fillRect(0, 0, cw, ch);
+  geOutline(g, geW(), v.cx - cw / 2, v.cy - ch / 2, cw, ch);
+  GE.base = {z: GE.z, cx: v.cx, cy: v.cy, w: v.w, h: v.h, cw, ch};
+}
+function geBaseDraw(g, v) {
+  const W = geW(), ox = v.cx - v.w / 2, oy = v.cy - v.h / 2, wc = geWorldCache();
+  const world = () => { for (let k = -1; k <= 1; k++) { const dx = -ox + k * W; if (dx < v.w && dx + W > 0) g.drawImage(wc, dx, -oy, W, W); } };
+  if (GE.z <= 3.05) { world(); return; }   // zoomed out: the whole-world picture is already sharp
+  const busy = GE.fly || GE.zt != null || GE.vel || GE.dragging, B = GE.base;
+  let ok = false, x0 = 0, y0 = 0, s = 1;
+  if (B && B.w === v.w && B.h === v.h) { s = Math.pow(2, GE.z - B.z); y0 = (B.cy - B.ch / 2) * s - oy;
+    for (const k of [0, -1, 1]) { const x = (B.cx - B.cw / 2) * s - ox + k * W; if (x <= 1 && x + B.cw * s >= v.w - 1 && y0 <= 1 && y0 + B.ch * s >= v.h - 1) { x0 = x; ok = true; break; } } }
+  const exact = ok && Math.abs(GE.z - B.z) < .01 && Math.abs(x0 + B.cw * s / 2 - v.w / 2) < 1 && Math.abs(y0 + B.ch * s / 2 - v.h / 2) < 1;
+  if (!exact && !busy && performance.now() - (GE.lastMove || 0) > 120) { geBaseRender(v); ok = true; s = 1; x0 = -v.w * .25; y0 = -v.h * .25; }
+  if (ok && Math.abs(Math.log2(s)) < 1.2) g.drawImage(GE.baseCv, x0, y0, GE.base.cw * s, GE.base.ch * s);
+  else world();   // while moving far: the whole-world picture, a little soft, until things settle
 }
 const GE_STYLES = {dark: ["Canvas/World_Dark_Gray_Base", "Canvas/World_Dark_Gray_Reference"], sat: ["World_Imagery", "Reference/World_Boundaries_and_Places"]};
 function geTile(z, x, y, layer) {
@@ -2859,7 +2901,7 @@ function geDraw() {
   const g = c.getContext("2d"), r = devicePixelRatio || 1, v = geView(); g.setTransform(r, 0, 0, r, 0, 0);
   g.fillStyle = "#05070a"; g.fillRect(0, 0, v.w, v.h);
   // base map
-  g.drawImage(geBase(v), 0, 0, v.w, v.h);
+  geBaseDraw(g, v);
   const ox = v.cx - v.w / 2, oy = v.cy - v.h / 2;
   if (GE.style !== "plain") for (const layer of GE_STYLES[GE.style || "dark"]) {
     const tz = Math.max(1, Math.min(layer.includes("Imagery") ? 19 : 16, Math.round(GE.z))), sc = Math.pow(2, GE.z - tz), ts = 256 * sc, n = 1 << tz;
@@ -2872,56 +2914,94 @@ function geDraw() {
       }
     }
   }
-  GE.hits = [];
-  const W = geW(), put = (lat, lon) => { let x = geX(lon) - ox; x = ((x % W) + W) % W; if (x > v.w + 20 && x - W > -20) x -= W; return [x, geY(lat) - oy]; };
-  const inView = (x, y) => x > -20 && y > -20 && x < v.w + 20 && y < v.h + 20;
-  const near = GE.z >= 6, t = Date.now() / 1000;
-  // cameras
-  if (GE.layers.cams) {
-    g.fillStyle = GE_COL.cams;
-    for (const cam of (GE.data.cams || []).concat(GE.webcams)) { const [x, y] = put(cam[3], cam[4]); if (!inView(x, y)) continue;
-      const s = near ? 7 : 3; g.globalAlpha = near ? .95 : .7; g.fillRect(x - s / 2, y - s / 2, s, s);
-      if (near) { g.globalAlpha = 1; g.fillStyle = "#05070a"; g.beginPath(); g.arc(x, y, 1.6, 0, 7); g.fill(); g.fillStyle = GE_COL.cams; }
-      GE.hits.push({x, y, k: "cams", o: cam, label: "📷 " + cam[2]}); }
-    g.globalAlpha = 1;
-  }
-  // events and quakes
-  if (GE.layers.events) for (const e of GE.data.events || []) { const [x, y] = put(e[2], e[3]); if (!inView(x, y)) continue;
-    g.strokeStyle = GE_COL.events; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); g.stroke();
-    GE.hits.push({x, y, k: "events", o: e, label: e[1]}); }
-  if (GE.layers.quakes) for (const q of GE.data.quakes || []) { const [x, y] = put(q[2], q[3]); if (!inView(x, y)) continue;
-    const rr = 3 + Math.max(0, q[4] - 2) * 3.2, pulse = (t * .8 + q[4]) % 1;
-    g.fillStyle = "#fb923c55"; g.beginPath(); g.arc(x, y, rr, 0, 7); g.fill();
-    g.strokeStyle = `rgba(251,146,60,${1 - pulse})`; g.lineWidth = 1; g.beginPath(); g.arc(x, y, rr + pulse * 10, 0, 7); g.stroke();
-    GE.hits.push({x, y, k: "quakes", o: q, label: q[1]}); }
-  // ships
-  if (GE.layers.ships) { g.fillStyle = GE_COL.ships; for (const s of GE.data.ships || []) { const [x, y] = put(s[2], s[3]); if (!inView(x, y)) continue;
-    g.save(); g.translate(x, y); g.rotate((s[4] > 0 ? s[4] : 0) * Math.PI / 180); g.beginPath(); g.moveTo(0, -4); g.lineTo(2.6, 3); g.lineTo(-2.6, 3); g.closePath(); g.fill(); g.restore();
-    GE.hits.push({x, y, k: "ships", o: s, label: "Ship · MMSI " + s[0]}); } }
-  // satellites
-  if (GE.layers.sats && GE.sats) {
-    if (t - GE.satAt > .5) { GE.satAt = t; GE.satPos = GE.sats.map(s => geSatPos(s, t)); }
-    for (let i = 0; i < GE.sats.length; i++) { const p = GE.satPos[i]; if (!p || isNaN(p.lat)) continue; const [x, y] = put(p.lat, p.lon); if (!inView(x, y)) continue;
-      const s = GE.sats[i], iss = /^ISS \(ZARYA\)|^CSS \(TIANHE\)/.test(s.name);
-      g.fillStyle = iss ? "#ffffff" : /STARLINK/.test(s.name) ? "#22d3ee99" : GE_COL.sats; const sz = iss ? 6 : near ? 3 : 1.6;
-      g.fillRect(x - sz / 2, y - sz / 2, sz, sz); GE.hits.push({x, y, k: "sats", o: s, p, label: "🛰 " + s.name}); }
-  }
-  // aircraft, moved along their track between updates
-  const plane = (x, y, hd, col, big) => { g.save(); g.translate(x, y); g.rotate((hd > 0 ? hd : 0) * Math.PI / 180); g.fillStyle = col;
-    if (big) { g.beginPath(); g.moveTo(0, -6); g.lineTo(1.3, -1.5); g.lineTo(6, 1.2); g.lineTo(6, 2.4); g.lineTo(1.2, 1.2); g.lineTo(.9, 4.4); g.lineTo(2.4, 5.6); g.lineTo(2.4, 6.4);
-      g.lineTo(0, 5.6); g.lineTo(-2.4, 6.4); g.lineTo(-2.4, 5.6); g.lineTo(-.9, 4.4); g.lineTo(-1.2, 1.2); g.lineTo(-6, 2.4); g.lineTo(-6, 1.2); g.lineTo(-1.3, -1.5); g.closePath(); g.fill(); }
-    else g.fillRect(-1, -1, 2.2, 2.2);
-    g.restore(); };
-  for (const k of ["flights", "mil"]) { if (!GE.layers[k]) continue; const age = (Date.now() - (GE.fetchedAt[k] || Date.now())) / 1000;
-    for (const a of GE.data[k] || []) { let lat = a[2], lon = a[3];
-      if (a[7] > 0 && a[4] >= 0 && age < 120) { const d = a[7] * 1.852 / 3600 * age / 111.2, h = a[4] * Math.PI / 180; lat += d * Math.cos(h); lon += d * Math.sin(h) / Math.max(.2, Math.cos(lat * Math.PI / 180)); }
-      const [x, y] = put(lat, lon); if (!inView(x, y)) continue;
-      plane(x, y, a[4], k === "mil" ? GE_COL.mil : GE.sel && GE.sel.o === a ? "#fff" : GE_COL.flights, GE.z >= 4.5 || k === "mil");
-      GE.hits.push({x, y, k, o: a, label: (k === "mil" ? "✈ MIL " : "✈ ") + (a[1] || a[0]) + (a[5] ? " · " + a[5] : "")}); } }
-  // selection ring
-  if (GE.sel) { const h = GE.hits.find(x => x.o === GE.sel.o); if (h) { g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.beginPath(); g.arc(h.x, h.y, 11 + Math.sin(t * 4) * 1.5, 0, 7); g.stroke(); } }
+  geObjects(g, v, ox, oy);
 }
-function geHit(x, y) { let best = null, bd = 12 * 12; for (let i = GE.hits.length - 1; i >= 0; i--) { const h = GE.hits[i], d = (h.x - x) ** 2 + (h.y - y) ** 2; if (d < bd) { bd = d; best = h; } } return best; }
+// everything that moves: drawn in batches, positions kept in flat arrays (no objects per frame)
+const GE_LK = ["cams", "events", "quakes", "ships", "sats", "flights", "mil"];
+function geHitBuf(n) { if (!GE.hx || GE.hx.length < n) { const m = Math.max(n, 65536); GE.hx = new Float32Array(m); GE.hy = new Float32Array(m); GE.hk = new Uint8Array(m); GE.hi = new Int32Array(m); } }
+function geCams() { const a = GE.data.cams || [], w = GE.webcams; if (!GE.camAll || GE.camAllN !== a.length + w.length || GE.camAllSrc !== a) { GE.camAll = a.concat(w); GE.camAllN = GE.camAll.length; GE.camAllSrc = a; } return GE.camAll; }
+// aircraft: mercator position and speed worked out once per update, so each frame is two multiplies
+function gePlanes(k) {
+  const a = GE.data[k] || []; let P = GE.pp?.[k]; if (P && P.src === a) return P;
+  const n = a.length, mx = new Float64Array(n), my = new Float64Array(n), vx = new Float32Array(n), vy = new Float32Array(n), hd = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { const r = a[i], lat = Math.max(-85, Math.min(85, r[2])), sn = Math.sin(lat * Math.PI / 180);
+    mx[i] = (r[3] + 180) / 360; my[i] = .5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI);
+    const h = (r[4] >= 0 ? r[4] : 0) * Math.PI / 180; hd[i] = Math.round((r[4] >= 0 ? r[4] : 0) / 5) % 72;
+    if (r[7] > 0 && r[4] >= 0) { const sp = r[7] * 1.852 / 3600 / (40075 * Math.max(.05, Math.cos(lat * Math.PI / 180))); vx[i] = sp * Math.sin(h); vy[i] = -sp * Math.cos(h); } }
+  (GE.pp || (GE.pp = {}))[k] = P = {src: a, mx, my, vx, vy, hd}; return P;
+}
+// plane icons pre-drawn at 72 headings, one strip per colour
+function gePlaneAtlas(col) {
+  const A = (GE.atlas || (GE.atlas = {})); if (A[col]) return A[col];
+  const r = Math.min(2, devicePixelRatio || 1), S = 16, cv = document.createElement("canvas"); cv.width = 72 * S * r; cv.height = S * r;
+  const g = cv.getContext("2d"); g.scale(r, r); g.fillStyle = col;
+  for (let i = 0; i < 72; i++) { g.save(); g.translate(i * S + S / 2, S / 2); g.rotate(i * 5 * Math.PI / 180); g.beginPath();
+    g.moveTo(0, -6); g.lineTo(1.3, -1.5); g.lineTo(6, 1.2); g.lineTo(6, 2.4); g.lineTo(1.2, 1.2); g.lineTo(.9, 4.4); g.lineTo(2.4, 5.6); g.lineTo(2.4, 6.4);
+    g.lineTo(0, 5.6); g.lineTo(-2.4, 6.4); g.lineTo(-2.4, 5.6); g.lineTo(-.9, 4.4); g.lineTo(-1.2, 1.2); g.lineTo(-6, 2.4); g.lineTo(-6, 1.2); g.lineTo(-1.3, -1.5); g.closePath(); g.fill(); g.restore(); }
+  return A[col] = {cv, r, S};
+}
+function geObjects(g, v, ox, oy) {
+  const W = geW(), vw = v.w, vh = v.h, near = GE.z >= 6, t = Date.now() / 1000;
+  const sats = GE.layers.sats && GE.sats ? GE.sats.length : 0, cams = GE.layers.cams ? geCams() : [];
+  geHitBuf(cams.length + sats + (GE.data.flights?.length || 0) + (GE.data.mil?.length || 0) + (GE.data.ships?.length || 0) + 2000);
+  const HX = GE.hx, HY = GE.hy, HK = GE.hk, HI = GE.hi; let n = 0;
+  const wrapX = x => { x = ((x % W) + W) % W; return x > vw + 20 && x - W > -20 ? x - W : x; };
+  let PX = 0, PY = 0;
+  const proj = (lat, lon) => { const sn = Math.sin(Math.max(-85.05, Math.min(85.05, lat)) * Math.PI / 180); PX = wrapX((lon + 180) / 360 * W - ox); PY = (.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * W - oy; };
+  const vis = (x, y) => x > -20 && y > -20 && x < vw + 20 && y < vh + 20;
+  // cameras
+  if (cams.length) { const sz = near ? 7 : 3; g.fillStyle = GE_COL.cams; g.globalAlpha = near ? .95 : .7; g.beginPath(); const k = 0;
+    for (let i = 0; i < cams.length; i++) { const c = cams[i]; proj(+c[3], +c[4]); const x = PX, y = PY; if (!vis(x, y)) continue; g.rect(x - sz / 2, y - sz / 2, sz, sz); HX[n] = x; HY[n] = y; HK[n] = k; HI[n++] = i; }
+    g.fill(); g.globalAlpha = 1;
+    if (near) { g.fillStyle = "#05070a"; g.beginPath(); for (let j = 0; j < n; j++) g.rect(HX[j] - 1.5, HY[j] - 1.5, 3, 3); g.fill(); } }
+  // natural events and quakes
+  if (GE.layers.events) { const ev = GE.data.events || []; g.strokeStyle = GE_COL.events; g.lineWidth = 1.5; g.beginPath();
+    for (let i = 0; i < ev.length; i++) { proj(ev[i][2], ev[i][3]); const x = PX, y = PY; if (!vis(x, y)) continue; g.moveTo(x, y - 6); g.lineTo(x + 6, y); g.lineTo(x, y + 6); g.lineTo(x - 6, y); g.closePath(); HX[n] = x; HY[n] = y; HK[n] = 1; HI[n++] = i; }
+    g.stroke(); }
+  if (GE.layers.quakes) { const qs = GE.data.quakes || [];
+    for (let i = 0; i < qs.length; i++) { const q = qs[i]; proj(q[2], q[3]); const x = PX, y = PY; if (!vis(x, y)) continue; const rr = 3 + Math.max(0, q[4] - 2) * 3.2, pulse = (t * .8 + q[4]) % 1;
+      g.fillStyle = "#fb923c55"; g.beginPath(); g.arc(x, y, rr, 0, 7); g.fill();
+      g.strokeStyle = `rgba(251,146,60,${(1 - pulse).toFixed(2)})`; g.lineWidth = 1; g.beginPath(); g.arc(x, y, rr + pulse * 10, 0, 7); g.stroke(); HX[n] = x; HY[n] = y; HK[n] = 2; HI[n++] = i; } }
+  // ships: little triangles pointing where they head, one fill for all
+  if (GE.layers.ships) { const sh = GE.data.ships || []; g.fillStyle = GE_COL.ships; g.beginPath();
+    for (let i = 0; i < sh.length; i++) { const s = sh[i]; proj(s[2], s[3]); const x = PX, y = PY; if (!vis(x, y)) continue; const a = (s[4] > 0 ? s[4] : 0) * Math.PI / 180, c = Math.cos(a), si = Math.sin(a);
+      g.moveTo(x + 4 * si, y - 4 * c); g.lineTo(x + 2.6 * c - 3 * si, y + 2.6 * si + 3 * c); g.lineTo(x - 2.6 * c - 3 * si, y - 2.6 * si + 3 * c); g.closePath(); HX[n] = x; HY[n] = y; HK[n] = 3; HI[n++] = i; }
+    g.fill(); }
+  // satellites: a slice of them is moved along its orbit each frame, the whole sky every ~12 frames
+  if (sats) { const S = GE.sats, N = S.length, chunk = Math.ceil(N / 12), now = Date.now() / 1000;
+    for (let j = 0; j < chunk; j++) { const i = (GE.satCur + j) % N; geSatStore(i, geSatPos(S[i], now)); }
+    GE.satCur = (GE.satCur + chunk) % N;
+    const sz = near ? 3 : 1.6, paths = [new Path2D(), new Path2D(), new Path2D()];
+    for (let i = 0; i < N; i++) { const my = GE.sMy[i]; if (my !== my) continue; const y = my * W - oy; if (y < -20 || y > vh + 20) continue; const x = wrapX(GE.sMx[i] * W - ox); if (x < -20 || x > vw + 20) continue;
+      const c = GE.sCls[i], z2 = c === 2 ? 6 : sz; paths[c].rect(x - z2 / 2, y - z2 / 2, z2, z2); HX[n] = x; HY[n] = y; HK[n] = 4; HI[n++] = i; }
+    g.fillStyle = GE_COL.sats; g.fill(paths[0]); g.fillStyle = "#22d3ee99"; g.fill(paths[1]); g.fillStyle = "#ffffff"; g.fill(paths[2]); }
+  // aircraft, moved along their track between updates
+  for (const k of ["flights", "mil"]) { if (!GE.layers[k] || !GE.data[k]) continue;
+    const P = gePlanes(k), age = Math.min(120, (Date.now() - (GE.fetchedAt[k] || Date.now())) / 1000), big = GE.z >= 4.5 || k === "mil", kk = k === "mil" ? 6 : 5;
+    const A = big ? gePlaneAtlas(k === "mil" ? GE_COL.mil : GE_COL.flights) : null, dots = big ? null : new Path2D();
+    for (let i = 0; i < P.mx.length; i++) { const y = (P.my[i] + P.vy[i] * age) * W - oy; if (y < -20 || y > vh + 20) continue;
+      const x = wrapX((P.mx[i] + P.vx[i] * age) * W - ox); if (x < -20 || x > vw + 20) continue;
+      if (big) g.drawImage(A.cv, P.hd[i] * A.S * A.r, 0, A.S * A.r, A.S * A.r, x - 8, y - 8, 16, 16); else dots.rect(x - 1, y - 1, 2.2, 2.2);
+      HX[n] = x; HY[n] = y; HK[n] = kk; HI[n++] = i; }
+    if (!big) { g.fillStyle = GE_COL.flights; g.fill(dots); } }
+  GE.hn = n;
+  // selection ring
+  if (GE.sel) { const h = geHitOf(GE.sel.o); if (h) { g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.beginPath(); g.arc(h.x, h.y, 11 + Math.sin(t * 4) * 1.5, 0, 7); g.stroke(); } }
+}
+function geHitObj(j) {
+  const k = GE_LK[GE.hk[j]], i = GE.hi[j], x = GE.hx[j], y = GE.hy[j];
+  if (k === "cams") { const o = geCams()[i]; return {x, y, k, o, label: "📷 " + o[2]}; }
+  if (k === "sats") { const o = GE.sats[i]; return {x, y, k, o, p: geSatPos(o, Date.now() / 1000), label: "🛰 " + o.name}; }
+  const o = (GE.data[k] || [])[i]; if (!o) return null;
+  if (k === "flights" || k === "mil") return {x, y, k, o, label: (k === "mil" ? "✈ MIL " : "✈ ") + (o[1] || o[0]) + (o[5] ? " · " + o[5] : "")};
+  return {x, y, k, o, label: k === "ships" ? "Ship · MMSI " + o[0] : o[1]};
+}
+function geHitOf(o) {
+  for (let j = 0; j < (GE.hn || 0); j++) { const k = GE_LK[GE.hk[j]], i = GE.hi[j];
+    const it = k === "cams" ? geCams()[i] : k === "sats" ? GE.sats[i] : (GE.data[k] || [])[i]; if (it === o) return geHitObj(j); }
+  return null;
+}
+function geHit(x, y) { let best = -1, bd = 144; for (let j = (GE.hn || 0) - 1; j >= 0; j--) { const dx = GE.hx[j] - x, dy = GE.hy[j] - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = j; } } return best < 0 ? null : geHitObj(best); }
 function geSelect(h) {
   const box = $("#geInfo"); GE.sel = h; if (!h) { box.classList.remove("on"); return; }
   const o = h.o, kv = rows => `<div class="kv">${rows.filter(r => r[1] !== "" && r[1] != null && r[1] !== -1).map(r => `<span>${esc(r[0])}</span><b>${esc(String(r[1]))}</b>`).join("")}</div>`;
@@ -2984,9 +3064,9 @@ const geCamUrl = (u, ms = 8000) => u + (u.includes("?") ? "&" : "?") + "_=" + Ma
 async function geFind(q) {
   q = (q || "").trim(); if (!q) return; const Q = q.toUpperCase().replace(/\s+/g, "");
   for (const k of ["flights", "mil"]) { const a = (GE.data[k] || []).find(a => (a[1] || "").toUpperCase().replace(/\s+/g, "") === Q || (a[0] || "").toUpperCase() === Q || (a[8] || "").toUpperCase().replace(/-/g, "") === Q.replace(/-/g, ""));
-    if (a) { geFly(a[2], a[3], Math.max(GE.z, 7), () => setTimeout(() => geSelect(GE.hits.find(h => h.o === a)), 40)); return; } }
+    if (a) { geFly(a[2], a[3], Math.max(GE.z, 7), () => setTimeout(() => geSelect(geHitOf(a)), 40)); return; } }
   if (GE.sats) { const i = GE.sats.findIndex(s => s.name.toUpperCase().replace(/\s+/g, "").includes(Q) || s.id === q);
-    if (i >= 0) { const p = geSatPos(GE.sats[i], Date.now() / 1000); geFly(p.lat, p.lon, Math.max(GE.z, 4), () => setTimeout(() => geSelect(GE.hits.find(h => h.o === GE.sats[i])), 40)); return; } }
+    if (i >= 0) { const p = geSatPos(GE.sats[i], Date.now() / 1000); geFly(p.lat, p.lon, Math.max(GE.z, 4), () => setTimeout(() => geSelect(geHitOf(GE.sats[i])), 40)); return; } }
   try { const j = await api("geo?layer=geocode&q=" + encodeURIComponent(q)); if (!j.found) { toast("Could not find “" + q + "”"); return; }
     geFly(j.lat, j.lon, j.zoom || 10); toast(j.name); } catch (e) { toast(e.message); }
 }

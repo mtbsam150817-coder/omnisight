@@ -1603,7 +1603,7 @@ json tt_user(const std::string& name) {
     if (!u.is_object() || js(u, "secUid").empty()) return json{{"error", "TikTok did not show @" + t + " (no such account, private, or TikTok is busy)."}};
     const json& st = jo(ui, "stats");
     json out = {{"secUid", js(u, "secUid")}, {"uid", js(u, "id")}, {"unique_id", js(u, "uniqueId")}, {"nickname", js(u, "nickname")},
-                {"avatar", js(u, "avatarThumb")}, {"bio", js(u, "signature")}, {"videos", jll(st, "videoCount")}, {"private", u.value("privateAccount", false)}};
+                {"avatar", js(u, "avatarThumb")}, {"videos", jll(st, "videoCount")}, {"private", u.value("privateAccount", false)}};
     std::lock_guard<std::mutex> g(g_ttmx);
     g_ttusers[t] = out;
     return out;
@@ -1641,23 +1641,6 @@ json tiktok_api(const std::map<std::string, std::string>& qm) {
         }
         bool more = j.value("hasMorePrevious", false) && last > 0;
         return json{{"user", u}, {"videos", vids}, {"cursor", more ? std::to_string(last * 1000) : std::string()}, {"more", more}};
-    }
-    if (op == "reposts") {   // videos the account reposted: who made them, and the videos themselves
-        json u = tt_user(get("user"));
-        if (u.contains("error")) return u;
-        std::string cursor = digits(get("cursor")) ? get("cursor") : "0";
-        json j = tt_get("repost/item_list/?count=30&cursor=" + cursor + "&secUid=" + http::q(js(u, "secUid")));
-        json vids = json::array();
-        if (j.is_object() && j.contains("itemList") && j["itemList"].is_array())
-            for (auto& it : j["itemList"]) {
-                if (!it.is_object()) continue;
-                const json& a = jo(it, "author");
-                const json& s2 = jo(it, "stats");
-                vids.push_back({{"id", js(it, "id")}, {"desc", js(it, "desc")}, {"time", jll(it, "createTime")}, {"cover", js(jo(it, "video"), "cover")},
-                                {"author", js(a, "uniqueId")}, {"author_id", js(a, "id")}, {"comments", jll(s2, "commentCount")}, {"plays", jll(s2, "playCount")}});
-            }
-        bool more = j.is_object() && j.value("hasMore", false);
-        return json{{"videos", vids}, {"cursor", j.is_object() ? (j["cursor"].is_string() ? j["cursor"].get<std::string>() : std::to_string(jll(j, "cursor"))) : std::string()}, {"more", more}};
     }
     if (op == "comments" || op == "replies") {
         std::string vid = get("video"), cid = get("comment"), cursor = digits(get("cursor")) ? get("cursor") : "0";

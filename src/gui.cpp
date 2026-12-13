@@ -645,8 +645,8 @@ bool content_rect(HWND w, RECT& out) {
     out = {cr.left - wr.left, cr.top - wr.top, cr.right - wr.left, cr.bottom - wr.top};
     return out.right - out.left > 200 && out.bottom - out.top > 150;
 }
-const int CORNER = 58;   // how far each corner's curve reaches along the edges, in CSS pixels
-const double SQ = 4.0;   // superellipse power: the curve eases into the straight edges, with no sudden bend   // corner radius of the built-in frame, in pixels (the page draws the same)
+const int CORNER = 74;   // how far each corner's curve reaches along the edges, in CSS pixels
+const double SQ = 3.0;   // superellipse power: rounder than 4, still easing into the straight edges with no sudden bend   // corner radius of the built-in frame, in pixels (the page draws the same)
 // the corner in screen pixels grow with the display scale (125 %, 150 % …)
 double scale_of(HWND w) {
     UINT dpi = GetDpiForWindow(w);
@@ -683,7 +683,7 @@ HRGN squircle_rgn(const RECT& c, double k) {
     double l = c.left + in, t = c.top + in, rgt = c.right - in, b = c.bottom - in;
     struct Q { double ox, oy, sx, sy; } qs[4] = {{rgt - E, t + E, 1, -1}, {l + E, t + E, -1, -1}, {l + E, b - E, -1, 1}, {rgt - E, b - E, 1, 1}};
     std::vector<POINT> pts;
-    const int STEPS = 32;
+    const int STEPS = 64;
     for (int q = 0; q < 4; q++)
         for (int i = 0; i <= STEPS; i++) {
             double a = (q % 2 ? STEPS - i : i) * (3.14159265358979 / 2) / STEPS;
@@ -739,9 +739,9 @@ void edge_paint(int W, int H, double k) {
     g_eb.w = W, g_eb.h = H, g_eb.r = R;
     auto* px = (uint32_t*)bits;
     std::fill(px, px + (size_t)W * H, 0u);
-    const double band = 2.6 * k, line = 1.4 * k, feather = 1.35;   // feather: how soft the outer edge is, in pixels
+    const double band = 3.4 * k, line = 1.3 * k, feather = 1.6;    // feather: how soft the outer edge is, in pixels
     const double cx = W / 2.0, cy = H / 2.0, hx = W / 2.0 - R, hy = H / 2.0 - R;
-    const double base[3] = {20, 11, 9}, edge[3] = {66, 54, 48};   // BGR: the frame's dark, and a soft light outline
+    const double base[3] = {8, 7, 7}, edge[3] = {52, 48, 48};      // BGR: the page's black, and a soft light outline
     int B = R + (int)std::ceil(band) + 2;
     for (int y = 0; y < H; y++) {
         bool rowband = y < B || y >= H - B;
@@ -811,6 +811,31 @@ void CALLBACK edge_restored(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG, DWO
     frame_check(w);   // MINIMIZESTART marks it minimised; MINIMIZEEND cuts it again straight away
     if (ev == EVENT_SYSTEM_MINIMIZEEND) edge_sync();
 }
+void CALLBACK edge_front(HWINEVENTHOOK, DWORD, HWND h, LONG, LONG, DWORD, DWORD) {
+    HWND w;
+    {
+        std::lock_guard<std::mutex> g(g_winmx);
+        w = g_hwnd;
+    }
+    if (h == w && g_edge) {
+        edge_sync();
+        SetWindowPos(g_edge, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+// Should the smooth edge be showing, and is it where the window is? (checked with the frame)
+bool edge_right() {
+    HWND e = g_edge, w;
+    {
+        std::lock_guard<std::mutex> g(g_winmx);
+        w = g_hwnd;
+    }
+    if (!e || !w) return true;
+    RECT c, wr, er;
+    bool want = IsWindow(w) && g_frameless && !g_fakemax && !IsZoomed(w) && !IsIconic(w) && IsWindowVisible(w) && content_rect(w, c) && GetWindowRect(w, &wr);
+    if (!want) return !IsWindowVisible(e);
+    if (!IsWindowVisible(e) || !GetWindowRect(e, &er)) return false;
+    return er.left == wr.left + c.left && er.top == wr.top + c.top && er.right - er.left == c.right - c.left && er.bottom - er.top == c.bottom - c.top;
+}
 LRESULT CALLBACK edge_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     if (m == WM_NCHITTEST) return HTTRANSPARENT;
     if (m == EDGE_SYNC) {
@@ -830,6 +855,7 @@ void edge_start(HWND app) {
         HWND e = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"ReconXEdge", L"", WS_POPUP,
                                  0, 0, 0, 0, app, nullptr, wc.hInstance, nullptr);
         if (!e) return;
+        if (GetWindow(e, GW_OWNER) != app) SetWindowLongPtrW(e, GWLP_HWNDPARENT, (LONG_PTR)app);   // stay right above the window
         DWORD pid = 0;
         GetWindowThreadProcessId(app, &pid);
         HWINEVENTHOOK hook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr, edge_moved, pid, 0,
@@ -837,6 +863,8 @@ void edge_start(HWND app) {
         // minimise / restore: re-cut the window the moment it comes back
         HWINEVENTHOOK hook2 = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, nullptr, edge_restored, pid, 0,
                                               WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        // brought to the front: put the smooth edge back on top of it at once
+        HWINEVENTHOOK hook3 = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, edge_front, 0, 0, WINEVENT_OUTOFCONTEXT);
         g_edge = e;
         g_edge_hook = hook;
         edge_sync();
@@ -848,6 +876,7 @@ void edge_start(HWND app) {
         }
         if (hook) UnhookWinEvent(hook);
         if (hook2) UnhookWinEvent(hook2);
+        if (hook3) UnhookWinEvent(hook3);
         if (g_edge == e) g_edge = nullptr;
         if (IsWindow(e)) DestroyWindow(e);
     }).detach();
@@ -893,7 +922,9 @@ void frame_watch() {
                     std::lock_guard<std::mutex> g(g_winmx);
                     w = g_hwnd;
                 }
-                if (!w || !IsWindow(w) || !g_frameless || g_moving) continue;
+                if (!w || !IsWindow(w)) continue;
+                if (!edge_right()) edge_kick();   // the smooth edge went missing or was left behind: put it back
+                if (!g_frameless || g_moving) continue;
                 frame_check(w);
             }
         }).detach();
