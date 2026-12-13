@@ -748,6 +748,9 @@ body{background:radial-gradient(1200px 700px at 12% -10%,#1b1b22 0%,transparent 
 .folder .peek{left:22px;right:22px;background:linear-gradient(180deg,#e9e9ee,#c9c9d2)}
 .folder:hover .peek{top:-6px;opacity:.55}
 .sess .iconbtn+.iconbtn{margin-left:-6px}
+*{-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
+input,textarea,[contenteditable="true"],[contenteditable="true"] *{-webkit-user-select:text;user-select:text}
+img,a,svg{-webkit-user-drag:none}
 </style>
 </head>
 <body>
@@ -2152,6 +2155,9 @@ async function boot() {
   setInterval(async () => { try { const i = await api("info"); $("#ipChip").textContent = i.ip ? "IP " + i.ip : "Offline"; } catch {} }, 30000);
 }
 boot();
+
+document.addEventListener("dragstart", e => e.preventDefault(), true);
+document.addEventListener("selectstart", e => { const t = e.target; if (!(t.closest && t.closest('input,textarea,[contenteditable="true"]')) && !(t.parentElement && t.parentElement.closest('input,textarea,[contenteditable="true"]'))) e.preventDefault(); }, true);
 </script>
 </body>
 </html>
