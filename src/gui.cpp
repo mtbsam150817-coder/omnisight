@@ -24,6 +24,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -640,12 +641,13 @@ bool content_rect(HWND w, RECT& out) {
     out = {cr.left - wr.left, cr.top - wr.top, cr.right - wr.left, cr.bottom - wr.top};
     return out.right - out.left > 200 && out.bottom - out.top > 150;
 }
-const int CORNER = 30;   // corner radius of the built-in frame, in pixels (the page draws the same)
-// the corner in screen pixels: the page's 30 CSS pixels grow with the display scale (125 %, 150 % …)
-int round_px(HWND w) {
+const int CORNER = 36;   // corner radius of the built-in frame, in pixels (the page draws the same)
+// the corner in screen pixels: 36 CSS pixels grow with the display scale (125 %, 150 % …)
+double scale_of(HWND w) {
     UINT dpi = GetDpiForWindow(w);
-    return 2 * CORNER * (int)(dpi ? dpi : 96) / 96;
+    return (dpi ? dpi : 96) / 96.0;
 }
+void edge_kick();
 // Windows 11 draws its own 1px border, rounded corners and shadow around the whole window,
 // title bar included, even when only the page is left visible. Those showed as thin lines
 // above and beside the app. Turn them off while the built-in frame is on.
@@ -671,15 +673,142 @@ void dwm_frame(HWND w, bool own) {
 void clip_now(HWND w) {
     RECT c;
     if (!content_rect(w, c)) return;
+    // A window's shape can only keep or drop whole pixels, so its curve has steps. Cut it a pixel
+    // inside the real edge; the edge layer below draws the smooth outline over those steps.
+    double k = scale_of(w);
+    int in = std::max(1, (int)std::lround(k)), d = 2 * (int)std::lround(CORNER * k) - 2 * in;
     HRGN rg = g_fakemax || IsZoomed(w) ? CreateRectRgn(c.left, c.top, c.right, c.bottom)
-                                       : CreateRoundRectRgn(c.left, c.top, c.right + 1, c.bottom + 1, round_px(w), round_px(w));
+                                       : CreateRoundRectRgn(c.left + in, c.top + in, c.right + 1 - in, c.bottom + 1 - in, d, d);
     dwm_frame(w, true);
     SetWindowRgn(w, rg, TRUE);   // the system owns the region from here on
     g_clip = c;
+    edge_kick();
 }
 void unclip(HWND w) {
     SetWindowRgn(w, nullptr, TRUE);
     dwm_frame(w, false);
+    edge_kick();
+}
+
+// ── the smooth edge ─────────────────────────────────────────────────────────────────────────
+// A see-through, click-through layer that sits on the window (owned by it, so it stays right
+// above it) and paints an anti-aliased rounded outline where the window's stepped edge is.
+std::atomic<HWND> g_edge{nullptr};
+HWINEVENTHOOK g_edge_hook = nullptr;
+const UINT EDGE_SYNC = WM_APP + 7;
+struct EdgeBmp { HDC dc = nullptr; HBITMAP bmp = nullptr; HGDIOBJ old = nullptr; int w = 0, h = 0, r = 0; } g_eb;
+
+void edge_paint(int W, int H, double k) {
+    int R = (int)std::lround(CORNER * k);
+    if (g_eb.dc && g_eb.w == W && g_eb.h == H && g_eb.r == R) return;
+    if (g_eb.dc) {
+        SelectObject(g_eb.dc, g_eb.old);
+        DeleteObject(g_eb.bmp);
+        DeleteDC(g_eb.dc);
+        g_eb = {};
+    }
+    BITMAPINFO bi{};
+    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), W, -H, 1, 32, BI_RGB};
+    void* bits = nullptr;
+    HDC screen = GetDC(nullptr);
+    g_eb.dc = CreateCompatibleDC(screen);
+    ReleaseDC(nullptr, screen);
+    g_eb.bmp = CreateDIBSection(g_eb.dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!g_eb.bmp || !bits) return;
+    g_eb.old = SelectObject(g_eb.dc, g_eb.bmp);
+    g_eb.w = W, g_eb.h = H, g_eb.r = R;
+    auto* px = (uint32_t*)bits;
+    std::fill(px, px + (size_t)W * H, 0u);
+    const double band = 2.6 * k, line = 1.3 * k;
+    const double cx = W / 2.0, cy = H / 2.0, hx = W / 2.0 - R, hy = H / 2.0 - R;
+    const double base[3] = {20, 11, 9}, edge[3] = {66, 54, 48};   // BGR: the frame's dark, and a soft light outline
+    int B = R + (int)std::ceil(band) + 2;
+    for (int y = 0; y < H; y++) {
+        bool rowband = y < B || y >= H - B;
+        for (int x = 0; x < W; x++) {
+            if (!rowband && x >= B && x < W - B) { x = W - B - 1; continue; }
+            double qx = std::fabs(x + .5 - cx) - hx, qy = std::fabs(y + .5 - cy) - hy;
+            double d = std::hypot(std::max(qx, 0.0), std::max(qy, 0.0)) + std::min(std::max(qx, qy), 0.0) - R;
+            double a = std::clamp(.5 - d, 0.0, 1.0) - std::clamp(.5 - (d + band), 0.0, 1.0);
+            if (a <= 0) continue;
+            double t = std::clamp(-d / line, 0.0, 1.0);
+            t = t * t * (3 - 2 * t);
+            uint32_t A = (uint32_t)std::lround(a * 255), c[3];
+            for (int i = 0; i < 3; i++) c[i] = (uint32_t)std::lround((edge[i] + (base[i] - edge[i]) * t) * a);
+            px[(size_t)y * W + x] = (A << 24) | (c[2] << 16) | (c[1] << 8) | c[0];
+        }
+    }
+}
+// Put the layer on the window, or hide it (maximised, minimised, normal frame).
+void edge_sync() {
+    if (!g_edge) return;
+    HWND w;
+    {
+        std::lock_guard<std::mutex> g(g_winmx);
+        w = g_hwnd;
+    }
+    RECT c, wr;
+    if (!w || !IsWindow(w) || !g_frameless || g_fakemax || IsZoomed(w) || IsIconic(w) || !IsWindowVisible(w) ||
+        !content_rect(w, c) || !GetWindowRect(w, &wr)) {
+        ShowWindow(g_edge, SW_HIDE);
+        return;
+    }
+    int W = c.right - c.left, H = c.bottom - c.top;
+    edge_paint(W, H, scale_of(w));
+    if (!g_eb.dc) return;
+    POINT pos{wr.left + c.left, wr.top + c.top}, src{0, 0};
+    SIZE sz{W, H};
+    BLENDFUNCTION bf{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    UpdateLayeredWindow(g_edge, nullptr, &pos, &sz, g_eb.dc, &src, 0, &bf, ULW_ALPHA);
+    if (!IsWindowVisible(g_edge)) ShowWindow(g_edge, SW_SHOWNOACTIVATE);
+}
+void CALLBACK edge_moved(HWINEVENTHOOK, DWORD, HWND h, LONG obj, LONG, DWORD, DWORD) {
+    HWND w;
+    {
+        std::lock_guard<std::mutex> g(g_winmx);
+        w = g_hwnd;
+    }
+    if (h == w && obj == OBJID_WINDOW) edge_sync();
+}
+LRESULT CALLBACK edge_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    if (m == WM_NCHITTEST) return HTTRANSPARENT;
+    if (m == EDGE_SYNC) {
+        edge_sync();
+        return 0;
+    }
+    return DefWindowProcW(h, m, wp, lp);
+}
+// One thread owns the layer and its message loop; it builds a new layer for each new window.
+void edge_start(HWND app) {
+    std::thread([app] {
+        WNDCLASSW wc{};
+        wc.lpfnWndProc = edge_proc;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.lpszClassName = L"ReconXEdge";
+        RegisterClassW(&wc);
+        HWND e = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"ReconXEdge", L"", WS_POPUP,
+                                 0, 0, 0, 0, app, nullptr, wc.hInstance, nullptr);
+        if (!e) return;
+        DWORD pid = 0;
+        GetWindowThreadProcessId(app, &pid);
+        HWINEVENTHOOK hook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr, edge_moved, pid, 0,
+                                             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        g_edge = e;
+        g_edge_hook = hook;
+        edge_sync();
+        MSG msg;
+        while (IsWindow(e) && GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+            if (!IsWindow(app)) break;
+        }
+        if (hook) UnhookWinEvent(hook);
+        if (g_edge == e) g_edge = nullptr;
+        if (IsWindow(e)) DestroyWindow(e);
+    }).detach();
+}
+void edge_kick() {
+    if (g_edge) PostMessageW(g_edge, EDGE_SYNC, 0, 0);
 }
 // Keeps the cut in place: the browser resets the region when the window is resized, and the page
 // area moves when it is maximised.
@@ -713,6 +842,7 @@ void toggle_max(HWND w) {
         g_fakemax = false;
         SetWindowPos(w, nullptr, g_restore.left, g_restore.top, g_restore.right - g_restore.left, g_restore.bottom - g_restore.top,
                      SWP_NOZORDER | SWP_NOACTIVATE);
+        edge_kick();
         return;
     }
     RECT c;
@@ -731,6 +861,7 @@ void toggle_max(HWND w) {
     int nw = (a.right - a.left) + c.left + (ww - c.right), nh = (a.bottom - a.top) + c.top + (wh - c.bottom);
     g_fakemax = true;
     SetWindowPos(w, nullptr, x, y, nw, nh, SWP_NOZORDER | SWP_NOACTIVATE);
+    edge_kick();
 }
 // Follow the mouse until its button comes up: moving (edge empty) or resizing from an edge.
 void follow_mouse(HWND w, const std::string& edge) {
@@ -791,6 +922,7 @@ json window_op(const json& in) {
         }
         bool on = !in.contains("frameless") || !in["frameless"].is_boolean() || in["frameless"].get<bool>();
         g_frameless = on;
+        if (!g_edge || !IsWindow(g_edge)) edge_start(f.found);
         if (on) clip_now(f.found);
         frame_watch();
         return {{"native", true}, {"frameless", on}};
