@@ -641,8 +641,9 @@ bool content_rect(HWND w, RECT& out) {
     out = {cr.left - wr.left, cr.top - wr.top, cr.right - wr.left, cr.bottom - wr.top};
     return out.right - out.left > 200 && out.bottom - out.top > 150;
 }
-const int CORNER = 36;   // corner radius of the built-in frame, in pixels (the page draws the same)
-// the corner in screen pixels: 36 CSS pixels grow with the display scale (125 %, 150 % …)
+const int CORNER = 58;   // how far each corner's curve reaches along the edges, in CSS pixels
+const double SQ = 4.0;   // superellipse power: the curve eases into the straight edges, with no sudden bend   // corner radius of the built-in frame, in pixels (the page draws the same)
+// the corner in screen pixels grow with the display scale (125 %, 150 % …)
 double scale_of(HWND w) {
     UINT dpi = GetDpiForWindow(w);
     return (dpi ? dpi : 96) / 96.0;
@@ -670,15 +671,29 @@ void dwm_frame(HWND w, bool own) {
         SetWindowPos(w, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
 }
+// The window's shape: a rectangle whose corners are superellipse curves, a pixel inside the edge.
+HRGN squircle_rgn(const RECT& c, double k) {
+    int in = std::max(1, (int)std::lround(k));
+    double E = CORNER * k - in;
+    double l = c.left + in, t = c.top + in, rgt = c.right - in, b = c.bottom - in;
+    struct Q { double ox, oy, sx, sy; } qs[4] = {{rgt - E, t + E, 1, -1}, {l + E, t + E, -1, -1}, {l + E, b - E, -1, 1}, {rgt - E, b - E, 1, 1}};
+    std::vector<POINT> pts;
+    const int STEPS = 32;
+    for (int q = 0; q < 4; q++)
+        for (int i = 0; i <= STEPS; i++) {
+            double a = (q % 2 ? STEPS - i : i) * (3.14159265358979 / 2) / STEPS;
+            double x = std::pow(std::cos(a), 2 / SQ), y = std::pow(std::sin(a), 2 / SQ);
+            pts.push_back({(LONG)std::lround(qs[q].ox + qs[q].sx * E * x), (LONG)std::lround(qs[q].oy + qs[q].sy * E * y)});
+        }
+    return CreatePolygonRgn(pts.data(), (int)pts.size(), WINDING);
+}
 void clip_now(HWND w) {
     RECT c;
     if (!content_rect(w, c)) return;
     // A window's shape can only keep or drop whole pixels, so its curve has steps. Cut it a pixel
     // inside the real edge; the edge layer below draws the smooth outline over those steps.
     double k = scale_of(w);
-    int in = std::max(1, (int)std::lround(k)), d = 2 * (int)std::lround(CORNER * k) - 2 * in;
-    HRGN rg = g_fakemax || IsZoomed(w) ? CreateRectRgn(c.left, c.top, c.right, c.bottom)
-                                       : CreateRoundRectRgn(c.left + in, c.top + in, c.right + 1 - in, c.bottom + 1 - in, d, d);
+    HRGN rg = g_fakemax || IsZoomed(w) ? CreateRectRgn(c.left, c.top, c.right, c.bottom) : squircle_rgn(c, k);
     dwm_frame(w, true);
     SetWindowRgn(w, rg, TRUE);   // the system owns the region from here on
     g_clip = c;
@@ -719,7 +734,7 @@ void edge_paint(int W, int H, double k) {
     g_eb.w = W, g_eb.h = H, g_eb.r = R;
     auto* px = (uint32_t*)bits;
     std::fill(px, px + (size_t)W * H, 0u);
-    const double band = 2.6 * k, line = 1.3 * k;
+    const double band = 2.6 * k, line = 1.4 * k, feather = 1.35;   // feather: how soft the outer edge is, in pixels
     const double cx = W / 2.0, cy = H / 2.0, hx = W / 2.0 - R, hy = H / 2.0 - R;
     const double base[3] = {20, 11, 9}, edge[3] = {66, 54, 48};   // BGR: the frame's dark, and a soft light outline
     int B = R + (int)std::ceil(band) + 2;
@@ -727,9 +742,17 @@ void edge_paint(int W, int H, double k) {
         bool rowband = y < B || y >= H - B;
         for (int x = 0; x < W; x++) {
             if (!rowband && x >= B && x < W - B) { x = W - B - 1; continue; }
-            double qx = std::fabs(x + .5 - cx) - hx, qy = std::fabs(y + .5 - cy) - hy;
-            double d = std::hypot(std::max(qx, 0.0), std::max(qy, 0.0)) + std::min(std::max(qx, qy), 0.0) - R;
-            double a = std::clamp(.5 - d, 0.0, 1.0) - std::clamp(.5 - (d + band), 0.0, 1.0);
+            // distance to the superellipse edge (negative inside), to first order
+            double qx = std::fabs(x + .5 - cx) - hx, qy = std::fabs(y + .5 - cy) - hy, d;
+            if (qx <= 0 && qy <= 0) d = std::max(qx, qy) - R;
+            else if (qy <= 0) d = qx - R;
+            else if (qx <= 0) d = qy - R;
+            else {
+                double rn = std::pow(std::pow(qx, SQ) + std::pow(qy, SQ), 1 / SQ);
+                double g = std::sqrt(std::pow(qx, 2 * SQ - 2) + std::pow(qy, 2 * SQ - 2)) / std::pow(rn, SQ - 1);
+                d = (rn - R) / g;
+            }
+            double a = std::clamp(.5 - d / feather, 0.0, 1.0) - std::clamp(.5 - (d + band), 0.0, 1.0);
             if (a <= 0) continue;
             double t = std::clamp(-d / line, 0.0, 1.0);
             t = t * t * (3 - 2 * t);
