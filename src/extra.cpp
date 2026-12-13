@@ -2458,7 +2458,7 @@ ResultPtr typo(const std::string& in, const Opt&) {
     static const char* KB[] = {"1qaz", "2wsxq", "3edcw", "4rfve", "5tgbr", "6yhnt", "7ujmy", "8ikmu", "9olki", "0plo", "qwas", "wqeasd", "ewrsdf", "rtedfg", "tryfgh",
                                "ytughj", "uyihjk", "iuojkl", "oipkl", "pol", "aqwszx", "swedazx", "derfsxc", "frtgdcv", "gtyhfvb", "hyujgbn", "jukihnm", "kiolj", "lopk",
                                "zasx", "xsdzc", "cdfxv", "vfgcb", "bghvn", "nhjbm", "mjkn"};
-    auto near = [&](char c) { for (auto* k : KB) if (k[0] == c) return std::string(k + 1); return std::string(); };
+    auto nearby = [&](char c) { for (auto* k : KB) if (k[0] == c) return std::string(k + 1); return std::string(); };
     static const std::vector<std::pair<std::string, std::string>> GLYPH = {{"o", "0"}, {"l", "1"}, {"i", "1"}, {"i", "l"}, {"l", "i"}, {"m", "rn"}, {"rn", "m"}, {"w", "vv"},
                                                                           {"vv", "w"}, {"e", "3"}, {"a", "4"}, {"s", "5"}, {"b", "8"}, {"g", "9"}, {"g", "q"}, {"d", "cl"},
                                                                           {"cl", "d"}, {"nn", "m"}, {"u", "v"}, {"0", "o"}, {"1", "l"}};
@@ -2468,7 +2468,7 @@ ResultPtr typo(const std::string& in, const Opt&) {
     for (size_t i = 0; i < name.size(); i++) add(name.substr(0, i) + name.substr(i + 1), "missing letter", tld);
     for (size_t i = 0; i + 1 < name.size(); i++) { std::string s = name; std::swap(s[i], s[i + 1]); add(s, "swapped letters", tld); }
     for (size_t i = 0; i < name.size(); i++) add(name.substr(0, i + 1) + name[i] + name.substr(i + 1), "double letter", tld);
-    for (size_t i = 0; i < name.size(); i++) for (char c : near(name[i])) add(name.substr(0, i) + c + name.substr(i + 1), "wrong key", tld);
+    for (size_t i = 0; i < name.size(); i++) for (char c : nearby(name[i])) add(name.substr(0, i) + c + name.substr(i + 1), "wrong key", tld);
     static const std::string V = "aeiou";
     for (size_t i = 0; i < name.size(); i++) if (V.find(name[i]) != npos) for (char c : V) if (c != name[i]) add(name.substr(0, i) + c + name.substr(i + 1), "vowel swap", tld);
     for (size_t i = 1; i < name.size(); i++) add(name.substr(0, i) + "-" + name.substr(i), "hyphen", tld);
