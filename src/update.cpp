@@ -93,7 +93,7 @@ std::vector<int> parts(const std::string& v) {
 // The release file this build updates itself from.
 #ifdef _WIN32
 const char* const ASSET = "reconx.exe";
-const char* const OLD_ASSET = "reconx.exe";   // releases from before the rename
+const char* const OLD_ASSET = "omnisight" ".exe";   // releases from before the rename (split so renames leave it alone)
 #else
 const char* const ASSET = "reconx-linux-x86_64";
 const char* const OLD_ASSET = "omnisight-linux-x86_64";
