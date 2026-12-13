@@ -2538,6 +2538,162 @@ static void hitta_history(ResultPtr& res, const json& pp) {
     res->note("Registered addresses in date order, newest first.", DIM);
 }
 
+// ── merinfo.se: the cars registered to the same person ───────────────────────
+// merinfo.se lists the vehicles a person owns on their profile page. The profile is
+// only trusted when it shows the same street and postal town as the hitta.se record.
+static http::Resp merinfo_get(const std::string& url) {
+    http::Resp r;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        r = http::get(url, 15, 2'000'000,
+                      {{"Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"},
+                       {"Accept-Language", "sv-SE,sv;q=0.9,en-US;q=0.8,en;q=0.7"},
+                       {"Referer", "https://www.merinfo.se/"},
+                       {"Upgrade-Insecure-Requests", "1"},
+                       {"Sec-Fetch-Dest", "document"},
+                       {"Sec-Fetch-Mode", "navigate"},
+                       {"Sec-Fetch-Site", "same-origin"}});
+        bool retryable = r.status == 0 || r.status == 429 || r.status >= 500;
+        if (!retryable || ui::CANCEL) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(800 * (attempt + 1)));
+    }
+    return r;
+}
+
+// the page as lines of visible text
+static std::vector<std::string> merinfo_lines(const std::string& html) {
+    std::string s = html;
+    static const std::regex DROP(R"((<script[\s\S]*?</script>)|(<style[\s\S]*?</style>))", std::regex::icase);
+    s = std::regex_replace(s, DROP, "\n");
+    std::string o;
+    bool in = false;
+    for (char ch : s) {
+        if (ch == '<') { in = true; o += '\n'; }
+        else if (ch == '>') in = false;
+        else if (!in) o += ch;
+    }
+    std::vector<std::string> out;
+    for (auto& l : str::split(str::html_unesc(o), '\n')) {
+        std::string t = str::trim(str::replace_all(l, "\t", " "));
+        if (!t.empty()) out.push_back(t);
+    }
+    return out;
+}
+
+static bool plate_like(const std::string& t) {
+    static const std::regex P(R"(^[A-HJ-PR-UW-Z]{3} ?[0-9]{2}[A-HJ-PR-UW-Z0-9]$)");
+    return std::regex_match(t, P);
+}
+
+static bool car_word(const std::string& l) {
+    static const std::regex YEAR(R"(\b(19[5-9][0-9]|20[0-3][0-9])\b)");
+    static const char* MAKES[] = {"volvo", "saab", "volkswagen", "vw ", "audi", "bmw", "mercedes", "toyota", "ford", "kia", "hyundai", "skoda",
+        "škoda", "renault", "peugeot", "citro", "opel", "nissan", "mazda", "honda", "tesla", "seat", "cupra", "fiat", "dacia", "suzuki", "mitsubishi",
+        "subaru", "lexus", "porsche", "jeep", "land rover", "range rover", "jaguar", "mini", "polestar", "mg ", "byd", "chevrolet", "dodge", "chrysler",
+        "cadillac", "alfa romeo", "smart", "ds ", "iveco", "scania", "man ", "yamaha", "kawasaki", "harley", "ktm", "husqvarna", "ducati", "triumph",
+        "personbil", "lastbil", "motorcykel", "släpvagn", "husvagn", "husbil", "moped", "traktor", "snöskoter", "fyrhjuling", "buss"};
+    std::string lo = str::lower(l) + " ";
+    for (auto m : MAKES) if (str::contains(lo, m)) return true;
+    return std::regex_search(l, YEAR) && l.size() < 40;
+}
+
+static void merinfo_cars(ResultPtr& res, const std::string& name, const std::string& street, const std::string& zipcity) {
+    if (name.empty() || ui::CANCEL) return;
+    std::string town;
+    for (auto& w : str::split(zipcity, ' ')) if (!w.empty() && !std::isdigit((unsigned char)w[0])) town += (town.empty() ? "" : " ") + w;
+    std::string street_name;   // "Storgatan 12 B" → "storgatan"
+    for (auto& w : str::split(street, ' ')) { if (!w.empty() && std::isdigit((unsigned char)w[0])) break; street_name += (street_name.empty() ? "" : " ") + w; }
+    street_name = str::lower(street_name);
+    std::string zip;
+    for (char ch : zipcity) if (std::isdigit((unsigned char)ch)) zip += ch;
+
+    res->section("Cars (merinfo.se)");
+    std::string query = str::trim(name + " " + town);
+    std::string search = "https://www.merinfo.se/search?q=" + q(query);
+
+    // the people merinfo.se finds for the name, best first
+    std::vector<std::string> cands;
+    http::Resp r;
+    {
+        Spinner sp("merinfo.se · cars for " + name);
+        r = merinfo_get(search);
+        if (r.ok() && str::contains(r.url, "/person/")) cands.push_back(r.url);
+        else if (r.ok()) {
+            static const std::regex LINK(R"re(href="((?:https://www\.merinfo\.se)?/person/[^"#?]+)")re");
+            for (auto it = std::sregex_iterator(r.body.begin(), r.body.end(), LINK); it != std::sregex_iterator() && cands.size() < 6; ++it) {
+                std::string u = (*it)[1];
+                if (str::starts(u, "/")) u = "https://www.merinfo.se" + u;
+                if (std::find(cands.begin(), cands.end(), u) == cands.end()) cands.push_back(u);
+            }
+        }
+    }
+    if (!r.ok()) {
+        res->kv("merinfo.se", "could not be reached (" + (r.status ? "HTTP " + std::to_string(r.status) : r.error) + ")", DIM, search);
+        return;
+    }
+    if (cands.empty()) { res->kv("merinfo.se", "no one by that name there", DIM, search); return; }
+
+    // the one whose page shows the same address as hitta.se
+    std::string profile;
+    std::vector<std::string> lines;
+    std::string html;
+    for (auto& u : cands) {
+        if (ui::CANCEL) return;
+        http::Resp p;
+        { Spinner sp("merinfo.se · checking the address"); p = merinfo_get(u); }
+        if (!p.ok()) continue;
+        auto ls = merinfo_lines(p.body);
+        std::string all = str::lower(str::join(ls, " "));
+        std::string all_nospace = str::replace_all(all, " ", "");
+        bool same_street = !street_name.empty() && str::contains(all, street_name);
+        bool same_town = (!zip.empty() && str::contains(all_nospace, zip)) || (!town.empty() && str::contains(all, str::lower(town)));
+        if (same_street && same_town) { profile = u; lines = ls; html = p.body; break; }
+    }
+    if (profile.empty()) {
+        res->kv("merinfo.se", "no profile there with the same address", DIM, search);
+        res->note("merinfo.se has people with that name, but none at " + street + " — so no cars are shown, to avoid mixing people up.", DIM);
+        return;
+    }
+
+    // the vehicles: every plate on the page, with the make/model/year lines around it
+    struct Car { std::string plate, what; };
+    std::vector<Car> cars;
+    for (size_t i = 0; i < lines.size(); i++) {
+        std::string t = str::upper(lines[i]);
+        if (!plate_like(t)) continue;
+        std::string pl = str::replace_all(t, " ", "");
+        bool dup = false;
+        for (auto& c : cars) dup |= c.plate == pl;
+        if (dup) continue;
+        // the lines between this plate and its neighbours: before it first, after it only if nothing came before
+        std::vector<std::string> what;
+        auto take = [&](size_t j) {
+            if (lines[j].size() <= 60 && car_word(lines[j]) && std::find(what.begin(), what.end(), lines[j]) == what.end()) what.push_back(lines[j]);
+        };
+        for (size_t j = i, n = 0; j > 0 && n < 3; n++) { --j; if (plate_like(str::upper(lines[j]))) break; take(j); }
+        std::reverse(what.begin(), what.end());
+        if (what.empty())
+            for (size_t j = i + 1, n = 0; j < lines.size() && n < 3; j++, n++) { if (plate_like(str::upper(lines[j]))) break; take(j); }
+        cars.push_back({pl, str::join(what, " · ")});
+        if (cars.size() >= 10) break;
+    }
+    // plates that only appear inside links (…/fordon/ABC123)
+    static const std::regex FLINK(R"(/fordon/([A-Za-z]{3}[0-9]{2}[A-Za-z0-9]))");
+    for (auto it = std::sregex_iterator(html.begin(), html.end(), FLINK); it != std::sregex_iterator() && cars.size() < 10; ++it) {
+        std::string pl = str::upper((*it)[1]);
+        bool dup = false;
+        for (auto& c : cars) dup |= c.plate == pl;
+        if (!dup) cars.push_back({pl, ""});
+    }
+
+    if (cars.empty()) {
+        res->kv("Cars", "none listed for this person", DIM, profile);
+    } else {
+        for (auto& c : cars) res->kv(c.plate, c.what.empty() ? "vehicle" : c.what, OK, "omnisight://plate/" + c.plate, true);
+        res->note("Click a plate to look it up. Vehicle data: merinfo.se, from the public vehicle register.", DIM);
+    }
+    res->link("merinfo.se profile", profile, "the same person on merinfo.se (address matched)");
+}
+
 // one person, from either page shape: `det` is the detail record, `lst` the search-list record
 static std::string hitta_person(ResultPtr& res, const json& det, const json& lst, const json& pp) {
     const json& best = det.is_object() && !det.empty() ? det : lst;
@@ -2594,6 +2750,12 @@ static std::string hitta_person(ResultPtr& res, const json& det, const json& lst
         for (auto& v : str::split(veh, ';')) if (!v.empty()) cars.push_back(v);
         res->kv("Vehicle", str::join(cars, " "), TEXT, hitta_attr(best, "biluppgifter.link"));
     }
+    std::string zc = jstr(lst, "zipCity");
+    if (zc.empty() && addr) zc = jstr(*addr, "zipcode") + " " + jstr(*addr, "city");
+    // street and town are read further down too; merinfo.se only needs them to match the person
+    std::string st0 = jstr(best, "addressLine");
+    if (st0.empty()) st0 = jstr(lst, "addressLine");
+    if (st0.empty() && addr) st0 = jstr(*addr, "street") + " " + jstr(*addr, "number");
 
     std::string lat, lng;
     for (const json* src : {&best, &lst})
@@ -2618,6 +2780,7 @@ static std::string hitta_person(ResultPtr& res, const json& det, const json& lst
     hitta_household(res, addr, self_id);
     hitta_home(res, pp);
     hitta_history(res, pp);
+    merinfo_cars(res, jstr(best, "displayName"), str::trim(st0), str::trim(zc));
     return lat.empty() || lng.empty() ? "" : lat + "," + lng;
 }
 

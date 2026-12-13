@@ -1039,7 +1039,12 @@ async function api(path, body, method) {
 }
 let toastT;
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 2600); }
-function openUrl(u) { api("open", {target: u}).catch(e => toast(e.message)); }
+function openUrl(u) {
+  const m = /^omnisight:\/\/([a-z0-9_]+)\/?(.*)$/i.exec(u || "");
+  if (m) { let t = m[2]; try { t = decodeURIComponent(t); } catch (e) {}
+    if (t.trim()) run(m[1].toLowerCase(), t); else go("m/" + m[1].toLowerCase()); return; }
+  api("open", {target: u}).catch(e => toast(e.message));
+}
 function copy(t) { (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).catch(() => api("copy", {text: t})).finally(() => toast("Copied")); }
 
 /* ══ rail + routing ══════════════════════════════════════════════════ */
