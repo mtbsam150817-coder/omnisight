@@ -53,6 +53,7 @@ svg:not([width]){width:18px;height:18px;flex:none}
 .crumb{display:flex;align-items:center;gap:8px;padding:7px 12px;border:1px solid var(--line);border-radius:10px;color:var(--faint);font-size:13px}
 .crumb b{color:var(--text);font-weight:600}
 .top-mid{flex:1;display:flex;justify-content:center}
+.statpill.idle{display:none}
 .statpill{display:flex;align-items:center;gap:12px;padding:6px 8px 6px 6px;border:1px solid var(--line);border-radius:12px;background:#0c0c13;font-size:12.5px;color:var(--dim)}
 .statpill .badge{padding:4px 9px;border-radius:8px;border:1px solid var(--line2);font-weight:700;letter-spacing:.06em;font-size:11px;color:var(--text);display:flex;align-items:center;gap:6px}
 .statpill .badge i{width:8px;height:8px;border-radius:50%;background:var(--faint)}
@@ -213,6 +214,17 @@ textarea.input{height:auto;padding:11px 13px;resize:vertical;min-height:80px}
 .hero .dots i{width:28px;height:4px;border-radius:4px;background:#ffffff30;cursor:pointer;transition:all .3s}
 .hero .dots i.on{width:44px;background:#fff}
 .hero .live{position:absolute;right:26px;top:22px;display:flex;gap:8px}
+.hero2{max-width:720px;margin:9vh auto 0;text-align:center}
+.hero2 .mark{display:inline-grid;place-items:center;width:96px;height:96px;border-radius:26px;background:radial-gradient(circle at 30% 20%,#3b2a6e,#15122a 60%,#08070f);box-shadow:0 0 0 1px #c4b5fd40,0 20px 60px #8b5cf630}
+.hero2 h1{font-size:34px;margin:26px 0 8px;letter-spacing:-.02em}
+.hero2 p{color:var(--dim);margin:0 0 28px}
+.examples{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:16px}
+.examples button{background:#ffffff08;border:1px solid var(--line);color:var(--dim);border-radius:99px;padding:6px 12px;font-size:12.5px;cursor:pointer}
+.examples button:hover{color:var(--text);border-color:var(--line2)}
+.tiles.simple{max-width:960px;margin:60px auto 0;grid-template-columns:repeat(4,1fr)}
+.tiles.simple .tile{min-height:120px}
+.page.home .more{text-align:center;margin:22px 0 40px}
+@media (max-width:900px){.tiles.simple{grid-template-columns:repeat(2,1fr)}}
 .homesearch{margin:-30px auto 0;width:min(760px,90%);position:relative;z-index:3}
 .tiles{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
 .tile{padding:18px;cursor:pointer;overflow:hidden;min-height:132px;display:flex;flex-direction:column;justify-content:space-between}
@@ -456,9 +468,9 @@ textarea.input{height:auto;padding:11px 13px;resize:vertical;min-height:80px}
   <nav id="rail"></nav>
   <main id="main">
     <header id="top">
-      <div class="crumb" id="crumb">Intel <span>›</span> <b>Home</b></div>
+      <div class="crumb" id="crumb"><b>Home</b></div>
       <div class="top-mid">
-        <div class="statpill">
+        <div class="statpill idle">
           <span class="badge" id="jobBadge"><i></i><span>IDLE</span></span>
           <span id="jobText">Ready</span>
           <span class="bar" id="jobBar"><i></i></span>
@@ -467,7 +479,7 @@ textarea.input{height:auto;padding:11px 13px;resize:vertical;min-height:80px}
       </div>
       <div class="top-right">
         <span class="chip" id="caseChip" title="Active case"></span>
-        <span class="chip" id="ipChip" title="Your public IP"></span>
+        <span class="chip" id="ipChip" title="Your public IP" style="display:none"></span>
         <button class="iconbtn" id="sideBtn" title="Activity panel"></button>
       </div>
     </header>
@@ -632,10 +644,8 @@ function copy(t) { (navigator.clipboard ? navigator.clipboard.writeText(t) : Pro
 
 /* ══ rail + routing ══════════════════════════════════════════════════ */
 const NAV = [
-  ["home","home","Home",""],["discover","grid","All modules",""],["sep"],
-  ["m/discord","discord","Discord ID","c-discord"],["m/minecraft","cube","Minecraft","c-mc"],["m/mcserver","server","Minecraft server","c-mcs"],
-  ["breaches","shield","Breaches","c-br"],["sep"],
-  ["cases","folder","Cases","c-case"],["graph","graph","Link graph","c-graph"],["library","book","Tool library",""],["tools","terminal","Tools & consoles",""],
+  ["home","home","Home",""],["discover","grid","All modules",""],["cases","folder","Cases",""],
+  ["graph","graph","Link graph",""],["tools","terminal","Tools",""],
   ["fill"],["settings","gear","Settings",""]];
 function rail() {
   $("#rail").innerHTML = `<div class="logo" onclick="go('home')">${LOGO(44)}</div>` + NAV.map(n =>
@@ -649,7 +659,7 @@ function route() {
   $$(".navi").forEach(n => { const r = n.dataset.r; n.classList.toggle("on", r === h || (a === "m" && r === "m/" + S.param) || (r === a && a !== "m") || (a === "case" && r === "cases")); });
   const names = {home:"Home",discover:"All modules",breaches:"Breaches",cases:"Cases",case:"Case",graph:"Link graph",library:"Tool library",tools:"Tools & consoles",settings:"Settings"};
   const title = a === "m" ? (modInfo(S.param)?.name || S.param) : names[a] || "Home";
-  $("#crumb").innerHTML = `Intel <span>›</span> <b>${esc(title)}</b>`;
+  $("#crumb").innerHTML = `<b>${esc(title)}</b>`;
   stopHero();
   const pg = $("#page"); pg.className = ""; pg.innerHTML = "";
   ({home:pHome,discover:pDiscover,m:pModule,breaches:pBreaches,cases:pCases,case:pCase,graph:pGraph,library:pLibrary,tools:pTools,settings:pSettings}[a] || pHome)(pg);
@@ -734,6 +744,7 @@ function finish(j) {
 }
 function jobUi() {
   const j = S.job || {}; const runn = !!j.running;
+  $(".statpill").classList.toggle("idle", !runn);
   const b = $("#jobBadge"); b.classList.toggle("run", runn); b.lastElementChild.textContent = runn ? "LIVE" : "IDLE";
   $("#jobText").textContent = runn ? (j.status || "Searching…") : (j.id ? (j.error ? "Stopped" : "Done · " + (j.results?.length || 0) + " result" + ((j.results?.length||0) === 1 ? "" : "s")) : "Ready");
   $("#jobBar").classList.toggle("run", runn);
@@ -770,37 +781,27 @@ const SLIDES = [
 let heroRAF = 0, heroSlide = 0, heroTimer = 0;
 function stopHero() { cancelAnimationFrame(heroRAF); heroRAF = 0; clearInterval(heroTimer); }
 function pHome(pg) {
-  const i = S.info || {};
-  pg.className = "page";
+  pg.className = "page home";
+  const main = ["discord","minecraft","mcserver","breaches"];
   pg.innerHTML = `
-  <section class="hero" id="hero"><canvas id="heroCv"></canvas><div class="scan"></div><div class="grad"></div>
-    <div class="txt" id="heroTxt"></div>
-    <div class="live"><span class="tag ok"><span class="live-dot"></span>${fmt((i.sherlock||0)+(i.maigret||0)+(i.consensus||0))} sites indexed</span><span class="tag acc">v${esc(VERSION)}</span></div>
-    <div class="dots" id="heroDots">${SLIDES.map((s,k) => `<i class="${k===0?"on":""}" onclick="slide(${k},true)"></i>`).join("")}</div></section>
-  <div class="homesearch"><div class="bigsearch">
+  <div class="hero2">
+    <div class="mark">${LOGO(64)}</div>
+    <h1>What do you want to look up?</h1>
+    <p>Type a username, email, domain, IP, Discord ID or Minecraft server. ReconX works out the rest.</p>
+    <div class="bigsearch">
       <span class="ic">${ic("search")}</span>
-      <input id="homeQ" placeholder="Search anything — a username, email, domain, IP, Discord ID, Minecraft server…" onkeydown="if(event.key==='Enter')homeGo()">
-      <button class="go" onclick="homeGo()" title="Search everything">${ic("arrow")}</button></div></div>
-  <div class="sec-h"><h2>Quick launch<small>jump straight into a module</small></h2><button class="btn ghost sm" onclick="go('discover')">All modules ${ic("arrow")}</button></div>
-  <div class="grid tiles">${["discord","minecraft","mcserver","breaches","username","email","domain","ip"].map(k => {
+      <input id="homeQ" placeholder="Search anything…" onkeydown="if(event.key==='Enter')homeGo()" autofocus>
+      <button class="go" onclick="homeGo()" title="Search">${ic("arrow")}</button></div>
+    <div class="examples">${["john_doe","example.com","discord.gg/discord-developers","play.hypixel.net"].map(x =>
+      `<button onclick="$('#homeQ').value='${x}';homeGo()">${x}</button>`).join("")}</div>
+  </div>
+  <div class="grid tiles simple">${main.map(k => {
       const m = M(k), mi = modInfo(k) || {name:k, desc:""};
-      return `<div class="card tile glowcard" style="color:${m.c}" onclick="go('${k==="breaches"?"breaches":"m/"+k}')"><div class="tic">${ic(m.i)}</div><div style="color:var(--text)"><b>${esc(mi.name)}</b><small>${esc(mi.desc)}</small></div></div>`; }).join("")}</div>
-  <div class="sec-h"><h2>What's new<small>ReconX</small></h2></div>
-  <div class="grid news">${[["discord","Discord ID","Snowflake decoding, profile, badges, Nitro perks and server invites.",235],
-      ["minecraft","Minecraft profiles","3D-style skin preview, UUIDs, capes and username history.",140],
-      ["mcserver","Minecraft servers","Live MOTD, server logo, players, software, plugins and anticheat.",40],
-      ["breaches","Breach explorer","Browse every public breach, or check an email, site or password.",350]].map(n => `
-    <div class="card newscard glowcard" onclick="go('${n[0]==="breaches"?"breaches":"m/"+n[0]}')"><div class="art"><canvas data-hue="${n[3]}"></canvas><div class="big" style="color:${M(n[0]).c}">${ic(M(n[0]).i)}</div></div>
-      <div class="body"><b>${n[1]}</b><p>${n[2]}</p></div></div>`).join("")}</div>
-  <div class="grid stats">
-    <div class="card stat"><b>${fmt(i.modules?.length)}</b><small>modules</small></div>
-    <div class="card stat"><b>${fmt((i.sherlock||0)+(i.maigret||0)+(i.consensus||0))}</b><small>username site checks</small></div>
-    <div class="card stat"><b>${fmt(i.tools)}</b><small>tools in the library</small></div>
-    <div class="card stat"><b>${fmt(S.recent.length)}</b><small>results this session</small></div></div>`;
-  slide(0); heroTimer = setInterval(() => slide((heroSlide + 1) % SLIDES.length), 7000);
-  heroCanvas($("#heroCv"));
-  $$(".newscard canvas").forEach(c => miniArt(c, +c.dataset.hue));
+      return `<div class="card tile" style="color:${m.c}" onclick="go('${k==="breaches"?"breaches":"m/"+k}')"><div class="tic">${ic(m.i)}</div><div style="color:var(--text)"><b>${esc(mi.name)}</b><small>${esc(mi.desc)}</small></div></div>`; }).join("")}</div>
+  <div class="more"><button class="btn ghost" onclick="go('discover')">${ic("grid")} Browse all ${fmt(i_mods())} modules</button></div>`;
+  setTimeout(() => $("#homeQ")?.focus(), 30);
 }
+const i_mods = () => (S.info?.modules || []).length;
 function slide(k, user) {
   heroSlide = k; const s = SLIDES[k]; const t = $("#heroTxt"); if (!t) return;
   if (user) { clearInterval(heroTimer); heroTimer = setInterval(() => slide((heroSlide + 1) % SLIDES.length), 9000); }
@@ -1440,7 +1441,7 @@ async function pTools(pg) {
   pg.innerHTML = `<h1 class="ttl">Tools & consoles</h1><div class="sub">The full-screen console views open in a terminal window of their own. External tools are found automatically once installed.</div>
     <div class="grid consoles" style="margin-top:20px">${[["map","globe","Live world map","Flights, ships, satellites, quakes — interactive"],["sat","image","Satellite view","Real aerial imagery of any place"],["board","graph","Case board","Your open case as a living graph"],["wire","activity","Wireshark live","Packet capture in the console"],["cli","terminal","Classic console","The whole ReconX console app"]].map(c => `
       <div class="card tile glowcard" style="color:#22d3ee" onclick="${c[0] === "sat" ? "satAsk()" : `launch('${c[0]}')`}"><div class="tic">${ic(c[1])}</div><div style="color:var(--text)"><b>${c[2]}</b><small>${c[3]}</small></div></div>`).join("")}</div>
-    <div class="sec-h"><h2>External tools</h2><div class="row"><button class="btn" onclick="updData()">${ic("refresh")} Update databases</button><button class="btn pri" onclick="instAll()">${ic("dl")} Install all tools</button></div></div><div class="card" id="toolL"><div class="skel" style="height:200px"></div></div>`;
+    <div class="sec-h"><h2>External tools</h2><div class="row"><button class="btn ghost" onclick="go('library')">${ic("book")} Tool library</button><button class="btn" onclick="updData()">${ic("refresh")} Update databases</button><button class="btn pri" onclick="instAll()">${ic("dl")} Install all tools</button></div></div><div class="card" id="toolL"><div class="skel" style="height:200px"></div></div>`;
   try { const r = await api("tools"); $("#toolL").innerHTML = r.tools.map(t => `<div class="toolrow"><span class="tag ${t.path ? "ok" : ""}">${t.path ? "installed" : "missing"}</span><div class="grow"><b>${esc(t.name)}</b><small style="display:block;color:var(--faint);word-break:break-all">${esc(t.path || t.install)}</small></div>
       ${!t.path && t.install ? `<button class="btn sm" onclick="copy(${esc(JSON.stringify(t.install))})">${ic("copy")} Copy install command</button>` : ""}${t.homepage ? `<button class="btn sm ghost" onclick="openUrl('${esc(t.homepage)}')">${ic("ext")}</button>` : ""}</div>`).join(""); }
   catch (e) { $("#toolL").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
@@ -1486,7 +1487,7 @@ async function upgrade() { try { const r = await api("upgrade", {}); toast(r.mes
 async function boot() {
   rail();
   $("#sideBtn").innerHTML = ic("side"); $("#sideBtn").onclick = toggleSide;
-  if (localStorage.getItem("rx_side") === "0") $("#side").classList.add("closed");
+  if (localStorage.getItem("rx_side") !== "1") $("#side").classList.add("closed");
   try { S.info = await api("info"); } catch (e) { toast(e.message); S.info = {modules: []}; }
   $("#ipChip").innerHTML = `${ic("globe")}<span>${esc(S.info.ip || "")}</span>`;
   try { const s = await api("session"); S.recent = s.results || []; } catch {}
