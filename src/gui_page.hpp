@@ -813,8 +813,8 @@ img,a,svg{-webkit-user-drag:none}
 .cases-empty .card.empty{background:#0a0a0b;border:1px solid #1a1a1a}
 
 /* platform picker */
-.pfsel{position:relative;flex:none;margin-left:6px}
-.pfbtn{display:flex;align-items:center;gap:8px;height:42px;padding:0 12px 0 10px;border-radius:12px;background:#111;border:1px solid #242424;cursor:pointer;font-weight:600;font-size:13.5px;white-space:nowrap;color:#eee}
+.pfsel{position:relative;flex:none;margin:0 10px 0 -1px;align-self:center}
+.pfbtn{display:flex;align-items:center;gap:8px;height:44px;padding:0 14px 0 12px;border-radius:999px;background:#141414;border:1px solid #262626;cursor:pointer;font-weight:600;font-size:13.5px;white-space:nowrap;color:#eee}
 .pfbtn:hover{background:#161616}
 .pfbtn>svg:first-child{width:20px;height:20px}
 .pfbtn .chev{width:14px;height:14px;opacity:.6}
@@ -869,7 +869,8 @@ img,a,svg{-webkit-user-drag:none}
 .mc4h{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#9ca3af;font-weight:700;display:flex;align-items:center;gap:8px}
 .mc4h span{color:#6b7280;letter-spacing:0}
 .skh{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-.skh canvas{width:54px;height:54px;image-rendering:pixelated;border-radius:8px;border:1px solid #2a2a2a;background:#111;padding:4px;cursor:default}
+.skh canvas{width:54px;height:54px;image-rendering:pixelated;border-radius:8px;border:1px solid #2a2a2a;background:#111;padding:4px;cursor:pointer;transition:transform .15s,border-color .15s}
+.skh canvas:hover{transform:translateY(-2px);border-color:#555}
 .skh canvas.cur{border-color:#e5e5e5;box-shadow:0 0 0 2px #ffffff1f}
 .locbar{position:relative;height:4px;border-radius:4px;margin:22px 4px 0;background:linear-gradient(90deg,#e6393955,#e6e63955,#39e63955,#39e6e655,#3939e655,#e639e655,#e6393955)}
 .locbar i{position:absolute;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:2px;opacity:.55}
@@ -2442,8 +2443,8 @@ renderMinecraft = function (r) {
   const loc = d.locator || "#ffffff";
   const hue = (() => { const n = parseInt(loc.slice(1), 16), R = (n >> 16 & 255) / 255, G = (n >> 8 & 255) / 255, B = (n & 255) / 255;
     const mx = Math.max(R, G, B), mn = Math.min(R, G, B); if (mx === mn) return 0; let h = mx === R ? (G - B) / (mx - mn) : mx === G ? 2 + (B - R) / (mx - mn) : 4 + (R - G) / (mx - mn); h /= 6; return h < 0 ? h + 1 : h; })();
-  const skinsHtml = skins.length ? skins.map((s, i) => `<canvas class="${i === 0 ? "cur" : ""}" data-head="${s.png}" width="8" height="8" title="${s.seen ? "First seen " + esc(s.seen) + " UTC" : "Skin"}${s.slim ? " · slim" : ""}"></canvas>`).join("")
-    : (d.skin ? `<canvas class="cur" data-head="${d.skin}" width="8" height="8" title="Current skin"></canvas>` : "");
+  const skinsHtml = skins.length ? skins.map((s, i) => `<canvas class="${i === 0 ? "cur" : ""}" data-head="${s.png}" data-slim="${s.slim ? 1 : 0}" onclick="mcSkin(this)" width="8" height="8" title="${s.seen ? "First seen " + esc(s.seen) + " UTC" : "Skin"}${s.slim ? " · slim" : ""} · click to wear it"></canvas>`).join("")
+    : (d.skin ? `<canvas class="cur" data-head="${d.skin}" data-slim="${d.model === "slim" ? 1 : 0}" onclick="mcSkin(this)" width="8" height="8" title="Current skin"></canvas>` : "");
   const nameRows = names.map((n, i) => `<div><span class="n">${names.length - i}</span><b>${esc(n.name)}</b>
       <span class="when">${n.since ? (n.accurate === false ? ic("warn") : "") + fmtWhen(n.since) : "first name"}</span><span class="ago">${n.since ? days(n.since) : ""}</span></div>`).join("");
   const right = `<div class="card"><div class="mc4h">Name history <span>(${names.length})</span></div><div class="nh">${nameRows}</div>
@@ -2455,6 +2456,18 @@ renderMinecraft = function (r) {
         <div class="lochex"><span class="hex" style="background:${loc}" title="Copy" onclick="copy('${loc}')">${esc(loc)}</span><small>This player's dot on the locator bar<br>(Java 1.21.6+), worked out from the UUID</small></div></div></div>`;
   return html.slice(0, cut) + `<div class="mc4">${left}${right}</div></div>`;
 };
+
+// Put a skin from the history on the 3D model: a fresh model, same controls.
+function mcSkin(cv) {
+  const card = cv.closest(".card")?.parentElement?.closest(".card") || document;
+  const old = $(".mc3d", card); if (!old || !cv.dataset.head) return;
+  const n = document.createElement("div"); n.className = "mc3d";
+  n.dataset.skin = cv.dataset.head; n.dataset.slim = cv.dataset.slim || "0";
+  if (old.dataset.cape) n.dataset.cape = old.dataset.cape;
+  old.replaceWith(n); skin3d(n);
+  $$(".skh canvas", card).forEach(c => c.classList.toggle("cur", c === cv));
+  const dl = $("a[download]", card); if (dl) dl.href = cv.dataset.head;
+}
 
 // A clock for a work tool: hours and minutes, quiet seconds, the date, the zone and UTC.
 function clockTick() {
