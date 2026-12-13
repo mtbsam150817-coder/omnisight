@@ -932,6 +932,26 @@ img,a,svg{-webkit-user-drag:none}
 .ge-attr{position:absolute;right:14px;bottom:12px;max-width:480px;text-align:right;line-height:1.4;font-size:10px;color:#6b7280;background:#0b0d12b3;padding:3px 8px;border-radius:6px}
 .ge-zoom{position:absolute;right:14px;bottom:58px;display:flex;flex-direction:column;gap:6px}
 .ge-zoom button{width:36px;height:36px;border-radius:10px;background:#0b0d12e6;border:1px solid #1f2430;color:#fff;font-size:18px;cursor:pointer}
+.camwrap{position:relative;cursor:zoom-in}
+.camwrap span{position:absolute;right:22px;bottom:18px;display:flex;align-items:center;gap:6px;padding:5px 9px;border-radius:8px;background:#000b;font-size:11.5px;opacity:0;transition:.15s}
+.camwrap span svg{width:13px;height:13px}
+.camwrap:hover span{opacity:1}
+#geView{position:absolute;inset:0;z-index:5;background:#000;display:none}
+#geView.on{display:block;animation:geIn .2s}
+#geView img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:opacity .3s}
+#geView img.ld{opacity:.35}
+.gv-top{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:16px 18px 40px;background:linear-gradient(#000c,#0000)}
+.gv-top>div{flex:1;min-width:0}
+.gv-top small{display:block;color:#a3e635;font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+.gv-top b{display:block;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gv-live{display:flex;align-items:center;gap:7px;font:11.5px var(--mono);color:#d1d5db;margin-right:8px}
+.gv-live i{width:8px;height:8px;border-radius:50%;background:#ef4444;box-shadow:0 0 8px #ef4444;animation:gvB 1.4s infinite}
+@keyframes gvB{50%{opacity:.3}}
+.gv-top button{width:40px;height:40px;border-radius:11px;background:#0b0d12cc;border:1px solid #2c3444;color:#fff;font-size:22px;cursor:pointer;display:grid;place-items:center}
+.gv-top button:hover{background:#1c2230}
+.gv-top button svg{width:18px;height:18px}
+.gv-foot{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);padding:6px 12px;border-radius:8px;background:#000c;font-size:11.5px;color:#d1d5db;animation:gvF 5s forwards}
+@keyframes gvF{0%,70%{opacity:1}100%{opacity:0}}
 .ge-tip{position:absolute;pointer-events:none;padding:5px 9px;border-radius:7px;background:#000d;border:1px solid #2c3444;font-size:12px;white-space:nowrap;display:none;transform:translate(12px,-50%)}
 .island{cursor:pointer}
 </style>
@@ -2541,6 +2561,7 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "Cameras in God's Eye View open full screen: click the picture (or double-click a camera on the map). The view refreshes every 5 seconds, and the arrow keys step through the nearest cameras.",
       "God's Eye View now opens inside ReconX, full screen: every aircraft broadcasting worldwide, military jets, every active satellite moving live, earthquakes, natural events, ships, and thousands of official public traffic and weather cameras with live pictures. Press Esc to leave.",
       "Add a free Windy key in Settings to also see public webcams around the world when you zoom in.",
       "Click the status island when a search is done to jump straight to its results.",
@@ -2655,7 +2676,9 @@ function geSatPos(s, t) {
 function geWire() {
   const c = $("#geMap"); let drag = null, moved = false;
   window.addEventListener("resize", () => { if ($("#ge.on")) geResize(); });
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#ge.on")) geClose(); });
+  document.addEventListener("keydown", e => {
+    if ($("#geView.on")) { if (e.key === "Escape") geViewClose(); else if (e.key === "ArrowRight") geViewStep(1); else if (e.key === "ArrowLeft") geViewStep(-1); else return; e.preventDefault(); e.stopPropagation(); return; }
+    if (e.key === "Escape" && $("#ge.on")) geClose(); }, true);
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && $("#ge.on")) geResize(); });
   c.onpointerdown = e => { drag = {x: e.clientX, y: e.clientY, cx: geX(GE.lon), cy: geY(GE.lat)}; moved = false; c.setPointerCapture(e.pointerId); c.classList.add("drag"); };
   c.onpointermove = e => {
@@ -2667,6 +2690,7 @@ function geWire() {
   };
   c.onpointerup = e => { c.classList.remove("drag"); if (drag && !moved) { const h = geHit(e.offsetX, e.offsetY); geSelect(h); }
     if (drag && moved) geMoved(); drag = null; };
+  c.ondblclick = e => { const h = geHit(e.offsetX, e.offsetY); if (h && h.k === "cams") { geSelect(h); geViewOpen(); } };
   c.onwheel = e => { e.preventDefault(); const r = c.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
     const v = geView(), wx = v.cx - v.w / 2 + mx, wy = v.cy - v.h / 2 + my, W0 = geW();
     GE.z = Math.max(1.6, Math.min(17, GE.z + (e.deltaY < 0 ? .35 : -.35))); const k = geW() / W0;
@@ -2795,8 +2819,8 @@ function geSelect(h) {
   else if (h.k === "sats") { const p = h.p; html = head("Satellite", o.name) + kv([["NORAD ID", o.id], ["Altitude", fmt(Math.round(p.alt)) + " km"], ["Speed", p.vel.toFixed(2) + " km/s"],
       ["Inclination", (o.inc * 180 / Math.PI).toFixed(1) + "°"], ["Period", (2 * Math.PI / o.n / 60).toFixed(1) + " min"], ["Position", p.lat.toFixed(3) + ", " + p.lon.toFixed(3)]]) +
     links([["N2YO", "https://www.n2yo.com/satellite/?s=" + o.id], ["CelesTrak", "https://celestrak.org/satcat/table-satcat.php?CATNR=" + o.id]]); }
-  else if (h.k === "cams") { html = head("Camera · " + o[0], o[2]) + `<img class="cam" id="geCam" src="${esc(geCamUrl(o[5]))}" alt="">` +
-    kv([["Source", o[0]], ["Position", o[3] + ", " + o[4]]]) + links([["Open image", o[5]], ["Map", `https://www.google.com/maps/search/?api=1&query=${o[3]},${o[4]}`]]);
+  else if (h.k === "cams") { html = head("Camera · " + o[0], o[2]) + `<div class="camwrap" onclick="geViewOpen()" title="View full screen"><img class="cam" id="geCam" src="${esc(geCamUrl(o[5]))}" alt=""><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg> Full screen</span></div>` +
+    kv([["Source", o[0]], ["Position", o[3] + ", " + o[4]]]) + `<div class="links"><button onclick="geViewOpen()" style="background:#a3e63522;border-color:#a3e63555;color:#d9f99d">⛶ View full screen</button></div>` + links([["Open image", o[5]], ["Map", `https://www.google.com/maps/search/?api=1&query=${o[3]},${o[4]}`]]);
     clearInterval(GE.camT); GE.camT = setInterval(() => { const i = $("#geCam"); if (i && GE.sel && GE.sel.o === o) i.src = geCamUrl(o[5]); else clearInterval(GE.camT); }, 8000); }
   else if (h.k === "quakes") html = head("Earthquake", o[1]) + kv([["Magnitude", o[4]], ["Depth", Math.round(o[5]) + " km"], ["When", o[6] ? new Date(o[6]).toLocaleString() : ""],
       ["Position", o[2].toFixed(3) + ", " + o[3].toFixed(3)]]) + links([["USGS", o[7]]]);
@@ -2805,7 +2829,41 @@ function geSelect(h) {
     links([["MarineTraffic", "https://www.marinetraffic.com/en/ais/details/ships/mmsi:" + o[0]], ["VesselFinder", "https://www.vesselfinder.com/vessels/details/" + o[0]]]);
   box.innerHTML = html; box.classList.add("on");
 }
-const geCamUrl = u => u + (u.includes("?") ? "&" : "?") + "_=" + Math.floor(Date.now() / 8000);
+// full-screen camera view: the live picture as big as the screen allows, refreshed every 5 s;
+// arrow keys step to the nearest cameras, Esc goes back to the map
+function geViewOpen() {
+  const h = GE.sel; if (!h || h.k !== "cams") return;
+  let v = $("#geView");
+  if (!v) { v = document.createElement("div"); v.id = "geView";
+    v.innerHTML = `<img id="geViewImg" alt=""><div class="gv-top"><div><small id="geViewSrc"></small><b id="geViewName"></b></div>
+      <span class="gv-live"><i></i>LIVE · <span id="geViewAge"></span></span>
+      <button onclick="geViewStep(-1)" title="Previous nearby camera (←)">‹</button><button onclick="geViewStep(1)" title="Next nearby camera (→)">›</button>
+      <button onclick="geViewClose()" title="Back to the map (Esc)">${ic("x")}</button></div>
+      <div class="gv-foot">← → nearby cameras · Esc back to the map</div>`;
+    $("#ge").appendChild(v); }
+  v.classList.add("on"); geViewShow(h.o);
+}
+function geViewShow(o) {
+  GE.view = o; $("#geViewName").textContent = o[2]; $("#geViewSrc").textContent = o[0] + " · " + (+o[3]).toFixed(4) + ", " + (+o[4]).toFixed(4);
+  const img = $("#geViewImg"); img.classList.add("ld"); img.onload = () => { img.classList.remove("ld"); GE.viewAt = Date.now(); };
+  img.onerror = () => { img.classList.remove("ld"); $("#geViewAge").textContent = "picture unavailable"; };
+  img.src = geCamUrl(o[5], 5000); GE.viewAt = 0;
+  clearInterval(GE.viewT); GE.viewT = setInterval(() => {
+    if (!$("#geView.on")) return clearInterval(GE.viewT);
+    const n = new Image(); n.onload = () => { img.src = n.src; GE.viewAt = Date.now(); }; n.src = geCamUrl(o[5], 5000);
+    $("#geViewAge").textContent = GE.viewAt ? "updated " + Math.round((Date.now() - GE.viewAt) / 1000) + " s ago" : "loading…";
+  }, 1000);
+}
+function geViewStep(d) {
+  const o = GE.view; if (!o) return; const all = (GE.data.cams || []).concat(GE.webcams);
+  if (!GE.viewRing || GE.viewRing[0] !== o) {   // the 40 nearest cameras, nearest first
+    const c = Math.cos(o[3] * Math.PI / 180);
+    GE.viewRing = all.map(x => [x, ((x[3] - o[3]) ** 2 + ((x[4] - o[4]) * c) ** 2)]).sort((a, b) => a[1] - b[1]).slice(0, 40).map(x => x[0]); GE.viewIx = 0; }
+  GE.viewIx = (GE.viewIx + d + GE.viewRing.length) % GE.viewRing.length; const n = GE.viewRing[GE.viewIx];
+  geViewShow(n); GE.lat = +n[3]; GE.lon = +n[4]; GE.sel = {k: "cams", o: n}; geMoved();
+}
+function geViewClose() { $("#geView")?.classList.remove("on"); clearInterval(GE.viewT); GE.viewRing = null; if (GE.sel && GE.sel.k === "cams") geSelect(GE.sel); }
+const geCamUrl = (u, ms = 8000) => u + (u.includes("?") ? "&" : "?") + "_=" + Math.floor(Date.now() / ms);
 async function geFind(q) {
   q = (q || "").trim(); if (!q) return; const Q = q.toUpperCase().replace(/\s+/g, "");
   for (const k of ["flights", "mil"]) { const a = (GE.data[k] || []).find(a => (a[1] || "").toUpperCase().replace(/\s+/g, "") === Q || (a[0] || "").toUpperCase() === Q || (a[8] || "").toUpperCase().replace(/-/g, "") === Q.replace(/-/g, ""));
