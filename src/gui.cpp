@@ -640,8 +640,8 @@ bool content_rect(HWND w, RECT& out) {
     out = {cr.left - wr.left, cr.top - wr.top, cr.right - wr.left, cr.bottom - wr.top};
     return out.right - out.left > 200 && out.bottom - out.top > 150;
 }
-const int CORNER = 24;   // corner radius of the built-in frame, in pixels (the page draws the same)
-// the corner in screen pixels: the page's 24 CSS pixels grow with the display scale (125 %, 150 % …)
+const int CORNER = 30;   // corner radius of the built-in frame, in pixels (the page draws the same)
+// the corner in screen pixels: the page's 30 CSS pixels grow with the display scale (125 %, 150 % …)
 int round_px(HWND w) {
     UINT dpi = GetDpiForWindow(w);
     return 2 * CORNER * (int)(dpi ? dpi : 96) / 96;
@@ -662,6 +662,11 @@ void dwm_frame(HWND w, bool own) {
     set(w, 2, &policy, sizeof policy);
     set(w, 34, &border, sizeof border);               // Windows 11 only; older versions ignore it
     set(w, 33, &corner, sizeof corner);
+    static HWND done = nullptr;   // let Windows redraw the frame once after a change
+    if (own != (done == w)) {
+        done = own ? w : nullptr;
+        SetWindowPos(w, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
 }
 void clip_now(HWND w) {
     RECT c;
@@ -1269,11 +1274,38 @@ long open_window(const std::string& url) {
 #endif
 }   // namespace
 
+#ifdef _WIN32
+// An older ReconX may still have its window open. Close it so only the new one is on screen;
+// that copy then stops by itself once its window is gone.
+BOOL CALLBACK close_old(HWND h, LPARAM) {
+    wchar_t cls[64], title[64];
+    if (!IsWindowVisible(h) || !GetClassNameW(h, cls, 64) || wcscmp(cls, L"Chrome_WidgetWin_1") != 0) return TRUE;
+    int n = GetWindowTextW(h, title, 64);
+    if (n > 0 && (wcscmp(title, L"ReconX") == 0 || wcscmp(title, L"OMNISIGHT") == 0)) PostMessageW(h, WM_CLOSE, 0, 0);
+    return TRUE;
+}
+void close_old_windows() {
+    // the older copies' locks: app.json (before 3.5.0) and app-<version>.json
+    bool other = fsx::is_file(fsx::join(local_dir(), "app.json"));
+    WIN32_FIND_DATAW fd;
+    HANDLE fh = FindFirstFileW(wide(fsx::join(local_dir(), "app-*.json")).c_str(), &fd);
+    if (fh != INVALID_HANDLE_VALUE) {
+        do {
+            if (std::wstring(fd.cFileName) != wide(std::string("app-") + OMNISIGHT_VERSION + ".json")) other = true;
+        } while (FindNextFileW(fh, &fd));
+        FindClose(fh);
+    }
+    if (other) EnumWindows(close_old, 0);
+}
+#endif
+
 int gui_main() {
     // one copy at a time: a second double-click just brings up another window on the first
-    std::string lockfile = fsx::join(local_dir(), "app.json");
+    // Each version keeps its own lock, so a new download never just reopens an older copy that is
+    // still running in the background (that showed the old page with the new .exe).
+    std::string lockfile = fsx::join(local_dir(), std::string("app-") + OMNISIGHT_VERSION + ".json");
 #ifdef _WIN32
-    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\ReconX_app");
+    HANDLE single = CreateMutexW(nullptr, TRUE, (L"Local\\ReconX_app_" + wide(OMNISIGHT_VERSION)).c_str());
     if (single && GetLastError() == ERROR_ALREADY_EXISTS) {
         json j = json::parse(fsx::read(lockfile, 10'000), nullptr, false);
         if (j.is_object() && j.contains("port") && j.contains("token")) {
@@ -1283,11 +1315,12 @@ int gui_main() {
         }
     }
 
+    close_old_windows();
     WSADATA wd;
     WSAStartup(MAKEWORD(2, 2), &wd);
 #else
     chmod(local_dir().c_str(), 0700);   // the token below is what keeps other users out
-    int single = open(fsx::join(local_dir(), "app.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    int single = open(fsx::join(local_dir(), std::string("app-") + OMNISIGHT_VERSION + ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     if (single >= 0 && flock(single, LOCK_EX | LOCK_NB) != 0) {   // another copy is running
         json j = json::parse(fsx::read(lockfile, 10'000), nullptr, false);
         if (j.is_object() && j.contains("port") && j.contains("token")) {

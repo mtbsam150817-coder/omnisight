@@ -482,8 +482,8 @@ h1.ttl{font-size:32px;font-weight:750;letter-spacing:-.035em;background:linear-g
 @keyframes gridmove{to{transform:translate(44px,44px)}}
 
 #shell{position:relative;z-index:1;height:100vh;display:flex;flex-direction:column;overflow:hidden}
-body.frameless,body.frameless #shell{border-radius:24px}
-body.frameless #shell::after{content:"";position:fixed;inset:0;border-radius:24px;box-shadow:inset 0 0 0 1px #ffffff17,inset 0 1px 0 #ffffff12;pointer-events:none;z-index:200}
+body.frameless,body.frameless #shell{border-radius:30px}
+body.frameless #shell::after{content:"";position:fixed;inset:0;border-radius:30px;box-shadow:inset 0 0 0 1px #ffffff17,inset 0 1px 0 #ffffff12;pointer-events:none;z-index:200}
 body.frameless.max,body.frameless.max #shell{border-radius:0}
 body.frameless.max #shell::after{display:none}
 
