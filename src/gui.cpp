@@ -56,6 +56,8 @@ using namespace ui;
 
 bool start_tool_installer(std::string& err);   // main.cpp
 
+namespace mod { json geo_api(const std::map<std::string, std::string>& q); }
+
 namespace {
 
 // ── small helpers ────────────────────────────────────────────────────────────
@@ -391,6 +393,7 @@ json settings_json() {
             {"virustotal_key_set", !CONF.virustotal_key.empty()},
             {"abuseipdb_key_set", !CONF.abuseipdb_key.empty()},
             {"wigle_key_set", !CONF.wigle_key.empty()},
+            {"windy_key_set", !CONF.windy_key.empty()},
             {"opensanctions_key_set", !CONF.opensanctions_key.empty()},
             {"mapillary_token_set", !CONF.mapillary_token.empty()},
             {"auto_update", CONF.auto_update},
@@ -436,6 +439,7 @@ void apply_settings(const json& j) {
     S("virustotal_key", CONF.virustotal_key);
     S("abuseipdb_key", CONF.abuseipdb_key);
     S("wigle_key", CONF.wigle_key);
+    S("windy_key", CONF.windy_key);
     S("opensanctions_key", CONF.opensanctions_key);
     S("mapillary_token", CONF.mapillary_token);
     S("nmap_path", CONF.nmap_path);
@@ -540,7 +544,7 @@ void respond(SOCKET s, int code, const std::string& type, const std::string& bod
     h += "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n";
     if (page)
         h += "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-             "img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com; "
+             "img-src 'self' data: https:; font-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com; "
              "base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n";
     h += "\r\n";
     send_all(s, h + body);
@@ -1215,6 +1219,7 @@ void handle(SOCKET s) {
         }
         return fail(s, 403, "Only web links and files in the reports folder can be opened.");
     }
+    if (api == "geo") return reply(s, mod::geo_api(r.query));
     if (api == "pick" && r.method == "POST") return reply(s, json{{"path", pick_file(jstr(in, "mode"))}});
     if (api == "library") {
         std::lock_guard<std::mutex> g(g_libmx);

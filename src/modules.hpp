@@ -41,6 +41,7 @@ struct Config {
     std::string serpapi_key;    // SerpApi key: Google Lens results for pictures, inside the console
     std::string virustotal_key;     // VirusTotal API key (threat intel)
     std::string abuseipdb_key;      // AbuseIPDB API key (threat intel, IPs)
+    std::string windy_key;          // Windy webcams API key (public webcams worldwide on the map)
     std::string wigle_key;          // WiGLE "API name:API token" (Wi-Fi locator)
     std::string opensanctions_key;  // OpenSanctions API key (sanctions & PEP, optional)
     std::string discord_token;      // Discord bot token: full profiles in the Discord ID module (optional)

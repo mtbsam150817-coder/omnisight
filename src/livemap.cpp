@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <ctime>
+#include <future>
 #include <map>
 #include <mutex>
 #include <set>
@@ -1363,4 +1364,246 @@ ResultPtr livemap(const std::string& in, const Opt& opt) {
     return res;
 }
 
+
+// ══ God's Eye View inside the app: the same feeds, as JSON for the page's own map ═══════
+// GET /api/geo?layer=flights|mil|sats|quakes|events|ships|cams|webcams|geocode
+namespace {
+struct GeoCache { double at = 0; json data; };
+std::mutex g_geomx;
+std::map<std::string, GeoCache> g_geo;
+Feeds& geo_feeds() { static Feeds F; return F; }
+
+json obj_rows(const std::vector<Obj>& v) {
+    json out = json::array();
+    for (auto& o : v) {
+        json r = {o.id, o.label, std::round(o.lat * 1e4) / 1e4, std::round(o.lon * 1e4) / 1e4, std::round(o.heading), o.sub};
+        out.push_back(r);
+    }
+    return out;
+}
+// flights and military: [hex, callsign, lat, lon, track, type/country, alt_m, speed_kt, reg]
+json plane_rows(const std::vector<Obj>& v) {
+    json out = json::array();
+    for (auto& o : v) {
+        const json& in = o.info;
+        double alt = -1, kt = -1;
+        if (in.contains("alt_m") && in["alt_m"].is_number()) alt = in["alt_m"].get<double>();
+        else if (in.contains("alt_baro") && in["alt_baro"].is_number()) alt = in["alt_baro"].get<double>() * 0.3048;
+        if (in.contains("speed_ms") && in["speed_ms"].is_number()) kt = in["speed_ms"].get<double>() * 1.943844;
+        else if (in.contains("gs") && in["gs"].is_number()) kt = in["gs"].get<double>();
+        std::string reg = in.contains("r") && in["r"].is_string() ? in["r"].get<std::string>() : "";
+        out.push_back({o.id, o.label, std::round(o.lat * 1e4) / 1e4, std::round(o.lon * 1e4) / 1e4, std::round(o.heading), o.sub,
+                       std::round(alt), std::round(kt), reg});
+    }
+    return out;
+}
+
+// cameras: [source, id, name, lat, lon, image]
+void add_cam(json& out, const char* src, const std::string& id, const std::string& name, double lat, double lon, const std::string& img) {
+    if (img.empty() || (lat == 0 && lon == 0) || std::fabs(lat) > 90 || std::fabs(lon) > 180) return;
+    out.push_back({src, id, name, std::round(lat * 1e5) / 1e5, std::round(lon * 1e5) / 1e5, img});
+}
+double numish(const json& v) {
+    if (v.is_number()) return v.get<double>();
+    if (v.is_string()) return std::atof(v.get<std::string>().c_str());
+    return 0;
+}
+json public_cams() {
+    json out = json::array();
+    auto nyc = std::async(std::launch::async, [] { return http::get_json("https://webcams.nyctmc.org/api/cameras", 30); });
+    auto tfl = std::async(std::launch::async, [] { return http::get_json("https://api.tfl.gov.uk/Place/Type/JamCam", 30); });
+    auto fi = std::async(std::launch::async, [] {
+        http::Resp r = http::get("https://tie.digitraffic.fi/api/weathercam/v1/stations", 30, 10'000'000,
+                                 {{"Digitraffic-User", "ReconX/godseye"}, {"Accept", "application/json"}});
+        return r.ok() ? r.js() : json();
+    });
+    std::vector<std::future<json>> ca;
+    for (int d = 1; d <= 12; d++)
+        ca.push_back(std::async(std::launch::async, [d] {
+            char u[128];
+            snprintf(u, sizeof u, "https://cwwp2.dot.ca.gov/data/d%d/cctv/cctvStatusD%02d.json", d, d);
+            http::Resp r = http::get(u, 30, 20'000'000);
+            return r.ok() ? r.js() : json();
+        }));
+    json j = nyc.get();
+    if (j.is_array())
+        for (auto& c : j)
+            if (c.value("isOnline", "") == "true")
+                add_cam(out, "NYC DOT", c.value("id", ""), c.value("name", "") + (c.value("area", "").empty() ? "" : ", " + c.value("area", "")),
+                        numish(c.value("latitude", json())), numish(c.value("longitude", json())), c.value("imageUrl", ""));
+    j = tfl.get();
+    if (j.is_array())
+        for (auto& c : j) {
+            std::string img, avail = "true";
+            if (c.contains("additionalProperties") && c["additionalProperties"].is_array())
+                for (auto& p : c["additionalProperties"]) {
+                    if (p.value("key", "") == "imageUrl") img = p.value("value", "");
+                    if (p.value("key", "") == "available") avail = p.value("value", "true");
+                }
+            if (avail == "true") add_cam(out, "TfL London", c.value("id", ""), c.value("commonName", ""), numish(c.value("lat", json())), numish(c.value("lon", json())), img);
+        }
+    j = fi.get();
+    if (j.is_object() && j.contains("features") && j["features"].is_array())
+        for (auto& f : j["features"]) {
+            auto& g = f["geometry"]["coordinates"];
+            auto& p = f["properties"];
+            if (!g.is_array() || g.size() < 2 || !p.contains("presets") || !p["presets"].is_array() || p["presets"].empty()) continue;
+            std::string pre = p["presets"][0].value("id", "");
+            std::string nm = str::replace_all(p.value("name", ""), "_", " ");
+            add_cam(out, "Fintraffic", p.value("id", ""), nm, numish(g[1]), numish(g[0]), pre.empty() ? "" : "https://weathercam.digitraffic.fi/" + pre + ".jpg");
+        }
+    for (auto& fut : ca) {
+        json c = fut.get();
+        if (!c.is_object() || !c.contains("data") || !c["data"].is_array()) continue;
+        for (auto& e : c["data"]) {
+            const json& v = e.contains("cctv") ? e["cctv"] : e;
+            if (v.value("inService", "true") != "true") continue;
+            const json& L = v.contains("location") ? v["location"] : json::object();
+            std::string img;
+            if (v.contains("imageData") && v["imageData"].contains("static")) img = v["imageData"]["static"].value("currentImageURL", "");
+            add_cam(out, "Caltrans", L.value("district", "") + "-" + v.value("index", ""), L.value("locationName", "") + (L.value("nearbyPlace", "").empty() ? "" : ", " + L.value("nearbyPlace", "")),
+                    numish(L.value("latitude", json())), numish(L.value("longitude", json())), img);
+        }
+    }
+    return out;
+}
+// Windy's webcam directory: public webcams worldwide, needs a free key; 50 at a time near a point
+json windy_near(double lat, double lon, double km) {
+    json out = json::array();
+    if (CONF.windy_key.empty()) return out;
+    char u[256];
+    snprintf(u, sizeof u, "https://api.windy.com/webcams/api/v3/webcams?limit=50&nearby=%.4f,%.4f,%d&include=images,location", lat, lon,
+             (int)std::max(5.0, std::min(250.0, km)));
+    http::Resp r = http::get(u, 20, 5'000'000, {{"x-windy-api-key", str::trim(CONF.windy_key)}});
+    json j = r.ok() ? r.js() : json();
+    if (j.is_object() && j.contains("webcams") && j["webcams"].is_array())
+        for (auto& w : j["webcams"]) {
+            const json& L = w.contains("location") ? w["location"] : json::object();
+            std::string img;
+            if (w.contains("images") && w["images"].contains("current")) img = w["images"]["current"].value("preview", "");
+            add_cam(out, "Windy", std::to_string(w.value("webcamId", 0LL)), w.value("title", ""), numish(L.value("latitude", json())), numish(L.value("longitude", json())), img);
+        }
+    return out;
+}
+}  // namespace
+
+json geo_api(const std::map<std::string, std::string>& q) {
+    auto get = [&](const char* k) { auto it = q.find(k); return it == q.end() ? std::string() : it->second; };
+    std::string layer = get("layer");
+    double lat = std::atof(get("lat").c_str()), lon = std::atof(get("lon").c_str()), span = get("span").empty() ? 360 : std::atof(get("span").c_str());
+    if (layer == "geocode") {
+        std::string s = str::trim(get("q"));
+        if (s.empty()) return json{{"found", false}};
+        double la, lo;
+        if (sscanf(s.c_str(), "%lf , %lf", &la, &lo) == 2 && std::fabs(la) <= 90 && std::fabs(lo) <= 180) return json{{"found", true}, {"lat", la}, {"lon", lo}, {"name", s}, {"zoom", 11}};
+        // photon first, then Open-Meteo's place search, then Nominatim: any one of them can be busy
+        for (int tries = 0; tries < 2; tries++) {
+            json j = http::get_json("https://photon.komoot.io/api/?limit=1&q=" + http::q(s), 8);
+            if (j.is_object() && j.contains("features") && j["features"].is_array() && !j["features"].empty()) {
+                auto& c = j["features"][0]["geometry"]["coordinates"];
+                auto& p = j["features"][0]["properties"];
+                if (c.is_array() && c.size() >= 2 && p.is_object()) {
+                    std::string type = p.value("type", "");
+                    std::string name = p.value("name", s);
+                    if (p.contains("country") && p["country"].is_string() && p["country"].get<std::string>() != name) name += ", " + p["country"].get<std::string>();
+                    return json{{"found", true}, {"lat", c[1]}, {"lon", c[0]}, {"name", name}, {"zoom", type == "country" ? 5 : type == "state" ? 7 : type == "city" ? 11 : 14}};
+                }
+            }
+        }
+        json m = http::get_json("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=" + http::q(s), 8);
+        if (m.is_object() && m.contains("results") && m["results"].is_array() && !m["results"].empty()) {
+            auto& r = m["results"][0];
+            if (r.contains("latitude") && r.contains("longitude"))
+                return json{{"found", true}, {"lat", r["latitude"]}, {"lon", r["longitude"]},
+                            {"name", r.value("name", s) + (r.contains("country") && r["country"].is_string() ? ", " + r["country"].get<std::string>() : std::string())}, {"zoom", 11}};
+        }
+        json n = http::get_json("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + http::q(s), 8);
+        if (n.is_array() && !n.empty() && n[0].contains("lat")) {
+            double a = atof(n[0].value("lat", "0").c_str()), b = atof(n[0].value("lon", "0").c_str());
+            return json{{"found", true}, {"lat", a}, {"lon", b}, {"name", n[0].value("display_name", s)}, {"zoom", 12}};
+        }
+        return json{{"found", false}};
+    }
+    // how long each answer is reused, so the sources are asked politely
+    bool local = layer == "flights" && span <= 9.0;
+    std::string key = layer;
+    if (local) { char b[64]; snprintf(b, sizeof b, "flights@%.1f,%.1f,%.0f", lat, lon, span); key = b; }
+    if (layer == "webcams") { char b[64]; snprintf(b, sizeof b, "webcams@%.1f,%.1f,%.0f", lat, lon, span); key = b; }
+    double ttl = layer == "flights" ? (local ? 8 : 75) : layer == "mil" ? 25 : layer == "sats" ? 7200 : layer == "quakes" ? 300 : layer == "events" ? 900
+               : layer == "ships" ? 90 : layer == "cams" ? 1800 : layer == "webcams" ? 540 : 0;
+    if (ttl == 0) return json{{"error", "unknown layer"}};
+    double now = now_unix();
+    {
+        std::lock_guard<std::mutex> g(g_geomx);
+        auto it = g_geo.find(key);
+        if (it != g_geo.end() && now - it->second.at < ttl) return it->second.data;
+    }
+    Feeds& F = geo_feeds();
+    json data;
+    auto status = [&](const std::string& k) { std::lock_guard<std::mutex> g(F.mx); return F.state.count(k) ? F.state[k] : std::string(); };
+    if (layer == "flights") {
+        F.vlat = lat; F.vlon = lon; F.vspan = local ? span : 360;
+        fetch_flights(F);
+        if (!local && status("flights") != "OpenSky") {   // OpenSky busy or out of allowance: live aircraft around the centre instead
+            std::string why = status("flights");
+            F.vspan = 8.3;
+            fetch_flights(F);
+            std::lock_guard<std::mutex> g(F.mx);
+            F.state["flights"] = why + " · adsb.lol near the centre";
+        }
+        std::lock_guard<std::mutex> g(F.mx);
+        data = {{"rows", plane_rows(F.flights)}, {"source", F.state["flights"]}};
+    } else if (layer == "mil") {
+        fetch_mil(F);
+        std::lock_guard<std::mutex> g(F.mx);
+        data = {{"rows", plane_rows(F.mil)}, {"source", F.state["military"]}};
+    } else if (layer == "quakes") {
+        fetch_quakes(F);
+        std::lock_guard<std::mutex> g(F.mx);
+        json rows = json::array();
+        for (auto& o : F.quakes)
+            rows.push_back({o.id, o.label, o.lat, o.lon, o.size, o.info.value("depth_km", json(0)), o.info.value("time", json(0)), o.info.value("url", "")});
+        data = {{"rows", rows}, {"source", F.state["quakes"]}};
+    } else if (layer == "events") {
+        fetch_events(F);
+        std::lock_guard<std::mutex> g(F.mx);
+        data = {{"rows", obj_rows(F.events)}, {"source", F.state["events"]}};
+    } else if (layer == "ships") {
+        fetch_ships(F);
+        std::lock_guard<std::mutex> g(F.mx);
+        json rows = json::array();
+        for (auto& o : F.ships)
+            rows.push_back({o.id, o.label, o.lat, o.lon, std::round(o.heading), o.info.contains("sog") ? o.info["sog"] : json(0)});
+        data = {{"rows", rows}, {"source", F.state["ships"]}};
+    } else if (layer == "sats") {
+        // every active satellite CelesTrak tracks: the page moves them along their orbits itself
+        json rows = json::array();
+        std::set<std::string> seen;
+        for (auto& o : celestrak_group("active")) {
+            if (!o.is_object() || !o.contains("MEAN_MOTION")) continue;
+            std::string id = std::to_string(o.value("NORAD_CAT_ID", 0LL));
+            if (!seen.insert(id).second) continue;
+            double ep = parse_iso(o.value("EPOCH", ""));
+            if (ep <= 0) continue;
+            rows.push_back({id, o.value("OBJECT_NAME", id), ep, o.value("MEAN_MOTION", 0.0), o.value("ECCENTRICITY", 0.0), o.value("INCLINATION", 0.0),
+                            o.value("RA_OF_ASC_NODE", 0.0), o.value("ARG_OF_PERICENTER", 0.0), o.value("MEAN_ANOMALY", 0.0)});
+        }
+        data = {{"rows", rows}, {"source", rows.empty() ? "CelesTrak: no answer" : "CelesTrak"}};
+    } else if (layer == "cams") {
+        json rows = public_cams();
+        data = {{"rows", rows}, {"source", "NYC DOT · Caltrans · TfL · Fintraffic"}, {"windy", !CONF.windy_key.empty()}};
+    } else if (layer == "webcams") {
+        json rows = windy_near(lat, lon, span * 111.0 / 2);
+        data = {{"rows", rows}, {"source", CONF.windy_key.empty() ? "Windy: add a free key in API keys" : "Windy"}};
+    }
+    (void)status;
+    data["at"] = now;
+    // keep a good answer; a failed one is not cached, so the next ask tries again
+    bool empty = !data.contains("rows") || data["rows"].empty();
+    std::lock_guard<std::mutex> g(g_geomx);
+    if (!empty || !g_geo.count(key)) g_geo[key] = {empty ? now - ttl + 15 : now, data};
+    else return g_geo[key].data;   // stale beats nothing
+    if (g_geo.size() > 400) g_geo.clear();
+    return data;
+}
 }  // namespace mod
