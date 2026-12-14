@@ -1068,7 +1068,7 @@ body.frameless:not(.max) #top{padding-right:26px}
   border:1px solid #ffffff1c;box-shadow:0 20px 50px #000a,inset 0 1px 0 #ffffff22;backdrop-filter:blur(10px)}
 .center-hero .meta .tag{transition:transform .22s var(--spring),border-color .18s,color .18s,background-color .18s}
 .center-hero .meta .tag:hover{transform:translate3d(0,-1px,0);background:#ffffff0d}
-.center-hero .meta:has(.tag)::before{content:"Try";align-self:center;color:var(--faint);font-size:12px;margin-right:2px}
+.center-hero .meta .trylbl{align-self:center;color:var(--faint);font-size:12px;margin:0 -2px 0 6px}
 .lnk.pivbtn{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border:1px solid var(--line2);border-radius:999px;text-decoration:none!important;border-bottom:1px solid var(--line2);font-size:12.5px;transition:background-color .18s,border-color .18s,transform .22s var(--spring)}
 .lnk.pivbtn:hover{background:#ffffff0d;border-color:#ffffff40;transform:translate3d(2px,0,0)}
 .lnk.pivbtn svg{width:14px;height:14px}
@@ -2606,6 +2606,7 @@ const PLATFORMS = [
     dorks:["example.com"], livemap:["London","Tokyo"], satview:["Eiffel Tower","Golden Gate Bridge"], favicon:["github.com"],
     platforms:["khaby.lame"]};
   for (const k in EX) if (MODS[k] && !(MODS[k].ex && MODS[k].ex.length)) MODS[k].ex = EX[k];
+  for (const k in MODS) if (MODS[k].ph) MODS[k].ph = MODS[k].ph.replace(/\s{2,}/g, " ");   // stray double spaces in a few placeholders
 })();
 boot();
 
@@ -2750,6 +2751,10 @@ function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
       "Username search is about twice as fast with the same results: twice as many sites are checked at once, each hit is double-checked while the rest are still running, and the profile picture is looked up from every site at the same time.",
+      "Fly-to in God's Eye View is quicker and more reliable: the place search asks two services at once, retries, and remembers places you already found.",
+      "The world map no longer draws thin bands across the Arctic where land crosses the date line.",
+      "Links into another module show as a button (\u2192 Run Shodan on 1.1.1.1) instead of a raw address; plain text is no longer underlined like a link.",
+      "While a search runs, the header steps aside so the progress is in view, with a placeholder where the result will appear.",
       "The live world map and satellite view in Tools & consoles now open full screen in the app instead of a terminal.",
       "Every module page shows example searches you can click, and has a soft glow and glass icon instead of a flat black page.",
       "Tool library opens on its groups as tiles, instead of an empty panel.",
@@ -3370,6 +3375,14 @@ function satAsk() {
     let t = m[2]; try { t = decodeURIComponent(t); } catch (e) {}
     const name = (modInfo(m[1].toLowerCase()) || {}).name || m[1];
     return `<span class="lnk pivbtn" data-url="${esc(u)}">${ic("arrow")} Run ${esc(name)}${t ? ` on <b>${esc(t)}</b>` : ""}</span>`;
+  };
+}
+// module pages: a quiet "Try" label right before the example searches; console wording updated
+{ const _pm44 = pModule;
+  pModule = function (pg) {
+    _pm44(pg);
+    const t = pg.querySelector(".center-hero .meta .tag"); if (t) t.insertAdjacentHTML("beforebegin", '<span class="trylbl">Try</span>');
+    if ((S.param || "") === "satview") { const sub = pg.querySelector("#modTop .sub"); if (sub) sub.textContent = "Real aerial imagery of any place, full screen in God's Eye View."; }
   };
 }
 // Tool library: with nothing picked, show the groups as tiles instead of an empty panel.

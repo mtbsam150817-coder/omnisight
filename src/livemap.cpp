@@ -1496,31 +1496,60 @@ json geo_api(const std::map<std::string, std::string>& q) {
         if (s.empty()) return json{{"found", false}};
         double la, lo;
         if (sscanf(s.c_str(), "%lf , %lf", &la, &lo) == 2 && std::fabs(la) <= 90 && std::fabs(lo) <= 180) return json{{"found", true}, {"lat", la}, {"lon", lo}, {"name", s}, {"zoom", 11}};
-        // photon first, then Open-Meteo's place search, then Nominatim: any one of them can be busy
-        for (int tries = 0; tries < 1; tries++) {
-            json j = http::get_json("https://photon.komoot.io/api/?limit=1&q=" + http::q(s), 5);
-            if (j.is_object() && j.contains("features") && j["features"].is_array() && !j["features"].empty()) {
-                auto& c = j["features"][0]["geometry"]["coordinates"];
-                auto& p = j["features"][0]["properties"];
-                if (c.is_array() && c.size() >= 2 && p.is_object()) {
-                    std::string type = p.value("type", "");
-                    std::string name = p.value("name", s);
-                    if (p.contains("country") && p["country"].is_string() && p["country"].get<std::string>() != name) name += ", " + p["country"].get<std::string>();
-                    return json{{"found", true}, {"lat", c[1]}, {"lon", c[0]}, {"name", name}, {"zoom", type == "country" ? 5 : type == "state" ? 7 : type == "city" ? 11 : 14}};
+        // Photon first, then Open-Meteo's place search, then Nominatim: any one of them can be busy.
+        // Photon and Open-Meteo are asked at the same time and their answers taken in that order, so the
+        // place found is the same as asking one after the other, without adding up the waits.
+        static std::mutex gmx;
+        static std::map<std::string, json> gcache;
+        std::string ck = str::lower(s);
+        {
+            std::lock_guard<std::mutex> g(gmx);
+            auto it = gcache.find(ck);
+            if (it != gcache.end()) return it->second;
+        }
+        auto bg = [](std::function<json()> f) {   // a detached request: an unused answer never holds up the reply
+            auto pr = std::make_shared<std::promise<json>>();
+            auto fu = pr->get_future();
+            std::thread([pr, f] { json r; try { r = f(); } catch (...) {} pr->set_value(r); }).detach();
+            return fu;
+        };
+        auto photon = bg([s] {
+            for (int tries = 0; tries < 2; tries++) {
+                json j = http::get_json("https://photon.komoot.io/api/?limit=1&q=" + http::q(s), tries ? 7 : 5);
+                if (j.is_object() && j.contains("features") && j["features"].is_array()) {
+                    if (j["features"].empty()) return json();   // answered: no such place
+                    auto& c = j["features"][0]["geometry"]["coordinates"];
+                    auto& p = j["features"][0]["properties"];
+                    if (c.is_array() && c.size() >= 2 && p.is_object()) {
+                        std::string type = p.value("type", "");
+                        std::string name = p.value("name", s);
+                        if (p.contains("country") && p["country"].is_string() && p["country"].get<std::string>() != name) name += ", " + p["country"].get<std::string>();
+                        return json{{"found", true}, {"lat", c[1]}, {"lon", c[0]}, {"name", name}, {"zoom", type == "country" ? 5 : type == "state" ? 7 : type == "city" ? 11 : 14}};
+                    }
+                    return json();
                 }
             }
-        }
-        json m = http::get_json("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=" + http::q(s), 5);
-        if (m.is_object() && m.contains("results") && m["results"].is_array() && !m["results"].empty()) {
-            auto& r = m["results"][0];
-            if (r.contains("latitude") && r.contains("longitude"))
-                return json{{"found", true}, {"lat", r["latitude"]}, {"lon", r["longitude"]},
-                            {"name", r.value("name", s) + (r.contains("country") && r["country"].is_string() ? ", " + r["country"].get<std::string>() : std::string())}, {"zoom", 11}};
-        }
+            return json();
+        });
+        auto meteo = bg([s] {
+            json m = http::get_json("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=" + http::q(s), 6);
+            if (m.is_object() && m.contains("results") && m["results"].is_array() && !m["results"].empty()) {
+                auto& r = m["results"][0];
+                if (r.contains("latitude") && r.contains("longitude"))
+                    return json{{"found", true}, {"lat", r["latitude"]}, {"lon", r["longitude"]},
+                                {"name", r.value("name", s) + (r.contains("country") && r["country"].is_string() ? ", " + r["country"].get<std::string>() : std::string())}, {"zoom", 11}};
+            }
+            return json();
+        });
+        auto keep = [&](const json& r) { std::lock_guard<std::mutex> g(gmx); if (gcache.size() > 500) gcache.clear(); gcache[ck] = r; return r; };
+        json r = photon.get();
+        if (r.is_object()) return keep(r);
+        r = meteo.get();
+        if (r.is_object()) return keep(r);
         json n = http::get_json("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + http::q(s), 8);
         if (n.is_array() && !n.empty() && n[0].contains("lat")) {
             double a = atof(n[0].value("lat", "0").c_str()), b = atof(n[0].value("lon", "0").c_str());
-            return json{{"found", true}, {"lat", a}, {"lon", b}, {"name", n[0].value("display_name", s)}, {"zoom", 12}};
+            return keep(json{{"found", true}, {"lat", a}, {"lon", b}, {"name", n[0].value("display_name", s)}, {"zoom", 12}});
         }
         return json{{"found", false}};
     }
