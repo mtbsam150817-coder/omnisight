@@ -1894,6 +1894,24 @@ select.rxs-n{position:absolute!important;opacity:0!important;pointer-events:none
 .wbtns button.x:active{background:#c50f1f}
 body.frameless .wbtns button.x{border-top-right-radius:36px}
 body.frameless.max .wbtns button.x{border-top-right-radius:0}
+
+/* ══ 5.2: capability grid on Home ══════════════════════════════════ */
+.hx-caps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:8px}
+@media (max-width:1100px){.hx-caps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.hx-cap{position:relative;padding:22px 22px 20px;border-radius:16px;background:linear-gradient(180deg,#ffffff07,#ffffff03);box-shadow:inset 0 0 0 1px #ffffff12;
+  cursor:pointer;overflow:hidden;transition:box-shadow .2s,transform .2s var(--ease),background .2s}
+.hx-cap:hover{box-shadow:inset 0 0 0 1px #7cc4ff55,0 10px 30px -14px #7cc4ff40;transform:translateY(-2px);background:linear-gradient(180deg,#7cc4ff0c,#ffffff03)}
+.hx-cap .ci{width:50px;height:50px;border-radius:50%;display:grid;place-items:center;background:#ffffff08;box-shadow:inset 0 0 0 1px #ffffff14,0 0 0 6px #ffffff04;color:#7cc4ff}
+.hx-cap .ci svg{width:22px;height:22px}
+.hx-cap .tag{display:inline-block;margin:18px 0 12px;padding:4px 10px;border-radius:5px;background:#ffffff08;box-shadow:inset 0 0 0 1px #ffffff14;
+  font:600 9.5px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.22em;color:#8e8e98}
+.hx-cap b{display:block;font-size:16.5px;font-weight:650;letter-spacing:-.01em;color:#fff}
+.hx-cap p{margin:9px 0 18px;font-size:13px;line-height:1.6;color:#a3a3ad;min-height:42px}
+.hx-cap .ln{height:2px;border-radius:2px;background:linear-gradient(90deg,#7cc4ff,#7cc4ff22 70%,transparent);transform-origin:left;transform:scaleX(.98);transition:transform .35s var(--ease)}
+.hx-cap:hover .ln{background:linear-gradient(90deg,#9fd4ff,#7cc4ff66 80%,#7cc4ff22)}
+.hx-cap .go{position:absolute;top:22px;right:20px;opacity:0;transform:translateX(-4px);transition:opacity .2s,transform .2s;color:#7cc4ff}
+.hx-cap .go svg{width:16px;height:16px}
+.hx-cap:hover .go{opacity:1;transform:none}
 </style>
 </head>
 <body>
@@ -1943,6 +1961,17 @@ body.frameless.max .wbtns button.x{border-top-right-radius:0}
 <div class="drawer" id="drawer"></div>
 <div class="toast" id="toast"></div>
 <script>
+
+/* ══ 5.2: capability grid data, Name search ═════════════════════════ */
+const HX_CAPS = [
+  ["book",   "ARCHIVE", "Web archives",        "Old versions of pages, deleted posts and archived files from the Wayback Machine.", "", "m/wayback"],
+  ["search", "LOOKUP",  "MultiSearch",         "Username, email, IP, domain, phone or name: every module that fits runs at once, then follows the leads.", "", "m/multi"],
+  ["shield", "RECORDS", "Breach check",        "Which known breaches an email, site or password appears in, and what kinds of data each one exposed.", "", "breaches"],
+  ["radar",  "SIGNALS", "Security signals",    "Open ports, known vulnerabilities, abuse reports and threat-intel verdicts for IPs, domains and files.", "", "m/threat"],
+  ["discord","SOCIAL",  "Public profiles",     "Discord, Telegram, Roblox, Minecraft, TikTok, Steam and more: the public profile and the accounts it links to.", "", "m/platforms"],
+  ["globe",  "WEB",     "Open-source research","Web search, dorks, documents and 1,000+ catalogued OSINT tools gathered into one place.", "", "m/web"],
+];
+
 "use strict";
 const TOKEN = "%%TOKEN%%", VERSION = "%%VERSION%%";
 
@@ -3555,6 +3584,11 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("close")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "ReconX 5.2: MultiSearch now follows its leads. Every new email or username the first round finds gets its own lookups in a second round, like a recursive lookup engine.",
+      "New Name search: a first and last name gives notable people from Wikidata (with the accounts they list), GitHub accounts with that name, ORCID researchers, and usernames to try.",
+      "Telegram channels: total posts, media counts, average views, busiest posting hours (a hint at the owner's time zone), the channels it keeps mentioning or forwarding, and the sites it links to.",
+      "Website / URL unwraps tracking links (Google, Facebook, Outlook Safe Links, YouTube, Steam, VK and more) and follows page-level redirects that a plain redirect check misses.",
+      "Home has a new \"What ReconX searches\" grid: six kinds of public source, each one click away.",
       "ReconX 5.1: MultiSearch. Type anything and ReconX picks every module that fits, runs them together and writes one report: a line per module, then all findings grouped.",
       "New VIN decoder: check digit, maker and region, then the US NHTSA database for model, year, engine, factory, recalls and complaint count.",
       "Roblox: account age (very new accounts are flagged as a common sign of an alt), online status, public or private inventory, linked social accounts, past usernames as leads, and the games the account made with their visits.",
@@ -4401,6 +4435,9 @@ pHome = function (pg) {
   <div class="hx-sec"><h2>Entities<small>pick what you have, ReconX takes it from there</small></h2><button class="btn ghost sm" onclick="go('discover')">All modules ${ic("arrow")}</button></div>
   <div class="hx-ents">${HX_ENTS.map(e => `<div class="card hx-ent glowcard" style="--ec:${e[4]}" onclick="hxGo('${e[3]}')"><div class="ei">${hxIcon(e[0])}</div><b>${e[1]}</b><small>${e[2]}</small></div>`).join("")}</div>
 
+  <div class="hx-sec"><h2>What ReconX searches<small>six kinds of public source, each one click away</small></h2></div>
+  <div class="hx-caps">${HX_CAPS.map(c => `<div class="hx-cap" onclick="hxGo('${c[5]}')"><span class="go">${ic("arrow")}</span><div class="ci">${ic(c[0])}</div><span class="tag">${c[1]} //</span><b>${c[2]}</b><p>${c[3]}</p><div class="ln"></div></div>`).join("")}</div>
+
   <div class="hx-sec"><h2>Favourites<small>the modules you reach for most</small></h2></div>
   <div class="hx-apps">${HX_APPS.map(k => { const m = M(k), mi = modInfo(k) || {name: k};
       return `<div class="card hx-app glowcard" style="--ac:${m.c}" onclick="hxGo('${k === "breaches" ? "breaches" : "m/" + k}')"><div class="ai">${ic(m.i)}</div><b>${esc(mi.name)}</b><small>${esc(m.cat || "")}</small></div>`; }).join("")}</div>
@@ -4431,7 +4468,9 @@ function hxCases() {
 }
 function hxNews() {
   const el = $("#hxNew"); if (!el) return;
-  const items = ["ReconX 5.1: MultiSearch runs every module that fits your query and writes one report.",
+  const items = ["ReconX 5.2: MultiSearch follows the leads it finds, and there is a new Name search.",
+    "Telegram channels show their network, posting hours and views; links are unwrapped before they are checked.",
+    "ReconX 5.1: MultiSearch runs every module that fits your query and writes one report.",
     "New VIN decoder, and Roblox now shows account age, status, linked socials, past names and games made.",
     "ReconX 5: Username reads the profiles it finds and tells you the most likely real name, plus new leads to follow.",
     "IP shows open ports, sensitive services and known vulnerabilities; Domain lists the contacts and accounts a site publishes.",
@@ -5131,6 +5170,11 @@ Object.assign(MODS, {
     if (/^(vehicle|recalls|vin)/i.test(n)) return "car";
     if (/^games made/i.test(n)) return "roblox";
     return _si(name); }; }
+
+
+Object.assign(MODS, {
+  name:{i:"user",c:"#e4e4ea",cat:"People & accounts",ph:"First and last name, e.g. Ada Lovelace",ex:["Linus Torvalds","Margaret Hamilton"]},
+});
 
 </script>
 </body>

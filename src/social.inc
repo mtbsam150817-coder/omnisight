@@ -924,14 +924,88 @@ ResultPtr telegram(const std::string& in, const Opt&) {
     if (kind == "Channel" || kind == "Group") p.f(kind == "Channel" ? "Subscribers" : "Members", extra);
     else if (!extra.empty() && extra[0] != '@') p.f("Status", extra);
     if (r.body.find("tgme_page_title") != npos && r.body.find("verified-icon") != npos) p.f("Verified", "Yes");
+    std::vector<std::pair<std::string, int>> net, sites;   // channels it mentions or forwards, sites it links to
     if (kind == "Channel") {
         http::Resp pv = http::get("https://t.me/s/" + q(t), 12, 2'000'000, BROWSER);
+        const std::string& b = pv.body;
         static const std::regex dt("datetime=\"([0-9T:\\-+]+)\"");
         std::vector<std::string> dates;
-        for (std::sregex_iterator it(pv.body.begin(), pv.body.end(), dt), e; it != e; ++it) dates.push_back((*it)[1].str());
+        for (std::sregex_iterator it(b.begin(), b.end(), dt), e; it != e; ++it) dates.push_back((*it)[1].str());
         if (!dates.empty()) { p.f("Latest post", day_iso(dates.back())); p.f("Posts on preview", std::to_string(dates.size()) + " (from " + day_iso(dates.front()) + ")"); }
+        // the newest post number is roughly how many posts the channel has made
+        static const std::regex dp("data-post=\"[^\"/]+/([0-9]+)\"");
+        long long top = 0;
+        for (std::sregex_iterator it(b.begin(), b.end(), dp), e; it != e; ++it) top = std::max(top, std::stoll((*it)[1].str()));
+        if (top > 0) p.f("Posts in total (about)", str::fmt_int(top));
+        // media counters on the channel card
+        static const std::regex ct("counter_value\">([^<]+)</span> <span class=\"counter_type\">([a-z]+)");
+        std::vector<std::string> media;
+        for (std::sregex_iterator it(b.begin(), b.end(), ct), e; it != e; ++it)
+            if ((*it)[2].str() != "subscribers" && (*it)[2].str() != "members") media.push_back((*it)[1].str() + " " + (*it)[2].str());
+        if (!media.empty()) p.f("Media shared", str::join(media, " · "));
+        // average views per post
+        static const std::regex vw("tgme_widget_message_views\">([0-9.]+)([KM]?)<");
+        double vsum = 0; int vn = 0;
+        for (std::sregex_iterator it(b.begin(), b.end(), vw), e; it != e; ++it) {
+            double v = std::atof((*it)[1].str().c_str());
+            std::string u = (*it)[2].str();
+            vsum += v * (u == "M" ? 1e6 : u == "K" ? 1e3 : 1); vn++;
+        }
+        if (vn) {
+            double avg = vsum / vn;
+            char buf[32];
+            if (avg >= 1e6) snprintf(buf, sizeof buf, "%.1fM", avg / 1e6); else if (avg >= 1e3) snprintf(buf, sizeof buf, "%.1fK", avg / 1e3); else snprintf(buf, sizeof buf, "%.0f", avg);
+            p.f("Views per post", std::string(buf) + " on average (last " + std::to_string(vn) + ")");
+        }
+        // when it posts: the busiest hours in UTC hint at the owner's time zone
+        if (dates.size() >= 6) {
+            int hrs[24] = {0};
+            for (auto& d : dates) if (d.size() >= 13) hrs[std::atoi(d.substr(11, 2).c_str()) % 24]++;
+            int best = 0, bs = -1;
+            for (int h = 0; h < 24; h++) { int w = hrs[h] + hrs[(h + 1) % 24] + hrs[(h + 2) % 24]; if (w > bs) { bs = w; best = h; } }
+            char buf[64];
+            snprintf(buf, sizeof buf, "%02d:00–%02d:00 UTC (%d of %d posts)", best, (best + 3) % 24, bs, (int)dates.size());
+            p.f("Busiest posting hours", buf);
+        }
+        // links inside the posts: other channels (mentions and forwards) and outside sites
+        std::map<std::string, int> chn, hosts;
+        static const std::regex lk("<a href=\"(https?://[^\"]+)\"");
+        std::string me = str::lower(t);
+        auto take = [&](const std::string& u0) {
+            std::string u = str::html_unesc(u0), h = str::lower(str::host_of(u));
+            if (h == "t.me" || h == "telegram.me") {
+                size_t s0 = u.find(".me/") + 4, s1 = u.find_first_of("/?#", s0);
+                std::string c = u.substr(s0, s1 == std::string::npos ? std::string::npos : s1 - s0), lc = str::lower(c);
+                if (!c.empty() && lc != me && lc != "s" && lc != "joinchat" && lc != "addstickers" && lc != "addemoji" && c[0] != '+' &&
+                    !(lc.size() > 3 && lc.compare(lc.size() - 3, 3, "bot") == 0)) chn[c]++;
+            } else if (!h.empty() && h != "telegram.org") hosts[str::starts(h, "www.") ? h.substr(4) : h]++;
+        };
+        for (size_t pos = 0; (pos = b.find("class=\"tgme_widget_message_text", pos)) != std::string::npos; pos += 30) {
+            size_t end = b.find("</div>", pos);
+            if (end == std::string::npos) break;
+            std::string part = b.substr(pos, end - pos);
+            for (std::sregex_iterator it(part.begin(), part.end(), lk), e2; it != e2; ++it) take((*it)[1].str());
+        }
+        static const std::regex fw("tgme_widget_message_forwarded_from_name\" href=\"(https?://[^\"]+)\"");
+        for (std::sregex_iterator it(b.begin(), b.end(), fw), e2; it != e2; ++it) take((*it)[1].str());
+        for (auto& [k, v] : chn) net.push_back({k, v});
+        for (auto& [k, v] : hosts) sites.push_back({k, v});
+        auto by = [](auto& a, auto& b2) { return a.second > b2.second; };
+        std::sort(net.begin(), net.end(), by);
+        std::sort(sites.begin(), sites.end(), by);
+        if (net.size() > 12) net.resize(12);
+        if (sites.size() > 12) sites.resize(12);
     }
     profile_out(res, p);
+    if (!net.empty()) {
+        res->section("Channel network");
+        for (auto& [c, n] : net) res->kv("@" + c, std::to_string(n) + " mention" + (n == 1 ? "" : "s") + " or forward" + (n == 1 ? "" : "s") + " in recent posts", ACCENT, "https://t.me/" + c, true);
+        res->note("Channels a channel keeps sharing are often run by the same people or are its partners.", DIM);
+    }
+    if (!sites.empty()) {
+        res->section("Sites linked in posts");
+        for (auto& [h, n] : sites) res->kv(h, std::to_string(n) + " link" + (n == 1 ? "" : "s"), TEXT, "https://" + h, false);
+    }
     res->pivots({{"Telegram", p.url}, {"Web preview", "https://t.me/s/" + q(t)}, {"\xe2\x86\x92 Username search", "omnisight://username/" + t}});
     return res;
 }

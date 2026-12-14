@@ -2193,8 +2193,44 @@ ResultPtr url(const std::string& in, const Opt&) {
     std::string u = str::trim(in);
     std::string lu = str::lower(u);
     if (!str::starts(lu, "http://") && !str::starts(lu, "https://")) u = "https://" + u;
+    // 5.2: unwrap tracking and "leaving this site" links first, so the real destination is what gets checked
+    std::vector<std::pair<std::string, std::string>> unwrapped;
+    for (int round = 0; round < 4; round++) {
+        static const std::vector<std::pair<std::string, std::vector<std::string>>> WRAP = {
+            {"google.com/url", {"q", "url"}}, {"l.facebook.com/l.php", {"u"}}, {"lm.facebook.com/l.php", {"u"}}, {"l.instagram.com", {"u"}},
+            {"safelinks.protection.outlook.com", {"url"}}, {"youtube.com/redirect", {"q"}}, {"steamcommunity.com/linkfilter", {"u", "url"}},
+            {"vk.com/away.php", {"to"}}, {"href.li", {"url", ""}}, {"slack-redir.net/link", {"url"}}, {"t.umblr.com/redirect", {"z"}},
+            {"out.reddit.com", {"url"}}, {"away.vk.com", {"to"}}, {"linkedin.com/redir/redirect", {"url"}}, {"urldefense.proofpoint.com", {"u"}},
+            {"duckduckgo.com/l/", {"uddg"}}, {"bing.com/ck/a", {"u"}}, {"discord.com/ra/", {""}}};
+        std::string lu2 = str::lower(u), from;
+        std::string got;
+        for (auto& [pat, keys] : WRAP) {
+            if (lu2.find(pat) == std::string::npos) continue;
+            size_t qm = u.find('?');
+            for (auto& k : keys) {
+                if (k.empty()) { if (qm != std::string::npos && str::starts(str::lower(u.substr(qm + 1)), "http")) got = str::urldec(u.substr(qm + 1)); }
+                else if (qm != std::string::npos)
+                    for (auto& kvp : str::split(u.substr(qm + 1), '&')) {
+                        size_t eq = kvp.find('=');
+                        if (eq != std::string::npos && kvp.substr(0, eq) == k) got = str::urldec(kvp.substr(eq + 1));
+                    }
+                if (!got.empty()) break;
+            }
+            if (got.size() > 2 && got[0] == 'a' && got[1] == '1' && pat == "bing.com/ck/a") got = hashing::b64url_decode(got.substr(2));   // Bing wraps it in base64
+            if (!got.empty()) { from = pat.substr(0, pat.find('/')); break; }
+        }
+        if (got.empty() || !str::starts(str::lower(got), "http")) break;
+        unwrapped.push_back({from, got});
+        u = got;
+    }
     auto res = std::make_shared<Result>("url", u);
     banner("Website analysis", u);
+    if (!unwrapped.empty()) {
+        res->section("Unwrapped link");
+        res->kv("Original", in, DIM);
+        for (auto& w : unwrapped) res->kv("Unwrapped from " + w.first, w.second, OK, w.second, true);
+        res->note("This was a tracking or redirect wrapper: ReconX checked the real destination below.", DIM);
+    }
     std::string host = str::host_of(u);
     std::pair<std::vector<http::Hop>, http::Resp> hc;
     http::Resp robots;
@@ -2204,6 +2240,23 @@ ResultPtr url(const std::string& in, const Opt&) {
     {
         Spinner sp("following redirects · fingerprinting · robots.txt");
         hc = http::redirect_chain(u);
+        // 5.2: pages that redirect with a meta refresh or a script, which a plain redirect check does not follow
+        for (int hop = 0; hop < 3 && hc.second.ok() && !hc.first.empty() && hc.second.body.size() < 400'000; hop++) {
+            static const std::regex MR(R"RX(<meta[^>]+http-equiv=["']?refresh["']?[^>]+content=["']?\s*\d+\s*;\s*url=['"]?([^"'>\s]+))RX", std::regex::icase);
+            static const std::regex JR(R"RX(location(?:\.href)?\s*=\s*["'](https?://[^"']+)["']|location\.replace\(\s*["'](https?://[^"']+)["'])RX");
+            std::string head = hc.second.body.substr(0, 60'000), next, how;
+            std::smatch m;
+            if (std::regex_search(head, m, MR)) { next = str::html_unesc(m[1].str()); how = "META"; }
+            else if (hc.second.body.size() < 20'000 && std::regex_search(head, m, JR)) { next = m[1].matched ? m[1].str() : m[2].str(); how = "JS"; }
+            if (next.empty()) break;
+            next = http::urljoin(hc.first.back().url, next);
+            if (next == hc.first.back().url) break;
+            auto more = http::redirect_chain(next);
+            if (more.first.empty()) break;
+            more.first.front().status = how == "META" ? -1 : -2;   // shown as META / JS in the chain
+            for (auto& h : more.first) hc.first.push_back(h);
+            hc.second = more.second;
+        }
         final_url = hc.first.back().url;
         size_t s = final_url.find("://");
         size_t e = final_url.find('/', s + 3);
@@ -2232,7 +2285,9 @@ ResultPtr url(const std::string& in, const Opt&) {
         exposed = f4.get();
     }
     res->section("Redirect chain");
-    for (auto& h : hc.first) res->kv(h.status ? std::to_string(h.status) : "ERR", h.url, (h.status >= 300 && h.status < 400) ? WARN : TEXT);
+    for (auto& h : hc.first)
+        res->kv(h.status == -1 ? "META" : h.status == -2 ? "JS" : h.status ? std::to_string(h.status) : "ERR", h.url, (h.status < 0 || (h.status >= 300 && h.status < 400)) ? WARN : TEXT);
+    if (hc.first.size() > 1 || !unwrapped.empty()) res->kv("Final destination", final_url, ACCENT, final_url, true);
     auto& r = hc.second;
     if (r.status == 0) {
         res->note("Could not connect: " + r.error, BAD);
@@ -3588,6 +3643,7 @@ const std::vector<Module>& all() {
         {"plate", "Swedish plate", "Plate → vehicle, registers", plate, {"vehicles", "transport"}},
         {"multi", "MultiSearch", "One query → every module that fits", multi, {"universal search", "universal contact", "nicknames", "emails"}},
         {"vin", "VIN decoder", "VIN → make, model, plant, recalls", vin, {"vehicles", "transport"}},
+        {"name", "Name search", "Full name → notable people, devs, researchers", name, {"people search", "name"}},
         {"wigle", "WiGLE Wi-Fi", "SSID/BSSID → where seen", wigle, {"wifi", "maps, geolocation"}},
         {"asn", "ASN & BGP", "Network owner, prefixes, peers", asn, {"domain/ip", "ip address"}},
         {"pgp", "PGP keys", "Email/name → public keys", pgp, {"emails", "pgp"}},
