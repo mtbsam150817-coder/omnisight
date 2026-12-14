@@ -15,7 +15,7 @@ enum St { FOUND, NOT_FOUND, UNKNOWN, BLOCKED, LIMITED, ERR, SKIPPED, FALSE_POS }
 const char* st_name(St s);
 
 struct Cfg {
-    int threads = 64;
+    int threads = 128;
     int timeout = 8;
     bool nsfw = false;
     std::string scope = "fast";   // fast | full

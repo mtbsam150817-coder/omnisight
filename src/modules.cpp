@@ -49,7 +49,9 @@ void Config::load() {
     auto S = [&](const char* k, std::string& v) { if (j.contains(k) && j[k].is_string()) v = j[k].get<std::string>(); };
     B("intro", intro); I("timeout", timeout); I("threads", threads); S("proxy", proxy); B("mask_ip_v2", mask_ip);   // new key: the old one defaulted to masked
     I("bot_depth", bot_depth); I("bot_max", bot_max); B("bot_web", bot_web); S("scope", scope); B("nsfw", nsfw);
-    I("lookup_threads", lookup_threads); S("reports", reports); B("auto_update", auto_update); S("update_url", update_url); B("shortcuts", shortcuts); B("shortcuts_made", shortcuts_made); B("arsenal_offered", arsenal_offered); B("auto_install", auto_install); B("arsenal_auto_done", arsenal_auto_done);
+    I("lookup_threads", lookup_threads);
+    if (!j.contains("lookup_v2") && lookup_threads == 64) lookup_threads = 128;   // the old default: move it to the faster one
+    S("reports", reports); B("auto_update", auto_update); S("update_url", update_url); B("shortcuts", shortcuts); B("shortcuts_made", shortcuts_made); B("arsenal_offered", arsenal_offered); B("auto_install", auto_install); B("arsenal_auto_done", arsenal_auto_done);
     S("shodan_key", shodan_key); S("censys_token", censys_token); S("mapillary_token", mapillary_token); S("hibp_key", hibp_key); S("serpapi_key", serpapi_key); S("nmap_path", nmap_path);
     S("virustotal_key", virustotal_key); S("abuseipdb_key", abuseipdb_key); S("wigle_key", wigle_key); S("windy_key", windy_key); S("opensanctions_key", opensanctions_key); S("discord_token", discord_token);
     S("tshark_path", tshark_path); S("harvester_path", harvester_path); S("spiderfoot_path", spiderfoot_path);
@@ -60,7 +62,7 @@ void Config::load() {
 void Config::save() const {
     json j = {{"intro", intro}, {"timeout", timeout}, {"threads", threads}, {"proxy", proxy}, {"mask_ip_v2", mask_ip},
               {"bot_depth", bot_depth}, {"bot_max", bot_max}, {"bot_web", bot_web}, {"scope", scope}, {"nsfw", nsfw},
-              {"lookup_threads", lookup_threads}, {"reports", reports}, {"auto_update", auto_update}, {"update_url", update_url}, {"shortcuts", shortcuts}, {"shortcuts_made", shortcuts_made}, {"arsenal_offered", arsenal_offered}, {"auto_install", auto_install}, {"arsenal_auto_done", arsenal_auto_done},
+              {"lookup_threads", lookup_threads}, {"lookup_v2", true}, {"reports", reports}, {"auto_update", auto_update}, {"update_url", update_url}, {"shortcuts", shortcuts}, {"shortcuts_made", shortcuts_made}, {"arsenal_offered", arsenal_offered}, {"auto_install", auto_install}, {"arsenal_auto_done", arsenal_auto_done},
               {"shodan_key", shodan_key}, {"censys_token", censys_token}, {"mapillary_token", mapillary_token}, {"hibp_key", hibp_key}, {"serpapi_key", serpapi_key}, {"nmap_path", nmap_path},
               {"virustotal_key", virustotal_key}, {"abuseipdb_key", abuseipdb_key}, {"wigle_key", wigle_key}, {"windy_key", windy_key}, {"opensanctions_key", opensanctions_key}, {"discord_token", discord_token},
               {"tshark_path", tshark_path}, {"harvester_path", harvester_path}, {"spiderfoot_path", spiderfoot_path},
@@ -876,30 +878,53 @@ static std::string fetch_avatar(const std::string& user, const std::set<std::str
     };
     auto good_enough = [&] { return best_score >= 95; };   // plainly a photograph, stop looking
 
-    for (auto& t : direct) {
-        if (ui::CANCEL) break;
-        http::Resp r = http::get(t.second, 8, 3'000'000);
+    // Everything is fetched at once, then weighed in the same order as before, so the picture
+    // chosen is the same one; only the waiting overlaps.
+    auto image_of = [](const std::string& url, size_t min) -> std::string {
+        http::Resp r = http::get(url, 8, 3'000'000);
         std::string ctype = str::lower(r.header("content-type"));
-        if (!r.ok() || r.body.size() < 128) continue;
-        if (!str::starts(ctype, "image/") && ctype.find("octet-stream") == std::string::npos) continue;
-        consider(t.first, r.body);
+        if (!r.ok() || r.body.size() < min) return "";
+        if (!str::starts(ctype, "image/") && ctype.find("octet-stream") == std::string::npos) return "";
+        return r.body;
+    };
+    std::vector<std::future<std::string>> dget;
+    for (auto& t : direct) {
+        std::string u = t.second;
+        dget.push_back(std::async(std::launch::async, [u, image_of] { return ui::CANCEL ? std::string() : image_of(u, 128); }));
+    }
+    std::vector<std::future<std::string>> pget;
+    for (size_t i = 0; i < profiles.size() && i < 16; i++) {
+        std::string u = profiles[i].second;
+        pget.push_back(std::async(std::launch::async, [u, image_of]() -> std::string {
+            if (ui::CANCEL) return "";
+            http::Resp page = http::get(u, 12, 2'500'000);
+            if (!page.ok() || page.body.empty()) return "";
+            std::string img = og_image(page.body, page.url.empty() ? u : page.url);
+            if (img.empty()) img = json_avatar(page.body);
+            if (img.empty()) return "";
+            return image_of(img, 512);
+        }));
+    }
+    // Once a picture is chosen the fetches still running are left to finish on their own thread
+    // (a future from std::async waits in its destructor), so a good early answer returns at once.
+    struct Reap {
+        std::vector<std::future<std::string>>* a;
+        std::vector<std::future<std::string>>* b;
+        ~Reap() { std::thread([d = std::move(*a), p = std::move(*b)]() mutable { d.clear(); p.clear(); }).detach(); }
+    } reap{&dget, &pget};
+    for (size_t i = 0; i < direct.size(); i++) {
+        if (ui::CANCEL) break;
+        std::string b = dget[i].get();
+        if (b.empty()) continue;
+        consider(direct[i].first, b);
         if (good_enough()) return best;
     }
     // 2. otherwise read the picture off a profile page that was actually found
-    int tried = 0;
-    for (auto& p : profiles) {
-        if (ui::CANCEL || tried >= 16) break;
-        tried++;
-        http::Resp page = http::get(p.second, 12, 2'500'000);
-        if (!page.ok() || page.body.empty()) continue;
-        std::string img = og_image(page.body, page.url.empty() ? p.second : page.url);
-        if (img.empty()) img = json_avatar(page.body);
-        if (img.empty()) continue;
-        http::Resp r = http::get(img, 8, 3'000'000);
-        if (!r.ok() || r.body.size() < 512) continue;
-        std::string ctype = str::lower(r.header("content-type"));
-        if (!str::starts(ctype, "image/") && ctype.find("octet-stream") == std::string::npos) continue;
-        consider(p.first, r.body);
+    for (size_t i = 0; i < pget.size(); i++) {
+        if (ui::CANCEL) break;
+        std::string b = pget[i].get();
+        if (b.empty()) continue;
+        consider(profiles[i].first, b);
         if (good_enough()) return best;
     }
     return best;

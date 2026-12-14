@@ -983,6 +983,35 @@ std::vector<Row> search_username(const std::string& user, const Progress& progre
     std::atomic<int> done{0}, found{0};
     {
         Pool pool(CFG.threads);
+        // Control check: ask a site that said "found" about a random name nobody owns. It starts the
+        // moment a hit comes in, so it runs alongside the slow sites instead of after all of them.
+        std::string control = control_name(user);
+        std::atomic<int> cdone{0}, csent{0};
+        auto key_of = [&](size_t i) {
+            return i < sites.size() ? sites[i]->id : "rule:" + sval(*rules[i - sites.size()], "id");
+        };
+        auto verify = [&](size_t i) {
+            std::string key = key_of(i);
+            csent++;
+            {
+                std::lock_guard<std::mutex> g(g_ctrl_mx);
+                if (g_control.count(key)) { cdone++; return; }
+            }
+            pool.submit([&, i, key] {
+                St c = ERR;
+                for (int attempt = 0; attempt < 4 && !ui::CANCEL; attempt++) {
+                    if (attempt) std::this_thread::sleep_for(std::chrono::milliseconds(600 * attempt * attempt));
+                    std::string name = attempt ? control_name(user) : control;   // a fresh name each retry
+                    c = i < sites.size() ? check_site(*sites[i], name).st : check_rule(*rules[i - sites.size()], name).st;
+                    if (c == FOUND || c == NOT_FOUND) break;                     // a clear answer either way
+                }
+                if (!ui::CANCEL) {
+                    std::lock_guard<std::mutex> g(g_ctrl_mx);
+                    g_control[key] = c;
+                }
+                cdone++;
+            });
+        };
         for (size_t i = 0; i < sites.size(); i++)
             pool.submit([&, i] {
                 if (ui::CANCEL) { out[i].status = SKIPPED; done++; return; }
@@ -995,7 +1024,7 @@ std::vector<Row> search_username(const std::string& user, const Progress& progre
                 row.category = s->category;
                 row.weak = r.weak;
                 row.source = s->source;
-                if (r.st == FOUND) found++;
+                if (r.st == FOUND) { found++; verify(i); }
                 done++;
             });
         for (size_t j = 0; j < rules.size(); j++)
@@ -1013,45 +1042,20 @@ std::vector<Row> search_username(const std::string& user, const Progress& progre
                 row.category = sval(r, "category");
                 row.source = "consensus rule";
                 row.extra = rr.extra;
-                if (rr.st == FOUND) found++;
+                if (rr.st == FOUND) { found++; verify(i); }
                 done++;
             });
         pool.wait([&] {
-            if (progress) progress(done, total, found, "");
+            if (progress) {
+                if (done < total) progress(done, total, found, "");
+                else progress(done, total, found, "verifying hits with a control name · " + std::to_string(cdone.load()) + "/" + std::to_string(csent.load()));
+            }
         });
-        // Control pass: ask every site that said "found" about a random name nobody owns.
         std::vector<size_t> hits;
         for (size_t i = 0; i < out.size(); i++)
             if (out[i].status == FOUND) hits.push_back(i);
-        if (progress) progress(done, total, (int)hits.size(), "verifying " + std::to_string(hits.size()) + " hits with a control name");
-        std::string control = control_name(user);
-        std::atomic<int> cdone{0};
         for (size_t i : hits) {
-            std::string key = i < sites.size() ? sites[i]->id : "rule:" + sval(*rules[i - sites.size()], "id");
-            {
-                std::lock_guard<std::mutex> g(g_ctrl_mx);
-                if (g_control.count(key)) { cdone++; continue; }
-            }
-            pool.submit([&, i, key] {
-                St c = ERR;
-                for (int attempt = 0; attempt < 4 && !ui::CANCEL; attempt++) {
-                    if (attempt) std::this_thread::sleep_for(std::chrono::milliseconds(600 * attempt * attempt));
-                    std::string name = attempt ? control_name(user) : control;   // a fresh name each retry
-                    c = i < sites.size() ? check_site(*sites[i], name).st : check_rule(*rules[i - sites.size()], name).st;
-                    if (c == FOUND || c == NOT_FOUND) break;                     // a clear answer either way
-                }
-                if (!ui::CANCEL) {
-                    std::lock_guard<std::mutex> g(g_ctrl_mx);
-                    g_control[key] = c;
-                }
-                cdone++;
-            });
-        }
-        pool.wait([&] {
-            if (progress) progress(done, total, (int)hits.size(), "verifying hits with a control name · " + std::to_string(cdone.load()) + "/" + std::to_string(hits.size()));
-        });
-        for (size_t i : hits) {
-            std::string key = i < sites.size() ? sites[i]->id : "rule:" + sval(*rules[i - sites.size()], "id");
+            std::string key = key_of(i);
             St c = ERR;
             {
                 std::lock_guard<std::mutex> g(g_ctrl_mx);

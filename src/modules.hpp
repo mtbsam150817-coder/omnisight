@@ -22,7 +22,7 @@ struct Config {
     bool bot_web = false;
     std::string scope = "fast";
     bool nsfw = false;
-    int lookup_threads = 64;
+    int lookup_threads = 128;
     std::string reports;
     // self-update: "owner/repo" for GitHub releases, or an https URL to a manifest
     bool auto_update = true;
