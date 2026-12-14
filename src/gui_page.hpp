@@ -1882,6 +1882,18 @@ select.rxs-n{position:absolute!important;opacity:0!important;pointer-events:none
 .v5c .chip5.ok{background:#30d15822;color:#7ee2a0}.v5c .chip5.warn{background:#ff9f0a22;color:#ffc46b}.v5c .chip5.bad{background:#ff453a22;color:#ff8a82}
 .v5c .chip5.port{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
 .v5c .chip5.port.risk{background:#ff9f0a22;color:#ffc46b}
+
+/* ══ 5.1: window buttons fill the title bar, flush with the window's corner ══ */
+#tb{padding-right:0}
+.wbtns{align-self:stretch;height:var(--tb);margin:0 0 0 6px;gap:0}
+.wbtns button{width:48px;height:100%;border-radius:0;transition:background .12s,color .12s}
+.wbtns button svg{width:12px;height:12px}
+.wbtns button:hover{background:#ffffff14}
+.wbtns button:active{background:#ffffff0c}
+.wbtns button.x:hover{background:#e81123;color:#fff}
+.wbtns button.x:active{background:#c50f1f}
+body.frameless .wbtns button.x{border-top-right-radius:36px}
+body.frameless.max .wbtns button.x{border-top-right-radius:0}
 </style>
 </head>
 <body>
@@ -3543,6 +3555,10 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("close")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "ReconX 5.1: MultiSearch. Type anything and ReconX picks every module that fits, runs them together and writes one report: a line per module, then all findings grouped.",
+      "New VIN decoder: check digit, maker and region, then the US NHTSA database for model, year, engine, factory, recalls and complaint count.",
+      "Roblox: account age (very new accounts are flagged as a common sign of an alt), online status, public or private inventory, linked social accounts, past usernames as leads, and the games the account made with their visits.",
+      "The minimise, maximise and close buttons now fill the title bar and sit flush with the window's corner, like Windows 11.",
       "ReconX 5: every core module learned from the OSINT tools people share on TikTok.",
       "Username (like Maigret): ReconX now opens the profiles it finds and reads the name, bio, location, picture and the other accounts they link to. You get the most likely real name, whether it is the same person across sites, every new lead as a button that searches it next, and close variants of the name to try.",
       "Email (like gitfive and Epieos): which GitHub accounts commit with the address, the name on those commits, and whether a verified PGP key exists. Forged commits and key-server spam are flagged.",
@@ -4415,7 +4431,9 @@ function hxCases() {
 }
 function hxNews() {
   const el = $("#hxNew"); if (!el) return;
-  const items = ["ReconX 5: Username reads the profiles it finds and tells you the most likely real name, plus new leads to follow.",
+  const items = ["ReconX 5.1: MultiSearch runs every module that fits your query and writes one report.",
+    "New VIN decoder, and Roblox now shows account age, status, linked socials, past names and games made.",
+    "ReconX 5: Username reads the profiles it finds and tells you the most likely real name, plus new leads to follow.",
     "IP shows open ports, sensitive services and known vulnerabilities; Domain lists the contacts and accounts a site publishes.",
     "Platforms covers 28 sites, from Instagram and X to Chess.com and GitHub, each with a Breaches card.",
     "A black Dynamic Island for search status, with a live activity meter beside it."];
@@ -5098,6 +5116,21 @@ function v5Card(r) {
     if (/footprint|published/.test(l)) return "search"; if (/written|format/.test(l)) return "hash"; if (/public code|github/.test(l)) return "terminal";
     if (/leads/.test(l)) return "link"; if (/variant/.test(l)) return "sparkle"; if (/contacts and accounts/.test(l)) return "mail"; if (/profiles say/.test(l)) return "chat";
     return _si(n); }; }
+
+
+/* ══ 5.1: MultiSearch and the VIN decoder ═════════════════════════════ */
+Object.assign(MODS, {
+  multi:{i:"search",c:"#ffffff",cat:"People & accounts",ph:"Anything: username, email, IP, domain, phone, Discord ID or VIN…",ex:["torvalds","1.1.1.1","github.com"]},
+  vin:{i:"car",c:"#fcd34d",cat:"Transport & places",ph:"17-character VIN, e.g. 1HGCM82633A004352",ex:["1HGCM82633A004352"]},
+});
+{ const _g3 = guess; guess = function (q) { const s = q.trim().toUpperCase();
+    if (/^[A-HJ-NPR-Z0-9]{17}$/.test(s) && /[A-Z]/.test(s) && /\d/.test(s)) return "vin";
+    return _g3(q); }; }
+{ const _si = rxSecIcon; rxSecIcon = function (name) { const n = String(name || "");
+    if (/^report$/i.test(n)) return "search";
+    if (/^(vehicle|recalls|vin)/i.test(n)) return "car";
+    if (/^games made/i.test(n)) return "roblox";
+    return _si(name); }; }
 
 </script>
 </body>

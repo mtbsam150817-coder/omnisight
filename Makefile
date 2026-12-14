@@ -36,7 +36,7 @@ endif
 OMNI_CXXFLAGS := -std=c++17 -Isrc -Ibuild -DOMNISIGHT_DATADIR='"$(DATADIR)"' $(VERSION_DEF) $(WEBP_DEF) $(PKG_CFLAGS) -pthread
 OMNI_LIBS     := $(PKG_LIBS) -pthread
 
-MODULES := common http anim lookup modules tools livemap satview wireview case board ticker extra library bot report update gui main recon platform_posix
+MODULES := common http anim lookup modules tools livemap satview wireview case board ticker extra library bot report update gui main recon osint5 platform_posix
 OBJS    := $(MODULES:%=build/%.o) build/resources.o
 
 # Rebuild when the flags change (say `make` then `make install PREFIX=/usr`): the data path is compiled in.

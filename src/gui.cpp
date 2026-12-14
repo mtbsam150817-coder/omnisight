@@ -228,7 +228,7 @@ double cache_ttl(const std::string& kind, const std::string& target) {
                                              "holehe", "harvester", "shodan", "censys", "darkweb", "wayback", "company",
                                              "sanctions", "threat", "activity", "wigle", "breaches", "discord", "minecraft",
                                              "mcserver", "reddit", "web", "subdomains", "phunter", "ghosttrack",
-                                             "asn", "pgp", "typo", "cve", "favicon", "tor", "tiktok", "roblox", "steam", "fivem", "platforms"};
+                                             "asn", "pgp", "typo", "cve", "favicon", "tor", "tiktok", "roblox", "steam", "fivem", "platforms", "vin", "multi"};
     if (!ok.count(kind)) return 0;
     if (kind == "breaches" && str::starts(str::lower(target), "password:")) return 0;   // never keep a password around
     return kind == "mcserver" ? 60 : 300;

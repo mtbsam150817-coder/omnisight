@@ -3586,6 +3586,8 @@ const std::vector<Module>& all() {
         {"aircraft", "Aircraft", "Owner, route, live position", aircraft, {"flights", "transport"}},
         {"ship", "Ship", "MMSI → flag, live AIS", ship, {"maritime", "transport"}},
         {"plate", "Swedish plate", "Plate → vehicle, registers", plate, {"vehicles", "transport"}},
+        {"multi", "MultiSearch", "One query → every module that fits", multi, {"universal search", "universal contact", "nicknames", "emails"}},
+        {"vin", "VIN decoder", "VIN → make, model, plant, recalls", vin, {"vehicles", "transport"}},
         {"wigle", "WiGLE Wi-Fi", "SSID/BSSID → where seen", wigle, {"wifi", "maps, geolocation"}},
         {"asn", "ASN & BGP", "Network owner, prefixes, peers", asn, {"domain/ip", "ip address"}},
         {"pgp", "PGP keys", "Email/name → public keys", pgp, {"emails", "pgp"}},

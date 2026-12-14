@@ -1500,9 +1500,15 @@ ResultPtr roblox(const std::string& in, const Opt&) {
         }
     }
     if (id.empty()) return not_found(res, "Roblox", "roblox", t, "No Roblox account is called " + t + ".");
-    json u, fr, fo, fg, hist, groups, thumb;
+    json u, fr, fo, fg, hist, groups, thumb, promo, games, pres, inv;
     {
-        Spinner sp("profile \xc2\xb7 friends \xc2\xb7 groups");
+        Spinner sp("profile \xc2\xb7 friends \xc2\xb7 groups \xc2\xb7 linked accounts \xc2\xb7 games");
+        // v5.1: the public parts of what Roblox OSINT panels show: the social links on the profile,
+        // the games the account made, whether it is online right now and whether the inventory is open
+        auto g1 = std::async(std::launch::async, [&] { return http::get_json("https://accountinformation.roblox.com/v1/users/" + id + "/promotion-channels?alwaysReturnUrls=true", 10); });
+        auto g2 = std::async(std::launch::async, [&] { return http::get_json("https://games.roblox.com/v2/users/" + id + "/games?accessFilter=2&limit=50&sortOrder=Desc", 10); });
+        auto g3 = std::async(std::launch::async, [&] { http::Resp r = http::post("https://presence.roblox.com/v1/presence/users", json{{"userIds", {std::stoll(id)}}}.dump(), "application/json", 10); return r.ok() ? r.js() : json(); });
+        auto g4 = std::async(std::launch::async, [&] { return http::get_json("https://inventory.roblox.com/v1/users/" + id + "/can-view-inventory", 10); });
         auto a = std::async(std::launch::async, [&] { return http::get_json("https://friends.roblox.com/v1/users/" + id + "/friends/count", 10); });
         auto b = std::async(std::launch::async, [&] { return http::get_json("https://friends.roblox.com/v1/users/" + id + "/followers/count", 10); });
         auto c = std::async(std::launch::async, [&] { return http::get_json("https://friends.roblox.com/v1/users/" + id + "/followings/count", 10); });
@@ -1511,7 +1517,9 @@ ResultPtr roblox(const std::string& in, const Opt&) {
         auto f = std::async(std::launch::async, [&] { return http::get_json("https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=" + id + "&size=420x420&format=Png", 10); });
         u = http::get_json("https://users.roblox.com/v1/users/" + id, 10);
         fr = a.get(), fo = b.get(), fg = c.get(), hist = d.get(), groups = e.get(), thumb = f.get();
+        promo = g1.get(), games = g2.get(), pres = g3.get(), inv = g4.get();
     }
+    for (json* x : {&u, &fr, &fo, &fg, &hist, &groups, &thumb, &promo, &games, &pres, &inv}) if (!x->is_object()) *x = json::object();   // a lookup that failed comes back as null
     if (js(u, "name").empty()) return not_found(res, "Roblox", "roblox", t, "No Roblox account has the ID " + id + ".");
     Profile p{"Roblox", "roblox"};
     p.username = js(u, "name");
@@ -1523,6 +1531,24 @@ ResultPtr roblox(const std::string& in, const Opt&) {
     p.f("Username", "@" + p.username, p.url);
     p.f("User ID", id);
     p.f("Created", day_iso(js(u, "created")));
+    {
+        std::string c = day_iso(js(u, "created"));
+        std::tm tm{};
+        if (c.size() == 10 && sscanf(c.c_str(), "%d-%d-%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday) == 3) {
+            tm.tm_year -= 1900; tm.tm_mon -= 1;
+            long long days = (long long)((std::time(nullptr) - std::mktime(&tm)) / 86400);
+            if (days >= 0) p.f("Account age", days < 30 ? std::to_string(days) + " days (very new, a common sign of an alt)" : days < 365 ? std::to_string(days / 30) + " months" : std::to_string(days / 365) + " years");
+        }
+    }
+    if (pres.contains("userPresences") && pres["userPresences"].is_array() && !pres["userPresences"].empty()) {
+        auto& pr = pres["userPresences"][0];
+        int t2 = pr.value("userPresenceType", 0);
+        static const char* PT[] = {"offline (or hidden)", "online on the website or app", "in a game right now", "in Roblox Studio right now", "invisible"};
+        std::string loc = js(pr, "lastLocation");
+        p.f("Status", std::string(t2 >= 0 && t2 <= 4 ? PT[t2] : "unknown") + (t2 == 2 && !loc.empty() && loc != "Website" ? ": " + loc : ""),
+            t2 == 2 && !js(pr, "placeId").empty() ? "https://www.roblox.com/games/" + js(pr, "placeId") : "");
+    }
+    if (inv.is_object() && inv.contains("canView")) p.f("Inventory", inv.value("canView", false) ? "public" : "private");
     p.f("Friends", num(fr.value("count", json())));
     p.f("Followers", num(fo.value("count", json())));
     p.f("Following", num(fg.value("count", json())));
@@ -1540,8 +1566,48 @@ ResultPtr roblox(const std::string& in, const Opt&) {
             if (gs.size() >= 12) break;
         }
     if (!gs.empty()) p.f("Groups", std::to_string(groups["data"].size()) + ": " + str::join(gs, ", "));
+    // linked accounts the owner put on the profile
+    json linked = json::array();
+    if (promo.is_object())
+        for (auto& [k, v] : promo.items()) {
+            if (!v.is_string() || v.get<std::string>().empty()) continue;
+            std::string url = v.get<std::string>(), name = k;
+            if (!str::starts(url, "http")) {
+                static const std::map<std::string, std::string> B = {{"youtube", "https://www.youtube.com/"}, {"twitch", "https://www.twitch.tv/"},
+                    {"twitter", "https://x.com/"}, {"facebook", "https://www.facebook.com/"}, {"guilded", "https://www.guilded.gg/"}};
+                url = (B.count(k) ? B.at(k) : "https://") + url;
+            }
+            if (!name.empty()) name[0] = (char)toupper((unsigned char)name[0]);
+            if (name == "Twitter") name = "X";
+            p.f(name, url, url);
+            linked.push_back({{"platform", name}, {"url", url}});
+        }
+    std::vector<json> gl;
+    long long visits = 0;
+    if (games.contains("data") && games["data"].is_array())
+        for (auto& g : games["data"]) {
+            long long v = g.value("placeVisits", 0LL);
+            visits += v;
+            std::string place = js(jo(g, "rootPlace"), "id");
+            gl.push_back({{"name", js(g, "name")}, {"visits", v}, {"created", day_iso(js(g, "created"))}, {"updated", day_iso(js(g, "updated"))},
+                          {"url", place.empty() ? "" : "https://www.roblox.com/games/" + place}});
+        }
+    if (!gl.empty()) p.f("Games made", std::to_string(gl.size()) + " public · " + str::fmt_int(visits) + " visits in total");
     profile_out(res, p);
-    res->pivots({{"Roblox profile", p.url}, {"Rolimons", "https://www.rolimons.com/player/" + id}, {"\xe2\x86\x92 Username search", "omnisight://username/" + p.username}});
+    res->data["linked"] = linked;
+    res->data["past"] = old;
+    res->data["games"] = gl;
+    if (!linked.empty() || !old.empty()) {
+        res->section("Leads");
+        for (auto& l : linked) res->kv(l["platform"].get<std::string>(), l["url"].get<std::string>(), OK, l["url"].get<std::string>(), true);
+        for (auto& o : old) res->kv("Past username", o, ACCENT, "omnisight://username/" + o, true);
+    }
+    if (!gl.empty()) {
+        res->section("Games made");
+        for (size_t i = 0; i < gl.size() && i < 12; i++)
+            res->kv(gl[i]["name"].get<std::string>(), str::fmt_int(gl[i]["visits"].get<long long>()) + " visits · updated " + gl[i]["updated"].get<std::string>(), TEXT, gl[i]["url"].get<std::string>());
+    }
+    res->pivots({{"Roblox profile", p.url}, {"Rolimons", "https://www.rolimons.com/player/" + id}, {"RoMonitor stats", "https://romonitorstats.com/user/" + id + "/"}, {"\xe2\x86\x92 Username search", "omnisight://username/" + p.username}});
     return res;
 }
 

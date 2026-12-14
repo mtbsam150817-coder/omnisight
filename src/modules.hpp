@@ -134,6 +134,8 @@ ResultPtr activity(const std::string&, const Opt&);     // Reddit, GitHub, Blues
 ResultPtr aircraft(const std::string&, const Opt&);     // adsbdb + adsb.lol
 ResultPtr ship(const std::string&, const Opt&);         // MMSI / IMO, Digitraffic AIS
 ResultPtr plate(const std::string&, const Opt&);        // Swedish number plates
+ResultPtr multi(const std::string&, const Opt&);        // MultiSearch: every module that fits, one report
+ResultPtr vin(const std::string&, const Opt&);          // VIN decoder (NHTSA vPIC)
 ResultPtr wigle(const std::string&, const Opt&);        // WiGLE Wi-Fi locator
 ResultPtr asn(const std::string&, const Opt&);          // ASN & BGP (RIPEstat)
 ResultPtr pgp(const std::string&, const Opt&);          // PGP keyservers
