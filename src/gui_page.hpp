@@ -1244,6 +1244,187 @@ hr,.hr{border-color:#ffffff0f}
 .pfb-acct .row1{display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0}
 .pfb-acct .row1 b{font-family:var(--mono,monospace);font-weight:600}
 .pfb-none{color:var(--faint);font-size:13px}
+
+/* ══ 4.8: Apple-inspired system layer ══════════════════════════════════ */
+:root{--r-lg:22px;--r-md:16px;--r-sm:11px;--mat:linear-gradient(180deg,#ffffff0b,#ffffff04);--mat-b:#ffffff14;--mat-hi:0 1px 0 #ffffff12 inset;
+  --sf:-apple-system,"SF Pro Display","SF Pro Text",InterRX,"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+  --blue:#0a84ff;--ease-out:cubic-bezier(.16,1,.3,1)}
+body{font-family:var(--sf)}
+body{background:radial-gradient(1200px 700px at 12% -18%,#1c2030 0%,transparent 58%),radial-gradient(900px 640px at 100% 110%,#17151f 0%,transparent 56%),
+  radial-gradient(700px 400px at 55% 40%,#0d0e14 0%,transparent 70%),#040406!important}
+.card{border-radius:var(--r-md)!important}
+.btn{border-radius:999px!important;font-weight:560;letter-spacing:-.005em}
+.btn.sm{border-radius:999px!important}
+.tag{border-radius:999px!important}
+.ttl{font-size:36px!important;font-weight:760!important;letter-spacing:-.034em!important}
+.sub{font-size:15px;letter-spacing:-.005em}
+.sec-h h2{font-size:22px!important;font-weight:720!important;letter-spacing:-.025em!important}
+.sec-h h2 small{font-weight:450;letter-spacing:0}
+/* sidebar: macOS source list */
+.navi{font-weight:520;letter-spacing:-.008em}
+.navi svg{opacity:.82}
+.navi.on svg{opacity:1}
+#sbInd{border-radius:11px!important;background:linear-gradient(180deg,#ffffff16,#ffffff08)!important}
+/* frosted sheet for pop-ups */
+#modalBg.on{backdrop-filter:blur(14px) saturate(1.2);background:#0000008c}
+#modal.card{border-radius:24px!important}
+/* hover lift that feels like iOS: quick, springy, small */
+.card.tile,.newscard,.hx-ent,.hx-app{transition:transform .5s var(--ease-out),box-shadow .5s var(--ease-out),border-color .3s}
+
+/* ══ 4.8: Home, the command center ═════════════════════════════════════ */
+.hx{display:flex;flex-direction:column;gap:22px}
+.hx-top{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;padding:4px 2px 0}
+.hx-eyebrow{font-size:12.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#8e8e98;display:flex;align-items:center;gap:8px}
+.hx-eyebrow i{width:7px;height:7px;border-radius:50%;background:#30d158;box-shadow:0 0 0 3px #30d15826,0 0 12px #30d158;animation:hxbeat 2.4s ease-in-out infinite}
+@keyframes hxbeat{50%{box-shadow:0 0 0 6px #30d15800,0 0 6px #30d158}}
+.hx-title{font-size:38px;font-weight:780;letter-spacing:-.042em;line-height:1.02;margin:6px 0 0;
+  background:linear-gradient(180deg,#fff 35%,#a9adba);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hx-title span{background:linear-gradient(92deg,#fff,#9fb4ff 55%,#c6a8ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hx-pills{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.hx-pill{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 13px;border-radius:999px;font-size:12.5px;color:#c7c7d1;
+  background:var(--mat);border:1px solid var(--mat-b);box-shadow:var(--mat-hi);backdrop-filter:blur(12px)}
+.hx-pill b{color:#fff;font-weight:650}
+.hx-pill svg{width:14px;height:14px;opacity:.75}
+
+/* the investigation canvas */
+.hx-main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px}
+.hx-canvas{position:relative;min-height:520px;border-radius:var(--r-lg)!important;overflow:hidden;padding:0!important;
+  background:radial-gradient(800px 420px at 50% 48%,#141826 0%,#0a0b10 55%,#060608 100%)!important}
+.hx-canvas::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.55;
+  background-image:radial-gradient(#ffffff1a 1px,transparent 1.2px);background-size:22px 22px;
+  -webkit-mask-image:radial-gradient(ellipse 75% 70% at 50% 50%,#000 30%,transparent 80%);mask-image:radial-gradient(ellipse 75% 70% at 50% 50%,#000 30%,transparent 80%)}
+.hx-canvas canvas{position:absolute;inset:0;width:100%;height:100%}
+.hx-nodes{position:absolute;inset:0;pointer-events:none}
+.hx-node{position:absolute;left:0;top:0;display:flex;flex-direction:column;align-items:center;gap:7px;pointer-events:auto;cursor:pointer;will-change:transform}
+.hx-node .ni{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:#fff;
+  background:linear-gradient(180deg,#24252e,#15161c);border:1px solid #ffffff22;box-shadow:0 1px 0 #ffffff1f inset,0 10px 24px -8px #000,0 0 0 4px #ffffff05;
+  transition:transform .4s var(--ease-out),box-shadow .4s}
+.hx-node .ni svg{width:20px;height:20px}
+.hx-node .ni svg.brand{width:26px;height:26px}
+.hx-node.root .ni{width:56px;height:56px;border-radius:17px;background:linear-gradient(180deg,#fff,#d4d7e0);color:#0b0b10;
+  box-shadow:0 1px 0 #fff inset,0 0 0 6px #ffffff10,0 0 40px #9fb4ff40,0 18px 40px -10px #000}
+.hx-node.root .ni svg{width:26px;height:26px}
+.hx-node:hover .ni{transform:scale(1.12)}
+.hx-node .nl{font-size:11.5px;font-weight:560;color:#d6d7de;white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis;
+  padding:2px 8px;border-radius:999px;background:#0b0c10b8;border:1px solid #ffffff12;backdrop-filter:blur(6px)}
+.hx-node .nt{font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:#8a8b96;margin-top:-4px}
+.hx-chrome{position:absolute;left:18px;right:18px;top:16px;display:flex;align-items:center;justify-content:space-between;pointer-events:none}
+.hx-chrome .t{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:650;color:#e8e8ee}
+.hx-chrome .t small{font-weight:450;color:#8a8b96}
+.hx-lights{display:flex;gap:7px}
+.hx-lights i{width:11px;height:11px;border-radius:50%;background:#ff5f57}
+.hx-lights i:nth-child(2){background:#febc2e}.hx-lights i:nth-child(3){background:#28c840}
+.hx-legend{display:flex;gap:6px;pointer-events:auto}
+.hx-legend span{font-size:11px;color:#a4a5b0;padding:3px 9px;border-radius:999px;background:#ffffff08;border:1px solid #ffffff10}
+.hx-search{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);width:min(680px,calc(100% - 40px));display:flex;align-items:center;gap:10px;
+  height:56px;padding:0 8px 0 20px;border-radius:999px;background:linear-gradient(180deg,#1b1c24d9,#101117e6);border:1px solid #ffffff24;
+  box-shadow:0 1px 0 #ffffff1f inset,0 30px 60px -20px #000,0 0 0 1px #000;backdrop-filter:blur(24px) saturate(1.6);transition:box-shadow .3s,border-color .3s}
+.hx-search:focus-within{border-color:#ffffff45;box-shadow:0 1px 0 #ffffff2a inset,0 0 0 5px #ffffff0d,0 30px 70px -20px #000}
+.hx-search>svg{width:19px;height:19px;color:#8e8e98;flex:none}
+.hx-search input{flex:1;min-width:0;background:none;border:0;outline:0;color:#fff;font:500 16px var(--sf);letter-spacing:-.01em}
+.hx-search input::placeholder{color:#7d7e8a}
+.hx-search kbd{font:600 11px var(--sf);color:#8e8e98;padding:3px 7px;border-radius:6px;border:1px solid #ffffff1a;background:#ffffff08}
+.hx-search .go{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;border:0;cursor:pointer;color:#0b0b10;
+  background:linear-gradient(180deg,#fff,#d9dbe2);box-shadow:0 1px 0 #fff inset,0 6px 18px -4px #ffffff55;transition:transform .3s var(--ease-out)}
+.hx-search .go:hover{transform:scale(1.07)}
+.hx-search .go svg{width:18px;height:18px}
+.hx-hint{position:absolute;left:0;right:0;bottom:84px;text-align:center;font-size:12px;color:#7d7e8a;pointer-events:none}
+
+/* KPI column */
+.hx-side{display:flex;flex-direction:column;gap:14px;min-width:0}
+.hx-kpis{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hx-kpi{padding:15px 16px!important;border-radius:var(--r-md)!important;display:flex;flex-direction:column;gap:3px;cursor:pointer;min-width:0}
+.hx-kpi .ki{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;margin-bottom:8px;color:var(--kc,#fff);background:color-mix(in srgb,var(--kc,#fff) 14%,transparent);border:1px solid color-mix(in srgb,var(--kc,#fff) 25%,transparent)}
+.hx-kpi .ki svg{width:15px;height:15px}
+.hx-kpi b{font-size:26px;font-weight:720;letter-spacing:-.03em;color:#fff;line-height:1.05}
+.hx-kpi small{font-size:12px;color:#8e8e98}
+.hx-feed{flex:1;padding:16px 8px 8px!important;border-radius:var(--r-md)!important;display:flex;flex-direction:column;min-height:0}
+.hx-h{display:flex;align-items:center;justify-content:space-between;padding:0 10px 10px;font-size:13px;font-weight:650;color:#e8e8ee}
+.hx-h small{font-weight:450;color:#7d7e8a;font-size:12px}
+.hx-h .lnk{font-size:12px;font-weight:550;color:#9fb4ff;cursor:pointer}
+.hx-row{display:flex;align-items:center;gap:11px;padding:8px 10px;border-radius:11px;cursor:pointer;min-width:0;transition:background .2s}
+.hx-row:hover{background:#ffffff0a}
+.hx-row .ri{width:32px;height:32px;border-radius:10px;flex:none;display:grid;place-items:center;overflow:hidden;background:#ffffff0a;border:1px solid #ffffff12;color:var(--rc,#fff)}
+.hx-row .ri svg{width:16px;height:16px}.hx-row .ri svg.brand{width:32px;height:32px}
+.hx-row .ri img{width:100%;height:100%;object-fit:cover}
+.hx-row .rt{min-width:0;flex:1}
+.hx-row .rt b{display:block;font-size:13px;font-weight:600;color:#ececf1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hx-row .rt small{display:block;font-size:11.5px;color:#7d7e8a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hx-row .dot{width:7px;height:7px;border-radius:50%;flex:none}
+.hx-empty{padding:18px 12px;color:#7d7e8a;font-size:12.5px;line-height:1.5}
+
+/* entity palette */
+.hx-sec{display:flex;align-items:baseline;justify-content:space-between;margin:6px 2px -6px}
+.hx-sec h2{font-size:21px;font-weight:720;letter-spacing:-.026em;margin:0;color:#f3f3f6}
+.hx-sec h2 small{font-size:13px;font-weight:450;color:#7d7e8a;margin-left:10px;letter-spacing:0}
+.hx-ents{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.hx-ent{padding:14px!important;border-radius:var(--r-md)!important;cursor:pointer;display:flex;flex-direction:column;gap:10px;min-width:0;position:relative;overflow:hidden}
+.hx-ent::after{content:"";position:absolute;inset:auto -30% -60% auto;width:120px;height:120px;border-radius:50%;background:var(--ec);opacity:.07;filter:blur(30px);transition:opacity .4s}
+.hx-ent:hover{transform:translateY(-3px)}
+.hx-ent:hover::after{opacity:.18}
+.hx-ent .ei{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;color:var(--ec);
+  background:color-mix(in srgb,var(--ec) 13%,#0c0c10);border:1px solid color-mix(in srgb,var(--ec) 28%,transparent);box-shadow:0 1px 0 #ffffff14 inset}
+.hx-ent .ei svg{width:18px;height:18px}.hx-ent .ei svg.brand{width:36px;height:36px}
+.hx-ent b{font-size:13.5px;font-weight:640;color:#f1f1f5;letter-spacing:-.01em}
+.hx-ent small{font-size:11.5px;color:#7d7e8a;margin-top:-6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* app icons */
+.hx-apps{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:12px}
+.hx-app{display:flex;flex-direction:column;align-items:center;gap:9px;padding:16px 6px 14px!important;border-radius:var(--r-md)!important;cursor:pointer;text-align:center;min-width:0}
+.hx-app:hover{transform:translateY(-3px)}
+.hx-app .ai{width:54px;height:54px;border-radius:15px;display:grid;place-items:center;color:var(--ac,#fff);overflow:hidden;
+  background:linear-gradient(180deg,#26272f,#141519);border:1px solid #ffffff1c;box-shadow:0 1px 0 #ffffff24 inset,0 12px 24px -10px #000}
+.hx-app .ai svg{width:26px;height:26px}.hx-app .ai svg.brand{width:54px;height:54px}
+.hx-app b{font-size:12.5px;font-weight:600;color:#ececf1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.hx-app small{font-size:11px;color:#7d7e8a;margin-top:-6px}
+
+/* lower row */
+.hx-low{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.hx-low>.card{padding:16px 8px 10px!important;border-radius:var(--r-md)!important}
+.hx-new{display:flex;gap:12px;padding:9px 10px;border-radius:11px;align-items:flex-start}
+.hx-new .n{flex:none;width:22px;height:22px;border-radius:7px;display:grid;place-items:center;font-size:11px;font-weight:700;color:#0b0b10;background:linear-gradient(180deg,#fff,#cfd2db)}
+.hx-new p{margin:0;font-size:12.5px;line-height:1.5;color:#b3b4bf}
+
+@media (max-width:1280px){.hx-main{grid-template-columns:1fr}.hx-ents{grid-template-columns:repeat(4,minmax(0,1fr))}.hx-apps{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:900px){.hx-low{grid-template-columns:1fr}.hx-top{flex-direction:column;align-items:flex-start}}
+
+/* ══ 4.8: status island, dark Liquid Glass ═════════════════════════════ */
+#island{height:38px!important;padding:0 8px 0 6px!important;gap:11px!important;isolation:isolate;overflow:visible;
+  background:radial-gradient(120% 140% at 50% -30%,#ffffff1f 0%,#ffffff00 55%),linear-gradient(180deg,#2a2e3a8c,#12141bb3)!important;
+  border:1px solid #ffffff2b!important;color:#d7d9e2!important;
+  backdrop-filter:blur(24px) saturate(1.9) brightness(1.08)!important;-webkit-backdrop-filter:blur(24px) saturate(1.9) brightness(1.08)!important;
+  box-shadow:inset 0 1px 1px #ffffff73,inset 0 -1px 1px #ffffff1f,inset 1px 0 1px #ffffff14,inset -1px 0 1px #ffffff14,
+    inset 0 0 14px #ffffff0f,0 0 0 .5px #000000b3,0 10px 28px -8px #000d,0 2px 6px #0008!important;
+  transition:box-shadow .4s,background .4s,transform .45s cubic-bezier(.16,1,.3,1),min-width .5s cubic-bezier(.2,.9,.2,1)!important}
+#island>*{position:relative;z-index:2}
+/* the glass edge: brighter where the light hits (top-left and bottom-right), like thick glass */
+#island:not(.run)::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;pointer-events:none;z-index:1;
+  background:linear-gradient(160deg,#ffffffb3 0%,#ffffff26 22%,#ffffff00 45%,#ffffff00 60%,#ffffff2e 82%,#ffffff8c 100%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+/* specular highlight across the top, and a slow sheen */
+#island::after{content:""!important;position:absolute!important;inset:2px 10px auto!important;height:46%!important;border-radius:999px 999px 60% 60%/999px 999px 100% 100%!important;
+  pointer-events:none;z-index:1;opacity:1;
+  background:linear-gradient(180deg,#ffffff2e,#ffffff05)!important}
+#island .sheen{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:1}
+#island .sheen::before{content:"";position:absolute;top:-50%;bottom:-50%;width:38%;left:-45%;transform:skewX(-22deg);
+  background:linear-gradient(90deg,#ffffff00,#ffffff1c,#ffffff00);animation:islsheen 7s cubic-bezier(.45,0,.2,1) infinite}
+@keyframes islsheen{0%,62%{left:-45%}100%{left:120%}}
+#island:hover{transform:translateY(-1px) scale(1.015);box-shadow:inset 0 1px 1px #ffffff8c,inset 0 -1px 1px #ffffff26,inset 0 0 18px #ffffff14,0 0 0 .5px #000000b3,0 14px 34px -8px #000e,0 0 24px -6px #9fb4ff33!important}
+/* inner glass tiles */
+#island .badge{height:26px;padding:0 11px!important;border-radius:999px!important;color:#fff!important;font-weight:700;letter-spacing:.09em;
+  background:linear-gradient(180deg,#ffffff2b,#ffffff0d)!important;border:1px solid #ffffff38!important;
+  box-shadow:inset 0 1px 1px #ffffff66,inset 0 -1px 1px #ffffff14,0 2px 6px #0007!important;backdrop-filter:blur(10px)}
+#island .badge i{background:#c9cbd4;box-shadow:0 0 6px #ffffff80}
+#island .badge.run{background:linear-gradient(180deg,#30d15840,#30d15814)!important;border-color:#30d15866!important}
+#island .badge.run i{background:#30d158;box-shadow:0 0 10px #30d158}
+#island #jobText{color:#eceef4;font-weight:520;text-shadow:0 1px 2px #0009}
+#island #jobTime{color:#ffffff99!important;font-weight:550}
+#island .bar{background:#ffffff1a!important;box-shadow:inset 0 1px 1px #0006}
+#island .isl-stop{width:26px!important;height:26px!important;background:linear-gradient(180deg,#ff453a55,#ff453a26)!important;color:#fff!important;
+  border:1px solid #ff6b6370!important;box-shadow:inset 0 1px 1px #ffffff55,0 2px 6px #0007}
+#island.run{border-color:#ffffff40!important;box-shadow:inset 0 1px 1px #ffffff80,inset 0 -1px 1px #ffffff1f,inset 0 0 16px #ffffff14,0 0 0 .5px #000000b3,0 0 0 5px #ffffff0a,0 12px 34px -8px #000e!important}
+#island.done{animation:isldone .9s cubic-bezier(.16,1,.3,1)}
+@keyframes isldone{30%{box-shadow:inset 0 1px 1px #ffffffa0,inset 0 0 22px #30d15840,0 0 0 6px #30d1581f,0 12px 34px -8px #000e}}
 </style>
 </head>
 <body>
@@ -1262,6 +1443,7 @@ hr,.hr{border-color:#ffffff0f}
         <span class="bar" id="jobBar"><i></i></span>
         <span id="jobTime">0.0s</span>
         <button class="isl-stop" onclick="stop()" title="Stop the search"></button>
+        <span class="sheen"></span>
       </div>
     </div>
     <div class="tb-r">
@@ -2901,6 +3083,8 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "A new Home, built like an investigation dashboard: a live canvas that shows how a lead fans out (or your own session's link graph once you search), your activity and cases at a glance, and every kind of entity one click away.",
+      "A refined look across the app, inspired by Apple's design: system type, rounder cards and pill buttons, frosted pop-ups and larger, crisper titles. Same layout and same black glass.",
       "Platforms now covers 28 sites. New: Instagram, X (Twitter), Snapchat, Reddit, Pinterest, Telegram, Bluesky, Mastodon, Linktree, YouTube, Twitch, Kick, Spotify, Chess.com, Lichess, Duolingo, GitHub, GitLab, Hacker News, DEV and Keybase, each with everything it shows the public: follower counts, join dates, last activity, ratings, linked accounts, old names and more.",
       "Chess.com: every rating with its best, win/loss/draw records, puzzles, Puzzle Rush, clubs, tournaments, join date, last online and the months they played.",
       "Instagram and Facebook show a phone number or email when the account publishes it itself (a business contact button or a page's public contact info).",
@@ -3691,6 +3875,185 @@ function pfBreaches(d) {
 { const _rr = renderResult;
   renderResult = function (r) { const html = _rr(r), d = r.data || {};
     return Array.isArray(d.breaches) && d.found !== false ? html + pfBreaches(d) : html; }; }
+
+
+/* ══ 4.8: Home, the command center ═════════════════════════════════════ */
+const HX_ENTS = [
+  ["user", "Username", "28 platforms + 18k sites", "m/username", "#ffffff"],
+  ["mail", "Email", "accounts, breaches", "m/email", "#9fb4ff"],
+  ["phone", "Phone", "carrier, messengers", "m/phone", "#30d158"],
+  ["globe", "Domain", "WHOIS, DNS, subdomains", "m/domain", "#64d2ff"],
+  ["pin", "IP address", "geo, ASN, reverse DNS", "m/ip", "#ff9f0a"],
+  ["layers", "Social profile", "Instagram, X, TikTok…", "m/platforms", "#bf5af2"],
+  ["shield", "Breach", "known data breaches", "breaches", "#ff453a"],
+  ["discord", "Discord ID", "created, badges", "m/discord", "#7d87ff"],
+  ["minecraft", "Minecraft", "skins, name history", "m/minecraft", "#5fd068"],
+  ["coin", "Crypto wallet", "balance, transactions", "m/crypto", "#ffd60a"],
+  ["building", "Company", "registry, officers", "m/company", "#ac8e68"],
+  ["plane", "Aircraft", "registration, owner", "m/aircraft", "#5ac8fa"]];
+const HX_APPS = ["platforms", "username", "breaches", "email", "domain", "ip", "minecraft", "discord"];
+const hxGreet = () => { const h = new Date().getHours(); return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; };
+const hxGo = r => go(r);
+function hxIcon(k, fb) { return BRAND[k] || P[k] ? ic(k) : ic(fb || "search"); }
+
+pHome = function (pg) {
+  const i = S.info || {}, sites = (i.sherlock || 0) + (i.maigret || 0) + (i.consensus || 0);
+  const cases = S.cases?.cases || [], open = cases.filter(c => c.status !== "closed").length;
+  pg.className = "page hx";
+  pg.innerHTML = `
+  <div class="hx-top">
+    <div><div class="hx-eyebrow"><i></i>Command center · ${esc(new Date().toLocaleDateString("en-GB", {weekday: "long", day: "numeric", month: "long"}))}</div>
+      <h1 class="hx-title">${hxGreet()}.<br><span>What are we looking into?</span></h1></div>
+    <div class="hx-pills"><span class="hx-pill">${ic("radar")}<b>${fmt(sites)}</b> sites indexed</span><span class="hx-pill">${ic("grid")}<b>${fmt(i.modules?.length || 0)}</b> modules</span><span class="hx-pill">${ic("shield")}Local · <b>private</b></span></div></div>
+
+  <div class="hx-main">
+    <div class="card hx-canvas" id="hxCanvas"><canvas id="hxCv"></canvas><div class="hx-nodes" id="hxNodes"></div>
+      <div class="hx-chrome"><div class="t"><span class="hx-lights"><i></i><i></i><i></i></span>Investigation canvas <small id="hxMode"></small></div>
+        <div class="hx-legend" id="hxLegend"></div></div>
+      <div class="hx-search">${ic("search")}<input id="homeQ" autocomplete="off" spellcheck="false" placeholder="Username, email, domain, IP, phone, Discord ID, server…" onkeydown="if(event.key==='Enter')homeGo()"><kbd>↵</kbd>
+        <button class="go" onclick="homeGo()" title="Investigate">${ic("arrow")}</button></div></div>
+    <div class="hx-side">
+      <div class="hx-kpis">
+        ${[["list", fmt(S.recent.length), "results this session", "#9fb4ff", "graph"], ["folder", fmt(open), open === 1 ? "open case" : "open cases", "#bf5af2", "cases"],
+           ["layers", "28", "social platforms", "#30d158", "m/platforms"], ["book", fmt(i.tools || 0), "tools in library", "#ff9f0a", "library"]]
+          .map(k => `<div class="card hx-kpi" style="--kc:${k[3]}" onclick="hxGo('${k[4]}')"><div class="ki">${ic(k[0])}</div><b>${k[1]}</b><small>${k[2]}</small></div>`).join("")}</div>
+      <div class="card hx-feed"><div class="hx-h">Activity<small>this session</small></div><div id="hxFeed"></div></div></div></div>
+
+  <div class="hx-sec"><h2>Entities<small>pick what you have, ReconX takes it from there</small></h2><button class="btn ghost sm" onclick="go('discover')">All modules ${ic("arrow")}</button></div>
+  <div class="hx-ents">${HX_ENTS.map(e => `<div class="card hx-ent glowcard" style="--ec:${e[4]}" onclick="hxGo('${e[3]}')"><div class="ei">${hxIcon(e[0])}</div><b>${e[1]}</b><small>${e[2]}</small></div>`).join("")}</div>
+
+  <div class="hx-sec"><h2>Favourites<small>the modules you reach for most</small></h2></div>
+  <div class="hx-apps">${HX_APPS.map(k => { const m = M(k), mi = modInfo(k) || {name: k};
+      return `<div class="card hx-app glowcard" style="--ac:${m.c}" onclick="hxGo('${k === "breaches" ? "breaches" : "m/" + k}')"><div class="ai">${ic(m.i)}</div><b>${esc(mi.name)}</b><small>${esc(m.cat || "")}</small></div>`; }).join("")}</div>
+
+  <div class="hx-low">
+    <div class="card"><div class="hx-h">Cases<span class="lnk" onclick="newCaseModal()">New case</span></div><div id="hxCases"></div></div>
+    <div class="card"><div class="hx-h">What's new<span class="lnk" onclick="changelog()">Changelog</span></div><div id="hxNew"></div></div></div>`;
+  hxFeed(); hxCases(); hxNews(); hxStart();
+  // the old home started a slideshow; make sure nothing of it is left running
+  clearInterval(heroTimer);
+};
+function hxFeed() {
+  const el = $("#hxFeed"); if (!el) return;
+  const items = S.recent.slice(-6).reverse();
+  el.innerHTML = items.length ? items.map(r => `<div class="hx-row" onclick="showRecent(${r.index})"><div class="ri" style="--rc:${M(r.type).c}">${r.avatar ? `<img src="${r.avatar}">` : ic(M(r.type).i)}</div>
+      <div class="rt"><b>${esc(r.target)}</b><small>${esc(r.title)} · ${hitText(r)}</small></div><span class="dot" style="background:${r.hits ? "#30d158" : "#3a3a44"}"></span></div>`).join("")
+    : `<div class="hx-empty">Nothing searched yet. Every lookup lands here and on the canvas, linked to where it came from.</div>
+       <div class="hx-h" style="padding-top:6px">Try one</div>
+       ${[["user", "torvalds", "username"], ["globe", "github.com", "domain"], ["pin", "8.8.8.8", "IP address"], ["mail", "support@github.com", "email"]].map(x =>
+         `<div class="hx-row" onclick="$('#homeQ').value='${x[1]}';homeGo()"><div class="ri">${ic(x[0])}</div><div class="rt"><b>${x[1]}</b><small>${x[2]}</small></div>${ic("arrow").replace("<svg", '<svg style="width:14px;height:14px;opacity:.5"')}</div>`).join("")}`;
+}
+function hxCases() {
+  const el = $("#hxCases"); if (!el) return;
+  const cs = (S.cases?.cases || []).slice().sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 5);
+  el.innerHTML = cs.length ? cs.map(c => `<div class="hx-row" onclick="go('case/${c.slug}')"><div class="ri" style="--rc:${STAT[c.status]?.c || "#e4e4ea"}">${ic(STAT[c.status]?.i || "folder")}</div>
+      <div class="rt"><b>${esc(c.name)}</b><small>${esc(STAT[c.status]?.n || c.status)} · ${c.searches} searches · ${ago(c.updated)}</small></div><span class="dot" style="background:${STAT[c.status]?.c || "#e4e4ea"}"></span></div>`).join("")
+    : `<div class="hx-empty">No cases yet. A case keeps every search, note and lead for one investigation together.</div>`;
+}
+function hxNews() {
+  const el = $("#hxNew"); if (!el) return;
+  const items = ["A new Home: a live investigation canvas, your session at a glance, and every entity one click away.",
+    "Platforms covers 28 sites, from Instagram and X to Chess.com and GitHub, each with a Breaches card.",
+    "An iPhone-style glass status island with the time, signal, Wi-Fi and battery."];
+  el.innerHTML = items.map((t, k) => `<div class="hx-new"><span class="n">${k + 1}</span><p>${esc(t)}</p></div>`).join("");
+}
+// The canvas: the session's real link graph when there is one; otherwise how one lead fans out.
+async function hxStart() {
+  let g = null;
+  try { if (S.recent.length) g = await api("graph"); } catch {}
+  const box = $("#hxCanvas"); if (!box) return;
+  const TI = {username:"user", email:"mail", domain:"globe", ip:"pin", url:"link", phone:"phone", profile:"user", person:"user", name:"user", image:"image",
+    crypto:"coin", org:"building", place:"pin", discord:"discord", minecraft:"minecraft", server:"server", breach:"shield", group:"layers"};
+  let nodes, edges, live = false;
+  if (g && g.nodes && g.nodes.length > 1) {
+    live = true;
+    const deg = {}; g.edges.forEach(e => { deg[e.from] = (deg[e.from] || 0) + 1; deg[e.to] = (deg[e.to] || 0) + 1; });
+    const pick = g.nodes.slice().sort((a, b) => (deg[b.id] || 0) - (deg[a.id] || 0)).slice(0, 14);
+    const ids = new Set(pick.map(n => n.id));
+    nodes = pick.map((n, k) => ({id: n.id, t: n.type, l: n.label || n.id, i: TI[n.type] || "search", root: k === 0, url: n.url}));
+    edges = g.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => [e.from, e.to]);
+  } else {
+    nodes = [{id: "t", t: "target", l: "your target", i: "radar", root: true},
+      {id: "u", t: "username", l: "@handle", i: "user"}, {id: "e", t: "email", l: "name@mail.com", i: "mail"}, {id: "d", t: "domain", l: "site.com", i: "globe"},
+      {id: "p", t: "phone", l: "+1 555 0100", i: "phone"}, {id: "ig", t: "profile", l: "Instagram", i: "instagram"}, {id: "dc", t: "profile", l: "Discord", i: "discord"},
+      {id: "gh", t: "profile", l: "GitHub", i: "github"}, {id: "b", t: "breach", l: "3 breaches", i: "shield"}, {id: "ip", t: "ip", l: "203.0.113.7", i: "pin"},
+      {id: "loc", t: "place", l: "Stockholm", i: "pin"}, {id: "mc", t: "minecraft", l: "Minecraft", i: "minecraft"}];
+    edges = [["t","u"],["t","e"],["t","d"],["t","p"],["u","ig"],["u","dc"],["u","gh"],["p","mc"],["e","b"],["e","gh"],["d","ip"],["ip","loc"]];
+    const POS = {t:[0,0], u:[-.5,-.44], e:[.5,-.44], p:[-.5,.52], d:[.5,.52], ig:[-1,-.95], dc:[-1,.02], gh:[0,-1], mc:[-.98,.98], b:[1,-.95], ip:[1,.06], loc:[.98,.98]};
+    nodes.forEach(n => { n.pos = POS[n.id]; });
+  }
+  $("#hxMode").textContent = live ? "· this session" : "· how one lead fans out";
+  const types = [...new Set(nodes.map(n => n.t))].slice(0, 4);
+  $("#hxLegend").innerHTML = types.map(t => `<span>${esc(t)}</span>`).join("");
+  // layout: root in the middle, its neighbours on a ring, the rest on an outer ring near their parent
+  const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+  const root = nodes.find(n => n.root) || nodes[0];
+  const nb = id => edges.filter(e => e[0] === id || e[1] === id).map(e => e[0] === id ? e[1] : e[0]);
+  const ring1 = nb(root.id).map(id => byId[id]).filter(Boolean);
+  ring1.forEach((n, k) => { n.ring = 1; n.a = -Math.PI * .75 + (k / Math.max(1, ring1.length)) * Math.PI * 2; });
+  const rest = nodes.filter(n => n !== root && !n.ring);
+  rest.forEach(n => { const par = nb(n.id).map(id => byId[id]).find(x => x && x.ring === 1); n.ring = 2; n.pa = par ? par.a : 9; });
+  rest.sort((a, b) => a.pa - b.pa);
+  const off = ring1.length ? Math.PI / ring1.length : 0;
+  rest.forEach((n, k) => { n.a = -Math.PI / 2 + off * .5 + (k / Math.max(1, rest.length)) * Math.PI * 2; });
+  root.ring = 0; root.a = 0;
+  nodes.forEach((n, k) => { n.ph = k * 1.7; n.x = 0; n.y = 0; });
+  const holder = $("#hxNodes");
+  holder.innerHTML = nodes.map(n => `<div class="hx-node${n.root ? " root" : ""}" data-id="${esc(n.id)}"><div class="ni">${hxIcon(n.i, "search")}</div><span class="nl">${esc(n.l)}</span>${n.root ? "" : `<span class="nt">${esc(n.t)}</span>`}</div>`).join("");
+  $$(".hx-node", holder).forEach(el => { const n = byId[el.dataset.id]; n.el = el;
+    el.onclick = () => { if (live) go("graph"); else { const m = {username:"m/username", email:"m/email", domain:"m/domain", phone:"m/phone", ip:"m/ip", place:"m/ip", breach:"breaches", profile:"m/platforms", minecraft:"m/minecraft", target:"discover"}[n.t]; if (m) go(m); } }; });
+  const E = edges.map(e => [byId[e[0]], byId[e[1]]]).filter(e => e[0] && e[1]);
+  const pk = E.map((e, k) => ({e, t: (k * .37) % 1, s: .0016 + (k % 4) * .0005}));
+  const cv = $("#hxCv"), ctx = cv.getContext("2d"); let W = 0, H = 0, dpr = 1, mx = 0, my = 0;
+  const fit = () => { dpr = Math.min(2, devicePixelRatio || 1); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; };
+  fit(); const ro = new ResizeObserver(fit); ro.observe(cv);
+  box.onmousemove = ev => { const r = box.getBoundingClientRect(); mx = (ev.clientX - r.left) / r.width - .5; my = (ev.clientY - r.top) / r.height - .5; };
+  box.onmouseleave = () => { mx = my = 0; };
+  const t0 = performance.now(), reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const frame = now => {
+    if (!document.body.contains(cv)) { ro.disconnect(); return; }
+    if (W < 200 || H < 260) { heroRAF = requestAnimationFrame(frame); return; }
+    const top = 70, bot = H - 150, t = Math.max(0, now - t0) / 1000, cx = W / 2 - mx * 18, cy = (top + bot) / 2 - my * 10;
+    const RY = (bot - top) / 2 - 26, RX = Math.min(W / 2 - 92, RY * 2.4), spin = reduce ? 0 : t * .03;
+    const intro = Math.max(0.001, Math.min(1, (now - t0) / 900)), ease = 1 - Math.pow(1 - intro, 3);
+    for (const n of nodes) {
+      const f = (n.ring === 0 ? 0 : n.ring === 1 ? .5 : 1) * ease, fy2 = n.ring === 1 ? 1.15 : 1, a = n.a + spin * (n.ring === 2 ? .6 : 1);
+      const fx = reduce ? 0 : Math.sin(t * .8 + n.ph) * 4, fy = reduce ? 0 : Math.cos(t * .7 + n.ph) * 4;
+      if (n.pos) { n.x = cx + n.pos[0] * RX * ease + fx; n.y = cy + n.pos[1] * RY * ease + fy; }
+      else { n.x = cx + Math.cos(a) * RX * f + fx; n.y = cy + Math.sin(a) * RY * f * fy2 + fy; }
+      if (n.el) { n.el.style.transform = `translate(${n.x}px,${n.y}px) translate(-50%,-${n.root ? 28 : 20}px)`; n.el.style.opacity = ease; }
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    // halo rings
+    ctx.strokeStyle = "#ffffff0d"; ctx.lineWidth = 1;
+    for (const [f, g] of [[.5, 1.15], [1, 1]]) { ctx.beginPath(); ctx.ellipse(cx, cy, RX * f * ease, RY * f * g * ease, 0, 0, Math.PI * 2); ctx.stroke(); }
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, RY * .9); glow.addColorStop(0, "#9fb4ff24"); glow.addColorStop(1, "#9fb4ff00");
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, RY * .9, 0, Math.PI * 2); ctx.fill();
+    // links: soft curves
+    for (const [a, b] of E) {
+      const g2 = ctx.createLinearGradient(a.x, a.y, b.x, b.y); g2.addColorStop(0, "#ffffff40"); g2.addColorStop(1, "#ffffff14");
+      ctx.strokeStyle = g2; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(a.x, a.y);
+      const qx = (a.x + b.x) / 2 + (b.y - a.y) * .08, qy = (a.y + b.y) / 2 - (b.x - a.x) * .08; ctx.quadraticCurveTo(qx, qy, b.x, b.y); ctx.stroke();
+    }
+    // packets travelling outward along the links
+    if (!reduce) for (const p of pk) {
+      p.t = (p.t + p.s) % 1; const [a, b] = p.e, u = p.t;
+      const qx = (a.x + b.x) / 2 + (b.y - a.y) * .08, qy = (a.y + b.y) / 2 - (b.x - a.x) * .08;
+      const x = (1 - u) * (1 - u) * a.x + 2 * (1 - u) * u * qx + u * u * b.x, y = (1 - u) * (1 - u) * a.y + 2 * (1 - u) * u * qy + u * u * b.y;
+      const al = Math.sin(u * Math.PI);
+      ctx.fillStyle = `rgba(190,205,255,${.85 * al})`; ctx.beginPath(); ctx.arc(x, y, 2.1, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(160,180,255,${.18 * al})`; ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill();
+    }
+    // a slow radar sweep from the root
+    if (!reduce) { const sa = t * .6; const sg = ctx.createConicGradient ? ctx.createConicGradient(sa, cx, cy) : null;
+      if (sg) { sg.addColorStop(0, "#9fb4ff1c"); sg.addColorStop(.08, "#9fb4ff00"); sg.addColorStop(1, "#9fb4ff00");
+        ctx.save(); ctx.scale(1, 1); ctx.fillStyle = sg; ctx.beginPath(); ctx.ellipse(cx, cy, RX * ease, RY * ease, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore(); } }
+    heroRAF = requestAnimationFrame(frame);
+  };
+  cancelAnimationFrame(heroRAF); heroRAF = requestAnimationFrame(frame);
+}
+// keep Home's feed in step with new results
+{ const _sl = sideList; sideList = function () { _sl(); if (S.route === "home") { hxFeed(); hxCases(); } }; }
 
 </script>
 </body>
