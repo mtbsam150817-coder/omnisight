@@ -972,24 +972,26 @@ static void frame_wait() {
 static bool button_down() { return GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000; }
 
 // Hand the drag to Windows' own move loop, the one a normal title bar uses: it is as smooth as
-// moving any window, and snapping works. True when the window follows the mouse.
+// moving any window, and snapping works. Whether that works on this computer is learnt on the
+// first drag and remembered, so later drags start at once, with no waiting to find out.
+static std::atomic<int> g_native{0};   // 0 not known yet, 1 Windows moves it, -1 ReconX moves it
 static bool native_move(HWND w, POINT p0) {
+    if (g_native < 0) return false;
     RECT a;
     GetWindowRect(w, &a);
     PostMessageW(w, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, MAKELPARAM(p0.x, p0.y));
-    for (int i = 0; i < 400; i++) {   // up to two seconds to see what happens
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    if (g_native > 0) return true;
+    int still = 0;
+    for (int i = 0; i < 2000; i++) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
         RECT b;
         GetWindowRect(w, &b);
-        if (b.left != a.left || b.top != a.top) return true;   // it moves by itself
-        if (!button_down()) return true;                       // a click, not a drag
+        if (b.left != a.left || b.top != a.top) { g_native = 1; return true; }   // it moves by itself
+        if (!button_down()) return true;                                         // a click, not a drag: decide next time
         POINT p;
         GetCursorPos(&p);
-        if (std::abs(p.x - p0.x) + std::abs(p.y - p0.y) > 14) {   // the mouse went: give the window a moment to follow
-            std::this_thread::sleep_for(std::chrono::milliseconds(70));
-            GetWindowRect(w, &b);
-            return b.left != a.left || b.top != a.top;
-        }
+        // the mouse is moving and the window has stayed put for a couple of frames: Windows did not take it
+        if (std::abs(p.x - p0.x) + std::abs(p.y - p0.y) > 6 && ++still >= 16) { g_native = -1; return false; }
     }
     return false;
 }
@@ -1023,19 +1025,30 @@ void follow_mouse(HWND w, const std::string& edge) {
             g_moving = false;
             return;
         }
-        // Our own loop: move once per screen frame, without waiting for the window to answer.
+        // Our own loop: move once per screen frame, without waiting for the window to answer. If
+        // the mouse got ahead while we found out which way works, the window glides to it over a
+        // few frames instead of jumping.
         RECT r0;
         GetWindowRect(w, &r0);
         POINT last{-99999, -99999};
+        double cx = r0.left, cy = r0.top;
         while (button_down()) {
             POINT p;
             GetCursorPos(&p);
-            if (p.x != last.x || p.y != last.y) {
+            int dx = p.x - p0.x, dy = p.y - p0.y;
+            if (edge.empty()) {
+                double tx = r0.left + dx, ty = r0.top + dy, gap = std::abs(tx - cx) + std::abs(ty - cy);
+                if (gap > 0.5) {
+                    double k = gap > 24 ? .45 : 1.0;   // far behind: close most of the gap each frame
+                    cx += (tx - cx) * k;
+                    cy += (ty - cy) * k;
+                    if (std::abs(tx - cx) + std::abs(ty - cy) < 1) cx = tx, cy = ty;
+                    SetWindowPos(w, nullptr, (int)std::lround(cx), (int)std::lround(cy), 0, 0,
+                                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+                }
+            } else if (p.x != last.x || p.y != last.y) {
                 last = p;
-                int dx = p.x - p0.x, dy = p.y - p0.y;
-                if (edge.empty()) {
-                    SetWindowPos(w, nullptr, r0.left + dx, r0.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
-                } else {
+                {
                     int nw = r0.right - r0.left, nh = r0.bottom - r0.top;
                     if (edge.find('r') != std::string::npos) nw = std::max(880, nw + dx);
                     if (edge.find('b') != std::string::npos) nh = std::max(560, nh + dy);

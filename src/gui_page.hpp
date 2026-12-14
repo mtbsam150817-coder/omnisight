@@ -3486,6 +3486,7 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "No more hitch when you start dragging the window: ReconX remembers how your PC moves it best and starts the move at once.",
       "Dropdowns now match the app: a dark frosted menu with a tick on the current choice, a springy open and close, and arrow keys, Enter, Esc and type-to-jump.",
       "Dragging the window is much smoother: ReconX hands the move to Windows itself, so it glides like any other window and snaps to the screen edges.",
       "Smoother everywhere: pages and results ease in, buttons give under the click, long lists only draw what's on screen, the Home canvas rests when scrolled away, and text renders crisper.",
