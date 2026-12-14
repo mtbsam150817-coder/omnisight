@@ -9,7 +9,7 @@
 #endif
 #endif
 #ifndef OMNISIGHT_VERSION
-#define OMNISIGHT_VERSION "4.9.2"
+#define OMNISIGHT_VERSION "4.9.3"
 #endif
 
 namespace upd {
