@@ -1069,6 +1069,10 @@ body.frameless:not(.max) #top{padding-right:26px}
 .center-hero .meta .tag{transition:transform .22s var(--spring),border-color .18s,color .18s,background-color .18s}
 .center-hero .meta .tag:hover{transform:translate3d(0,-1px,0);background:#ffffff0d}
 .center-hero .meta:has(.tag)::before{content:"Try";align-self:center;color:var(--faint);font-size:12px;margin-right:2px}
+.lnk.pivbtn{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border:1px solid var(--line2);border-radius:999px;text-decoration:none!important;border-bottom:1px solid var(--line2);font-size:12.5px;transition:background-color .18s,border-color .18s,transform .22s var(--spring)}
+.lnk.pivbtn:hover{background:#ffffff0d;border-color:#ffffff40;transform:translate3d(2px,0,0)}
+.lnk.pivbtn svg{width:14px;height:14px}
+.lnk.pivbtn b{font-weight:600;font-family:var(--mono,inherit)}
 /* tool library: groups shown as tiles before anything is picked */
 .libgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;padding:6px}
 .libg{border:1px solid var(--line);border-radius:14px;padding:14px 14px 12px;cursor:pointer;background:linear-gradient(160deg,#ffffff08,transparent);
@@ -1095,6 +1099,10 @@ body.frameless:not(.max) #top{padding-right:26px}
 .gempty svg.gghost{width:300px;height:170px;animation:floaty 6s ease-in-out infinite}
 .gghost circle{transform-box:fill-box;transform-origin:center}
 @media (prefers-reduced-motion:reduce){.gghost,.gempty{animation:none}}
+
+.tile{justify-content:flex-start}                 /* titles line up across a row, whatever the length of the text under them */
+.tile .tic{flex:none}
+.live .tag{background-color:#0a0c0fd9;backdrop-filter:blur(8px)}   /* the globe lines no longer show through the pills */
 </style>
 </head>
 <body>
@@ -3327,6 +3335,16 @@ function satAsk() {
     const fix = {"Live world map": "Flights, ships, satellites, quakes and cameras, full screen", "Satellite view": "Real aerial imagery of any place, full screen"};
     for (const b of pg.querySelectorAll(".consoles .tile b")) if (fix[b.textContent]) b.nextElementSibling.textContent = fix[b.textContent];
     return r;
+  };
+}
+// Links into another ReconX module read as a button, not as a raw omnisight:// address.
+{ const _val = val;
+  val = function (f) {
+    const u = String(f.url || f.value || ""), m = /^omnisight:\/\/([a-z0-9_]+)\/?(.*)$/i.exec(u);
+    if (!m) return _val(f);
+    let t = m[2]; try { t = decodeURIComponent(t); } catch (e) {}
+    const name = (modInfo(m[1].toLowerCase()) || {}).name || m[1];
+    return `<span class="lnk pivbtn" data-url="${esc(u)}">${ic("arrow")} Run ${esc(name)}${t ? ` on <b>${esc(t)}</b>` : ""}</span>`;
   };
 }
 // Tool library: with nothing picked, show the groups as tiles instead of an empty panel.
