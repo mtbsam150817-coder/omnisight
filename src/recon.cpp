@@ -1539,6 +1539,8 @@ ResultPtr fivem(const std::string& in, const Opt&) {
 
 // Facebook shows nothing to visitors who are not signed in, so this checks the profile link
 // and hands over the searches that work in a browser.
+#include "social.inc"
+
 ResultPtr facebook(const std::string& in, const Opt&) {
     std::string t = clean_handle(unquote(in));
     if (str::starts(t, "profile.php")) t = t.substr(t.find("id=") != npos ? t.find("id=") + 3 : 0);
@@ -1552,7 +1554,14 @@ ResultPtr facebook(const std::string& in, const Opt&) {
     p.url = url;
     p.f("Profile", url, url);
     p.f(str::is_digits(t) ? "Profile ID" : "Username", t);
-    p.f("Note", "Facebook needs a signed-in browser to show profiles, so open it there.");
+    {
+        Spinner sp("facebook.com");
+        facebook_public(p, url);
+    }
+    bool pub = false;
+    for (auto& f : p.fields) pub |= f[0] != "Profile" && f[0] != "Username" && f[0] != "Profile ID";
+    p.f("Note", pub ? "Facebook shows only a page's public intro without a sign-in; personal profiles need a signed-in browser."
+                    : "Facebook needs a signed-in browser to show this profile, so open it there.");
     profile_out(res, p);
     res->pivots({{"Facebook profile", url},
                  {"Facebook people search", "https://www.facebook.com/search/people/?q=" + q(t)},
@@ -1660,16 +1669,33 @@ json tiktok_api(const std::map<std::string, std::string>& qm) {
 ResultPtr platforms(const std::string& in, const Opt& o) {
     std::string t = str::trim(unquote(in));
     size_t c = t.find(':');
+    if (c != npos && t.compare(c, 3, "://") == 0) c = npos;   // a bare URL, not "pf:"
     std::string pf = c == npos ? "" : str::lower(t.substr(0, c)), rest = c == npos ? t : str::trim(t.substr(c + 1));
-    if (pf == "discord") return discord(rest, o);
-    if (pf == "minecraft" || pf == "mc") return minecraft(rest, o);
-    if (pf == "tiktok") return tiktok(rest, o);
-    if (pf == "roblox") return roblox(rest, o);
-    if (pf == "steam") return steam(rest, o);
-    if (pf == "fivem" || pf == "cfx") return fivem(rest, o);
-    if (pf == "facebook" || pf == "fb") return facebook(rest, o);
+    struct P { std::vector<const char*> keys; const char* name; ResultPtr (*fn)(const std::string&, const Opt&); };
+    static const std::vector<P> ALL = {
+        {{"discord"}, "Discord", discord}, {{"minecraft", "mc"}, "Minecraft", minecraft}, {{"tiktok", "tt"}, "TikTok", tiktok},
+        {{"roblox"}, "Roblox", roblox}, {{"steam"}, "Steam", steam}, {{"fivem", "cfx"}, "FiveM", fivem}, {{"facebook", "fb"}, "Facebook", facebook},
+        {{"instagram", "ig", "insta"}, "Instagram", instagram}, {{"x", "twitter"}, "X", xtwitter}, {{"reddit"}, "Reddit", reddit},
+        {{"github", "gh"}, "GitHub", github}, {{"gitlab"}, "GitLab", gitlab}, {{"youtube", "yt"}, "YouTube", youtube},
+        {{"twitch"}, "Twitch", twitch}, {{"kick"}, "Kick", kick}, {{"bluesky", "bsky"}, "Bluesky", bluesky},
+        {{"mastodon", "masto"}, "Mastodon", mastodon}, {{"telegram", "tg"}, "Telegram", telegram}, {{"snapchat", "snap"}, "Snapchat", snapchat},
+        {{"pinterest"}, "Pinterest", pinterest}, {{"duolingo"}, "Duolingo", duolingo}, {{"linktree", "linktr"}, "Linktree", linktree},
+        {{"keybase"}, "Keybase", keybase}, {{"hackernews", "hn"}, "Hacker News", hackernews}, {{"dev", "devto"}, "DEV", devto},
+        {{"spotify"}, "Spotify", spotify}, {{"chess", "chesscom", "chess.com"}, "Chess.com", chesscom}, {{"lichess"}, "Lichess", lichess}};
+    for (auto& p : ALL)
+        for (auto k : p.keys)
+            if (pf == k) {
+                ResultPtr r = p.fn(rest, o);
+                if (r && r->data.is_object() && r->data.value("found", true)) {
+                    Spinner sp("breach catalogue");
+                    attach_breaches(r, p.name);
+                }
+                return r;
+            }
     auto res = std::make_shared<Result>("platforms", t);
-    res->note("Pick a platform: discord:, roblox:, minecraft:, tiktok:, steam:, fivem: or facebook: before the name, e.g. tiktok:samlamm14.", BAD);
+    std::vector<std::string> ks;
+    for (auto& p : ALL) ks.push_back(std::string(p.keys[0]) + ":");
+    res->note("Pick a platform before the name, e.g. chess:hikaru or instagram:nasa. Platforms: " + str::join(ks, " "), BAD);
     return res;
 }
 
