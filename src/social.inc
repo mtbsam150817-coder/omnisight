@@ -402,6 +402,12 @@ ResultPtr reddit(const std::string& in, const Opt&) {
         auto c = std::async(std::launch::async, [&] { return http::get_json(base + "/moderated_subreddits.json", 15, h); });
         r = http::get(base + "/about.json?raw_json=1", 15, 400'000, h);
         comm = a.get(), posts = b.get(), mods = c.get();
+        if (!r.ok() && r.status != 404) {   // www refuses some clients; old.reddit serves the same JSON
+            std::string ob = "https://old.reddit.com/user/" + q(t);
+            r = http::get(ob + "/about.json?raw_json=1", 15, 400'000, h);
+            if (r.ok() && !jo(comm, "data").is_object()) comm = http::get_json(ob + "/comments.json?limit=100&raw_json=1", 15, h);
+            if (r.ok() && !jo(posts, "data").is_object()) posts = http::get_json(ob + "/submitted.json?limit=100&raw_json=1", 15, h);
+        }
     }
     json u = jo(r.ok() ? r.js() : json(), "data");
     if (js(u, "name").empty()) {
@@ -950,7 +956,8 @@ ResultPtr snapchat(const std::string& in, const Opt&) {
     p.url = "https://www.snapchat.com/add/" + p.username;
     p.bio = js(pub, "bio");
     p.avatar_url = js(pub, "profilePictureUrl");
-    if (p.avatar_url.empty()) p.avatar_url = js(jo(ui, "bitmoji3d"), "avatarImage").empty() ? js(jo(jo(ui, "bitmoji3d"), "avatarImage"), "url") : js(jo(ui, "bitmoji3d"), "avatarImage");
+    if (p.avatar_url.empty()) p.avatar_url = js(jo(jo(ui, "bitmoji3d"), "avatarImage"), "url");
+    if (p.avatar_url.empty()) p.avatar_url = js(jo(ui, "bitmoji3d"), "avatarImage");
     if (p.avatar_url.empty()) p.avatar_url = meta_of(r.body, "og:image");
     p.f("Display name", p.name);
     p.f("Username", p.username, p.url);
@@ -983,8 +990,11 @@ ResultPtr pinterest(const std::string& in, const Opt&) {
     auto res = head("pinterest", "Pinterest profile", t, "username \xe2\x86\x92 followers, pins, boards, created, website");
     if (t.empty()) return not_found(res, "Pinterest", "pinterest", t, "Give a Pinterest username.");
     std::string data = json{{"options", {{"username", t}, {"field_set_key", "profile"}}}, {"context", json::object()}}.dump();
+    std::vector<std::pair<std::string, std::string>> h = JSONH;
+    h.push_back({"X-Requested-With", "XMLHttpRequest"});
+    h.push_back({"X-Pinterest-PWS-Handler", "www/[username].js"});
     http::Resp r;
-    { Spinner sp("pinterest.com"); r = http::get("https://www.pinterest.com/resource/UserResource/get/?source_url=%2F" + q(t) + "%2F&data=" + q(data), 15, 2'000'000, JSONH); }
+    { Spinner sp("pinterest.com"); r = http::get("https://www.pinterest.com/resource/UserResource/get/?source_url=%2F" + q(t) + "%2F&data=" + q(data), 15, 2'000'000, h); }
     json u = jo(jo(r.ok() ? r.js() : json(), "resource_response"), "data");
     if (js(u, "username").empty()) { std::string w = why_down(r, "Pinterest"); return not_found(res, "Pinterest", "pinterest", t, w.empty() ? "No Pinterest account is called " + t + "." : w); }
     Profile p{"Pinterest", "pinterest"};
@@ -1020,7 +1030,7 @@ ResultPtr duolingo(const std::string& in, const Opt&) {
     auto res = head("duolingo", "Duolingo learner", t, "username \xe2\x86\x92 real name, courses, streak, XP, joined");
     if (t.empty()) return not_found(res, "Duolingo", "duolingo", t, "Give a Duolingo username.");
     http::Resp r;
-    { Spinner sp("duolingo.com"); r = http::get("https://www.duolingo.com/2017-06-30/users?username=" + q(t) + "&fields=users", 12, 2'000'000, JSONH); }
+    { Spinner sp("duolingo.com"); r = http::get("https://www.duolingo.com/2017-06-30/users?username=" + q(t), 12, 2'000'000, JSONH); }
     json us = jo(r.ok() ? r.js() : json(), "users");
     if (!us.is_array() || us.empty()) { std::string w = why_down(r, "Duolingo"); return not_found(res, "Duolingo", "duolingo", t, w.empty() ? "No Duolingo learner is called " + t + "." : w); }
     const json& u = us[0];
