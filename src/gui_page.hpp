@@ -1528,6 +1528,79 @@ body{background:radial-gradient(1200px 700px at 12% -18%,#1c2030 0%,transparent 
 .mcap .rec{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 12px;border-radius:999px;font-size:12.5px;color:#fff;cursor:pointer;
   background:linear-gradient(180deg,#1a1b22,#121318);border:1px solid #ffffff1a;transition:border-color .2s}
 .mcap .rec:hover{border-color:#ffffff40}.mcap .rec svg{width:14px;height:14px;opacity:.8}.mcap .rec svg.brand{width:16px;height:16px;opacity:1}
+
+/* ══ 4.10: status island ═══════════════════════════════════════════════ */
+.tb-c{gap:18px!important}
+.dyn{position:relative;height:36px;width:132px;border-radius:999px;background:#000;overflow:hidden;cursor:default;flex:none;
+  box-shadow:inset 0 0 0 1px #ffffff14,inset 0 1px 0 #ffffff12,0 6px 18px -6px #000,0 0 0 1px #00000080;
+  transition:width .55s cubic-bezier(.32,1.25,.42,1),box-shadow .4s,transform .3s cubic-bezier(.32,1.4,.5,1);
+  font-family:-apple-system,"SF Pro Text",InterRX,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.dyn:active{transform:scale(.96)}
+.dy-in{position:absolute;left:0;top:0;height:100%;display:inline-flex;align-items:center;gap:10px;padding:0 13px 0 5px;white-space:nowrap}
+/* the round icon on the left, with a ring that spins while searching and fills when done */
+.dy-ic{position:relative;width:26px;height:26px;flex:none;display:grid;place-items:center}
+.dyn .dy-ring{position:absolute;inset:0;width:26px!important;height:26px!important;transform:rotate(-90deg);overflow:visible}
+.dy-ring circle{fill:none;stroke-width:2.2;stroke-linecap:round}
+.dy-ring .tr{stroke:#ffffff14}
+.dy-ring .ar{stroke:#fff;stroke-dasharray:75.4;stroke-dashoffset:75.4;transition:stroke-dashoffset .7s cubic-bezier(.3,.9,.3,1),stroke .3s}
+.dy-g{width:14px;height:14px;display:grid;place-items:center;color:#fff;transition:color .3s}
+.dyn .dy-g svg{width:15px!important;height:15px!important;display:block;stroke-width:2.4}
+.dy-g img{width:14px;height:14px;border-radius:3px}
+.dy-g .dot{width:7px;height:7px;border-radius:50%;background:#8e8e93;box-shadow:0 0 0 3px #8e8e9322}
+.dy-tx{display:flex;align-items:baseline;gap:7px;min-width:0}
+.dy-tx b{font-size:13px;font-weight:600;color:#fff;letter-spacing:-.005em;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.dy-tx small{font-size:12.5px;font-weight:500;color:#8e8e93;max-width:190px;overflow:hidden;text-overflow:ellipsis}
+.dy-tx small:empty{display:none}
+#jobTime{font-size:12.5px;font-weight:600;color:#8e8e93;font-variant-numeric:tabular-nums}
+#jobTime:empty{display:none}
+.dyn .isl-stop{display:none;width:24px;height:24px;margin-right:-8px;border-radius:50%;border:0;padding:0;cursor:pointer;place-items:center;
+  background:#ff453a;color:#fff;transition:transform .2s cubic-bezier(.32,1.4,.5,1),filter .2s}
+.dyn .isl-stop svg{width:10px!important;height:10px!important}
+.dyn .isl-stop:hover{transform:scale(1.1);filter:brightness(1.1)}
+.dy-go{display:none;width:14px;height:14px;margin-right:-6px;color:#8e8e93;transition:transform .25s cubic-bezier(.32,1.4,.5,1),color .2s}
+.dyn .dy-go svg{width:12px!important;height:12px!important;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* ready */
+.dyn[data-st=idle] .dy-tx b{color:#d1d1d6;font-weight:550}
+.dyn[data-st=idle] .dy-ring{opacity:0}
+/* searching */
+.dyn[data-st=run]{box-shadow:inset 0 0 0 1px #ffffff1f,inset 0 1px 0 #ffffff14,0 8px 24px -6px #000,0 0 0 1px #00000080,0 0 22px -4px #ffffff1f}
+.dyn[data-st=run] .dy-ring{animation:dyspin 1s linear infinite}
+.dyn[data-st=run] .dy-ring .ar{stroke-dashoffset:52;transition:none}
+.dyn[data-st=run] .isl-stop{display:grid}
+.dyn[data-st=run] #jobTime{color:#fff}
+@keyframes dyspin{to{transform:rotate(270deg)}}
+/* done: the ring fills green, the island gives a little bounce */
+.dyn[data-st=done],.dyn[data-st=err]{cursor:pointer}
+.dyn[data-st=done] .dy-ring .ar{stroke:#30d158;stroke-dashoffset:0}
+.dyn[data-st=done] .dy-g{color:#30d158}
+.dyn[data-st=err] .dy-ring .ar{stroke:#ff9f0a;stroke-dashoffset:0}
+.dyn[data-st=err] .dy-g{color:#ff9f0a}
+.dyn[data-st=done] .dy-go,.dyn[data-st=err] .dy-go{display:block}
+.dyn[data-st=done]:hover .dy-go,.dyn[data-st=err]:hover .dy-go{transform:translateX(2px);color:#fff}
+.dyn[data-st=done]:hover,.dyn[data-st=err]:hover{box-shadow:inset 0 0 0 1px #ffffff24,inset 0 1px 0 #ffffff14,0 8px 24px -6px #000,0 0 0 1px #00000080}
+.dyn.pop{animation:dypop .7s cubic-bezier(.32,1.5,.5,1)}
+.dyn.pop .dy-g{animation:dyglyph .5s cubic-bezier(.32,1.6,.5,1)}
+@keyframes dypop{0%{transform:scale(1)}35%{transform:scale(1.06);box-shadow:inset 0 0 0 1px #30d15855,0 0 0 4px #30d1581a,0 0 26px -2px #30d15840}100%{transform:scale(1)}}
+@keyframes dyglyph{from{transform:scale(.3);opacity:0}}
+.dy-tx b,.dy-tx small,#jobTime{animation:dyin .35s cubic-bezier(.2,.9,.3,1)}
+@keyframes dyin{from{opacity:0;filter:blur(3px)}}
+
+/* ══ 4.10: live activity meter (right of the island) ═══════════════════ */
+.rx-pulse{display:flex;align-items:center;gap:10px;height:32px;padding:0 13px 0 12px;border-radius:999px;cursor:pointer;user-select:none;background:#ffffff08;box-shadow:inset 0 0 0 1px #ffffff12;
+  color:#fff;font-family:-apple-system,"SF Pro Text",InterRX,system-ui,sans-serif;transition:background .2s}
+.rx-pulse:hover{background:#ffffff12}
+.pl-bars{display:flex;align-items:flex-end;gap:2px;height:16px}
+.pl-bars i{display:block;width:3px;min-height:3px;border-radius:2px;background:#ffffff1f;transition:height .6s cubic-bezier(.3,1.3,.5,1),background .4s}
+.pl-bars i.on{background:#fff}
+.pl-bars i.hot{background:#30d158}
+.rx-pulse.live .pl-bars i:last-child{background:#fff;animation:plbeat .9s ease-in-out infinite}
+@keyframes plbeat{0%,100%{height:5px}50%{height:16px}}
+.pl-n{display:flex;flex-direction:column;line-height:1;gap:2px}
+.pl-n b{font-size:13px;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.pl-n small{font-size:9.5px;font-weight:600;color:#8e8e93;letter-spacing:.04em;text-transform:uppercase}
+.rx-pulse.flash .pl-n b{animation:plflash 1s ease}
+@keyframes plflash{20%{color:#30d158}}
+@media (max-width:1180px){.rx-pulse{display:none}}
 </style>
 </head>
 <body>
@@ -1540,13 +1613,15 @@ body{background:radial-gradient(1200px 700px at 12% -18%,#1c2030 0%,transparent 
       <div class="crumb" id="crumb"></div>
     </div>
     <div class="tb-c">
-      <div class="island" id="island" title="Search status">
-        <span class="badge" id="jobBadge"><i></i><span>IDLE</span></span>
-        <span id="jobText">Ready</span>
-        <span class="bar" id="jobBar"><i></i></span>
-        <span id="jobTime">0.0s</span>
-        <button class="isl-stop" onclick="stop()" title="Stop the search"></button>
-        <span class="sheen"></span>
+      <div class="dyn" id="dyn" data-st="idle">
+        <div class="dy-in" id="dyIn">
+          <span class="dy-ic"><svg class="dy-ring" viewBox="0 0 28 28"><circle class="tr" cx="14" cy="14" r="12"/><circle class="ar" cx="14" cy="14" r="12"/></svg><span class="dy-g" id="dyGlyph"></span></span>
+          <span class="dy-tx"><b id="jobText">Ready</b><small id="dySub"></small></span>
+          <span id="jobTime"></span>
+          <button class="isl-stop" onclick="stop()" title="Stop the search"></button>
+          <span class="dy-go"><svg viewBox="0 0 12 12"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></svg></span>
+        </div>
+        <span id="jobBadge" hidden><i></i><span></span></span><span id="jobBar" hidden><i></i></span>
       </div>
     </div>
     <div class="tb-r">
@@ -2010,7 +2085,7 @@ function jobUi() {
   const b = $("#jobBadge"); b.classList.toggle("run", runn); b.lastElementChild.textContent = runn ? "LIVE" : "IDLE";
   $("#jobText").textContent = runn ? (j.status || "Searching…") : (j.id ? (j.error ? "Stopped" : "Done · " + (j.results?.length || 0) + " result" + ((j.results?.length||0) === 1 ? "" : "s")) : "Ready");
   $("#jobBar").classList.toggle("run", runn);
-  const isl = $("#island"); if (isl.classList.contains("run") && !runn) { isl.classList.remove("done"); void isl.offsetWidth; isl.classList.add("done"); }
+  const isl = $("#dyn"); if (isl.classList.contains("run") && !runn) { isl.classList.remove("done"); void isl.offsetWidth; isl.classList.add("done"); }
   isl.classList.toggle("run", runn);
   $("#jobTime").textContent = (j.elapsed || 0).toFixed(1) + "s";
   $$(".navi .dot").forEach(d => d.classList.remove("on"));
@@ -2921,9 +2996,9 @@ function setFrameless(on) { localStorage.setItem("rx_frameless", on ? "1" : "0")
 function wireWindow() {
   const tb = $("#tb");
   tb.addEventListener("pointerdown", e => {
-    if (e.button !== 0 || !document.body.classList.contains("frameless") || e.target.closest("button,.chip,.island,.tb-logo,input,a")) return;
+    if (e.button !== 0 || !document.body.classList.contains("frameless") || e.target.closest("button,.chip,.dyn,.rx-pulse,.tb-logo,input,a")) return;
     winOp("drag"); });
-  tb.addEventListener("dblclick", e => { if (document.body.classList.contains("frameless") && !e.target.closest("button,.chip,.island,input,a")) winOp("max"); });
+  tb.addEventListener("dblclick", e => { if (document.body.classList.contains("frameless") && !e.target.closest("button,.chip,.dyn,.rx-pulse,input,a")) winOp("max"); });
   $$(".wbtns button").forEach(bt => bt.onclick = () => winOp(bt.dataset.op));
   $$(".grip").forEach(g => g.addEventListener("pointerdown", e => { if (e.button === 0) winOp("resize", {edge: g.dataset.edge}); }));
   // the window can be moved to the top of the screen to maximise it: catch up when the mouse comes back
@@ -3186,6 +3261,8 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "A new status island: a black Dynamic Island that grows as a search runs, with the module's icon in a spinning ring, then turns green with the number of results. Click it to open them.",
+      "The decorative signal, Wi-Fi and battery icons are gone. In their place is a live activity meter: your searches over the last hour, and how much ReconX has found today. Click it for the activity panel.",
       "Every module's results got a new look: a header with counts, a Leads bar that turns every email, IP, domain or phone found into a one-click next search, section cards you can collapse or copy, links shown as site name and path, Yes/No pills, dates with their age, lists as chips, colour for good and bad findings, a filter and Copy as CSV.",
       "Profile-link results (like Username) show as a grid of site tiles with their icons.",
       "A new Home, built like an investigation dashboard: a live canvas that shows how a lead fans out (or your own session's link graph once you search), your activity and cases at a glance, and every kind of entity one click away.",
@@ -3636,7 +3713,7 @@ async function geFind(q) {
   }; }
 
 // the status island: once a search is done, a click opens its results
-document.getElementById("island")?.addEventListener("click", e => {
+document.getElementById("dyn")?.addEventListener("click", e => {
   if (e.target.closest(".isl-stop")) return;
   const j = S.job; if (!j || !j.kind) return;
   go(j.kind === "breaches" ? "breaches" : "m/" + j.kind);
@@ -3852,38 +3929,15 @@ async function libLoad() {
 
 /* ══ 4.6: iPhone-style status bar ═════════════════════════════════════ */
 (() => {
-  const isl = document.getElementById("island"); if (!isl || document.getElementById("sbTime")) return;
+  const isl = document.getElementById("dyn"); if (!isl || document.getElementById("sbTime")) return;
   isl.insertAdjacentHTML("beforebegin", `<div class="sbar sb-time" id="sbTime" title=""></div>`);
-  isl.insertAdjacentHTML("afterend", `<div class="sbar sb-icons" id="sbIcons">
-    <svg class="sb-sig" width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="8" width="3.2" height="4" rx="1"/><rect x="4.9" y="5.6" width="3.2" height="6.4" rx="1"/><rect x="9.8" y="3" width="3.2" height="9" rx="1"/><rect x="14.7" y="0" width="3.2" height="12" rx="1"/></svg>
-    <svg class="sb-wifi" width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.6 5.7 9.2a3.3 3.3 0 0 1 4.6 0z"/><path d="M3.6 7.1A6.2 6.2 0 0 1 12.4 7.1l-1.4 1.4a4.2 4.2 0 0 0-6 0z"/><path d="M1.4 4.9a9.3 9.3 0 0 1 13.2 0l-1.4 1.4a7.3 7.3 0 0 0-10.4 0z"/></svg>
-    <svg class="sb-bat" width="27" height="13" viewBox="0 0 27 13"><rect class="shell" x=".5" y=".5" width="23" height="12" rx="3.6"/><rect class="lvl" x="2" y="2" width="20" height="9" rx="2.2"/><path class="cap" d="M25 4.4c.9.3 1.5 1.1 1.5 2.1s-.6 1.8-1.5 2.1z"/><path class="bolt" d="M13.4 1.6 8.6 7.2h3.2l-1.2 4.2 4.8-5.6h-3.2z"/></svg>
-    <span class="sb-pct" id="sbPct"></span></div>`);
-  const T = document.getElementById("sbTime"), I = document.getElementById("sbIcons");
+  const T = document.getElementById("sbTime");
   const h12 = new Intl.DateTimeFormat(undefined, {hour: "numeric"}).resolvedOptions().hour12;
   const tick = () => { const d = new Date(); let h = d.getHours(); const m = String(d.getMinutes()).padStart(2, "0");
     if (h12) { h = h % 12 || 12; } else h = String(h).padStart(2, "0");
     const s = `${h}:${m}`; if (T.textContent !== s) T.textContent = s;
     T.title = d.toLocaleString(undefined, {weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", second: "2-digit"}); };
   tick(); setTimeout(() => { tick(); setInterval(tick, 1000); }, 1000 - Date.now() % 1000);
-  // signal: how quick the connection is (Chromium reports its own measured round trip)
-  const st = {bat: null};
-  const net = () => { const on = navigator.onLine, c = navigator.connection; I.classList.toggle("off", !on);
-    const rtt = c && typeof c.rtt === "number" ? c.rtt : null, dl = c && c.downlink;
-    const bars = !on ? 0 : rtt == null ? 4 : rtt <= 100 ? 4 : rtt <= 250 ? 3 : rtt <= 600 ? 2 : 1;
-    I.querySelectorAll(".sb-sig rect").forEach((r, i) => r.style.opacity = i < bars ? 1 : .28);
-    const arcs = !on ? 0 : dl == null ? 3 : dl >= 5 ? 3 : dl >= 1.5 ? 2 : 1;
-    I.querySelectorAll(".sb-wifi path").forEach((p, i) => p.style.opacity = i < arcs ? 1 : .28);
-    st.net = !on ? "Offline" : "Online" + (rtt != null ? ` · ${rtt} ms round trip` : "") + (dl ? ` · ~${dl} Mbit/s` : "");
-    I.title = st.net + (st.bat || ""); };
-  addEventListener("online", net); addEventListener("offline", net); navigator.connection?.addEventListener?.("change", net); net();
-  // battery: the real level where the computer has one
-  const B = I.querySelector(".sb-bat"), L = B.querySelector(".lvl");
-  const bat = b => { const lv = Math.max(0, Math.min(1, b.level)), ch = b.charging, desktop = ch && lv >= 1 && b.chargingTime === 0;
-    L.setAttribute("width", (20 * Math.max(lv, .06)).toFixed(1));
-    B.classList.toggle("charging", ch && !desktop); B.classList.toggle("low", !ch && lv <= .2);
-    st.bat = desktop ? " · on mains power" : ` · battery ${Math.round(lv * 100)}%${ch ? " (charging)" : ""}`; I.title = (st.net || "") + st.bat; };
-  if (navigator.getBattery) navigator.getBattery().then(b => { bat(b); ["levelchange", "chargingchange", "chargingtimechange"].forEach(e => b.addEventListener(e, () => bat(b))); }).catch(() => {});
 })();
 
 
@@ -4059,7 +4113,7 @@ function hxNews() {
   const el = $("#hxNew"); if (!el) return;
   const items = ["A new Home: a live investigation canvas, your session at a glance, and every entity one click away.",
     "Platforms covers 28 sites, from Instagram and X to Chess.com and GitHub, each with a Breaches card.",
-    "An iPhone-style glass status island with the time, signal, Wi-Fi and battery."];
+    "A black Dynamic Island for search status, with a live activity meter beside it."];
   el.innerHTML = items.map((t, k) => `<div class="hx-new"><span class="n">${k + 1}</span><p>${esc(t)}</p></div>`).join("");
 }
 // The canvas: the session's real link graph when there is one; otherwise how one lead fans out.
@@ -4292,6 +4346,75 @@ document.addEventListener("click", e => {
       ${recent.length ? `<div class="row1"><span class="lb">Recent</span>${recent.map(r => `<span class="rec" onclick="showRecent(${r.index})">${ic("clock")}${esc(r.target)}</span>`).join("")}</div>` : ""}</div>`);
   };
 }
+
+
+/* ══ 4.10: status island and live activity meter ══════════════════════ */
+(() => {
+  const D = document.getElementById("dyn"), IN = document.getElementById("dyIn"); if (!D) return;
+  const G = document.getElementById("dyGlyph"), SUB = document.getElementById("dySub");
+  const name = k => (typeof modInfo === "function" && modInfo(k)?.name) || (MODS[k]?.n) || k || "";
+  const glyph = k => MODS[k] ? ic(MODS[k].i) : ic("search");
+  const fit = () => { D.style.width = Math.max(132, Math.ceil(IN.scrollWidth)) + "px"; };
+  let last = "";
+  function dyUpdate() {
+    const j = S.job || {}, run = !!j.running, st = run ? "run" : !j.id && !j.kind ? "idle" : j.error ? "err" : "done";
+    const n = (j.results || []).length;
+    let g, t, s = "", tm = "";
+    if (st === "run") { g = glyph(j.kind); t = j.status || "Searching…"; s = j.target || ""; tm = (j.elapsed || 0).toFixed(1) + "s"; }
+    else if (st === "done") { g = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5.5 12.5 4.2 4.2 8.8-9.4"/></svg>`; t = n ? `${n} result${n === 1 ? "" : "s"}` : "Nothing found"; s = name(j.kind); tm = (j.elapsed || 0).toFixed(1) + "s"; }
+    else if (st === "err") { g = ic("warn"); t = "Stopped"; s = name(j.kind); }
+    else { g = `<i class="dot"></i>`; t = "Ready"; }
+    if (t.length > 46) t = t.slice(0, 45) + "…";
+    const key = st + "|" + g.length + "|" + t + "|" + s;
+    if (key !== last) {
+      const wasRun = D.dataset.st === "run";
+      D.dataset.st = st; G.innerHTML = g;
+      const b = document.getElementById("jobText"); if (b.textContent !== t) b.textContent = t;
+      if (SUB.textContent !== s) SUB.textContent = s;
+      if (wasRun && st !== "run") { D.classList.remove("pop"); void D.offsetWidth; D.classList.add("pop"); }
+      last = key;
+    }
+    const T = document.getElementById("jobTime"); if (T.textContent !== tm) T.textContent = tm;
+    D.title = st === "run" ? `Searching ${j.target || ""} with ${name(j.kind)}` : st === "done" || st === "err" ? "Open the results" : "No search running";
+    fit(); pulse();
+  }
+  const stopB = D.querySelector(".isl-stop"); if (stopB) stopB.innerHTML = `<svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1.8" fill="#fff"/></svg>`;
+  D.addEventListener("animationend", e => { if (e.animationName === "dypop") D.classList.remove("pop"); });
+  const _jobUi = jobUi;
+  jobUi = function () { _jobUi.apply(this, arguments); try { dyUpdate(); } catch (e) { console.error(e); } };
+
+  // the live activity meter: what ReconX has found over the last 80 minutes, in 5-minute bars
+  D.insertAdjacentHTML("afterend", `<div class="rx-pulse" id="rxPulse"><div class="pl-bars">${"<i></i>".repeat(16)}</div><div class="pl-n"><b id="plN">0</b><small>finds today</small></div></div>`);
+  const P = document.getElementById("rxPulse"), bars = [...P.querySelectorAll(".pl-bars i")], N = document.getElementById("plN");
+  P.onclick = () => { if (typeof toggleSide === "function") toggleSide(); };
+  const finds = r => Array.isArray(r.data?.found) ? r.data.found.length : (r.hits || r.findings?.length || 0);
+  let prevTotal = -1;
+  function pulse() {
+    const now = Date.now(), day = new Date(); day.setHours(0, 0, 0, 0);
+    const b = new Array(16).fill(0), fresh = new Array(16).fill(false); let total = 0, runs = 0, lastR = null;
+    for (const r of S.recent || []) {
+      const t = Date.parse(r.time); if (isNaN(t)) continue;
+      const f = finds(r);
+      if (t >= day.getTime()) { total += f; runs++; }
+      const k = 15 - Math.floor((now - t) / 300000);
+      if (k >= 0 && k < 16) { b[k] += Math.max(1, f); if (now - t < 60000) fresh[k] = true; }
+      if (!lastR || t > Date.parse(lastR.time)) lastR = r;
+    }
+    const mx = Math.max(4, ...b);
+    bars.forEach((el, i) => { el.style.height = b[i] ? Math.max(4, Math.round(16 * Math.sqrt(b[i] / mx))) + "px" : "3px";
+      el.classList.toggle("on", b[i] > 0 && !fresh[i]); el.classList.toggle("hot", fresh[i]); });
+    const txt = total > 9999 ? fmt(total) : String(total);
+    if (N.textContent !== txt) N.textContent = txt;
+    if (prevTotal >= 0 && total > prevTotal) { P.classList.remove("flash"); void P.offsetWidth; P.classList.add("flash"); }
+    prevTotal = total;
+    P.classList.toggle("live", !!S.job?.running);
+    P.title = `Your searches over the last 80 minutes, in 5-minute bars.\nToday: ${runs} search${runs === 1 ? "" : "es"}, ${total} find${total === 1 ? "" : "s"}.` +
+      (lastR ? `\nLast: ${lastR.target} (${name(lastR.type)}, ${ago(lastR.time)})` : "") + "\nClick for the activity panel.";
+  }
+  setInterval(pulse, 20000);
+  if (document.fonts?.ready) document.fonts.ready.then(fit);
+  dyUpdate();
+})();
 
 </script>
 </body>
