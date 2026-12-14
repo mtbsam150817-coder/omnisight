@@ -1055,6 +1055,46 @@ body.frameless,body.frameless #shell{border-radius:50px}
 body.frameless.max,body.frameless.max #shell{border-radius:0}
 body.frameless:not(.max) .sess{margin:0 10px 12px 14px}
 body.frameless:not(.max) #top{padding-right:26px}
+
+/* ══ 4.4: module pages get depth instead of a flat black void ══════════ */
+.center-hero{position:relative;isolation:isolate}
+.center-hero::before{content:"";position:absolute;left:50%;top:50%;width:min(900px,120%);height:560px;transform:translate(-50%,-58%);z-index:-1;pointer-events:none;
+  background:radial-gradient(closest-side,#ffffff12,#ffffff06 45%,transparent 72%);animation:heroGlow 7s ease-in-out infinite}
+.center-hero::after{content:"";position:absolute;left:50%;top:50%;width:min(620px,90%);height:620px;transform:translate(-50%,-56%);z-index:-1;pointer-events:none;border-radius:50%;
+  background:repeating-radial-gradient(circle,transparent 0 58px,#ffffff07 58px 59px);-webkit-mask:radial-gradient(closest-side,#000 30%,transparent 78%);mask:radial-gradient(closest-side,#000 30%,transparent 78%);opacity:.8}
+@keyframes heroGlow{0%,100%{opacity:.75;transform:translate(-50%,-58%) scale(1)}50%{opacity:1;transform:translate(-50%,-58%) scale(1.06)}}
+.compact .center-hero::before,.compact .center-hero::after{display:none}
+.center-hero .mark{position:relative;padding:13px;box-sizing:content-box;border-radius:22px;background:linear-gradient(160deg,#ffffff14,#ffffff05);
+  border:1px solid #ffffff1c;box-shadow:0 20px 50px #000a,inset 0 1px 0 #ffffff22;backdrop-filter:blur(10px)}
+.center-hero .meta .tag{transition:transform .22s var(--spring),border-color .18s,color .18s,background-color .18s}
+.center-hero .meta .tag:hover{transform:translate3d(0,-1px,0);background:#ffffff0d}
+.center-hero .meta:has(.tag)::before{content:"Try";align-self:center;color:var(--faint);font-size:12px;margin-right:2px}
+/* tool library: groups shown as tiles before anything is picked */
+.libgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;padding:6px}
+.libg{border:1px solid var(--line);border-radius:14px;padding:14px 14px 12px;cursor:pointer;background:linear-gradient(160deg,#ffffff08,transparent);
+  transition:transform .22s var(--spring),border-color .18s,background-color .18s;animation:rise42 .45s var(--ease) both}
+.libg:hover{transform:translate3d(0,-2px,0);border-color:#ffffff33;background-color:#ffffff06}
+.libg b{display:block;font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.libg small{color:var(--faint);font-size:12px}
+.libg i{display:block;height:3px;border-radius:3px;margin-top:10px;background:linear-gradient(90deg,#ffffffaa,#ffffff22);transform-origin:left}
+#libG .friend.on{background:var(--panel3)}
+#libG .friend{transition:background-color .15s}
+/* keyboard focus is visible everywhere, mouse clicks stay clean */
+:focus-visible{outline:2px solid #ffffffb0;outline-offset:2px;border-radius:8px}
+.bigsearch:focus-within{border-color:#ffffff55;box-shadow:0 0 0 4px #ffffff10,0 20px 60px #0009}
+.input:focus{border-color:#ffffff55;box-shadow:0 0 0 3px #ffffff10}
+/* link graph empty state: smaller and calmer */
+.empty{animation:rise42 .5s var(--ease) both}
+.empty svg{opacity:.55}
+@media (prefers-reduced-motion:reduce){.center-hero::before{animation:none}.libg,.empty{animation:none}}
+
+.gempty{height:100%;min-height:420px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;color:var(--dim);animation:rise42 .5s var(--ease) both}
+.gempty b{color:var(--text);font-size:17px;margin-top:6px}
+.gempty span{max-width:420px;font-size:13.5px}
+.gempty .btn{margin-top:14px}
+.gempty svg.gghost{width:300px;height:170px;animation:floaty 6s ease-in-out infinite}
+.gghost circle{transform-box:fill-box;transform-origin:center}
+@media (prefers-reduced-motion:reduce){.gghost,.gempty{animation:none}}
 </style>
 </head>
 <body>
@@ -2184,7 +2224,8 @@ async function pGraph(pg) {
     <div class="row"><button class="btn" onclick="exportReport()">${ic("save")} Save report</button><button class="btn" onclick="exportMaltego()">${ic("graph")} Export to Maltego</button><button class="btn ghost" onclick="clearSession()">${ic("trash")} Clear session</button></div></div>
     <div class="card graphwrap"><canvas id="gcv"></canvas><div class="legend" id="glegend"></div><div class="card ginfo" id="ginfo"></div></div>`;
   let g; try { g = await api("graph"); } catch (e) { toast(e.message); return; }
-  if (!g.nodes.length) { $(".graphwrap").innerHTML = `<div class="empty" style="padding-top:120px">${ic("graph")}<b>The graph is empty</b>Run a few searches — every lead lands here, linked to where it came from.</div>`; return; }
+  if (!g.nodes.length) { $(".graphwrap").innerHTML = `<div class="gempty"><svg class="gghost" viewBox="0 0 320 180" aria-hidden="true"><g stroke="#ffffff22" stroke-width="1.2" fill="none"><path d="M160 90L70 44M160 90L250 40M160 90L84 142M160 90L246 136M250 40L292 84M70 44L28 92"/></g><g fill="#0e0e12" stroke="#ffffff40" stroke-width="1.4"><circle cx="160" cy="90" r="13"/><circle cx="70" cy="44" r="8"/><circle cx="250" cy="40" r="9"/><circle cx="84" cy="142" r="7"/><circle cx="246" cy="136" r="8"/><circle cx="292" cy="84" r="5"/><circle cx="28" cy="92" r="5"/></g><circle cx="160" cy="90" r="4" fill="#fff"/></svg>
+    <b>The graph is empty</b><span>Run a few searches — every lead lands here, linked to where it came from.</span><button class="btn pri" onclick="go('m/bot')">${ic("search")} Search everything</button></div>`; return; }
   graph($("#gcv"), g);
 }
 function graph(cv, g) {
@@ -2520,6 +2561,19 @@ const PLATFORMS = [
   {k:"fivem", n:"FiveM", ph:"Cfx.re username or cfx.re/join/code…", ex:["Elipse458"]},
   {k:"facebook", n:"Facebook", ph:"Facebook username or profile ID…", ex:["zuck"]}];
 
+
+(() => {
+  const EX = {
+    breaches:["adobe.com","linkedin.com"], email:["support@github.com"], phone:["+14155552671"], activity:["torvalds"],
+    eyes:["support@github.com"], holehe:["support@github.com"], darkweb:["example.com"], domain:["github.com","example.com"],
+    ip:["8.8.8.8","1.1.1.1"], url:["https://example.com"], wayback:["example.com"], threat:["8.8.8.8"], shodan:["8.8.8.8"],
+    censys:["1.1.1.1"], harvester:["example.com"], amass:["example.com"], reconng:["example.com"], spiderfoot:["example.com"],
+    crypto:["1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"], company:["Spotify","Volvo"], sanctions:["Rosneft"], aircraft:["G-XLEA","A6-EDA"],
+    ship:["9811000"], wigle:["linksys"], tor:["moria1"], hash:["d41d8cd98f00b204e9800998ecf8427e"], web:["Wikipedia"],
+    dorks:["example.com"], livemap:["London","Tokyo"], satview:["Eiffel Tower","Golden Gate Bridge"], favicon:["github.com"],
+    platforms:["khaby.lame"]};
+  for (const k in EX) if (MODS[k] && !(MODS[k].ex && MODS[k].ex.length)) MODS[k].ex = EX[k];
+})();
 boot();
 
 document.addEventListener("dragstart", e => e.preventDefault(), true);
@@ -2662,6 +2716,12 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "Username search is about twice as fast with the same results: twice as many sites are checked at once, each hit is double-checked while the rest are still running, and the profile picture is looked up from every site at the same time.",
+      "The live world map and satellite view in Tools & consoles now open full screen in the app instead of a terminal.",
+      "Every module page shows example searches you can click, and has a soft glow and glass icon instead of a flat black page.",
+      "Tool library opens on its groups as tiles, instead of an empty panel.",
+      "Domains that refuse all mail (null MX) now say so instead of showing \"0 .\".",
+      "Clear keyboard focus rings, and search fields that light up while you type.",
       "God's Eye View is much faster: dragging and zooming went from up to 700 ms a frame to about 5 ms, even with 10,000 aircraft and 17,000 satellites on screen.",
       "Much rounder window corners, with a smooth edge that stays put after you click away, move or restore the window.",
       "TikTok comments: under a TikTok profile, read every comment on their videos (their own replies marked), or search a creator's videos for comments they wrote there.",
@@ -2846,12 +2906,18 @@ function geWorldInit() {
 // the visible part, redrawn once the map is still; only the shapes on screen are drawn
 function geOutline(g, W, ox, oy, cw, ch) {
   geWorldInit(); const L = GE.world;
-  if (!L.bb) { const bb = a => { let x0 = 1, x1 = 0, y0 = 1, y1 = 0; for (let i = 0; i < a.length; i += 2) { if (a[i] < x0) x0 = a[i]; if (a[i] > x1) x1 = a[i]; if (a[i + 1] < y0) y0 = a[i + 1]; if (a[i + 1] > y1) y1 = a[i + 1]; } return [x0, x1, y0, y1]; };
+  if (!L.bb) {   // shapes that cross the date line jump from one edge to the other: make them continuous,
+    // or the jump draws a band right across the map (the copies either side then fill in the rest)
+    for (const key of ["land", "borders"]) L[key] = L[key].map(a => { let jump = false; for (let i = 2; i < a.length; i += 2) if (Math.abs(a[i] - a[i - 2]) > .5) { jump = true; break; }
+      if (!jump) return a; const b = Float64Array.from(a); let off = 0;
+      for (let i = 2; i < b.length; i += 2) { const d = a[i] - a[i - 2]; if (d > .5) off -= 1; else if (d < -.5) off += 1; b[i] = a[i] + off; }
+      return b; });
+    const bb = a => { let x0 = 1, x1 = 0, y0 = 1, y1 = 0; for (let i = 0; i < a.length; i += 2) { if (a[i] < x0) x0 = a[i]; if (a[i] > x1) x1 = a[i]; if (a[i + 1] < y0) y0 = a[i + 1]; if (a[i + 1] > y1) y1 = a[i + 1]; } return [x0, x1, y0, y1]; };
     L.bb = {land: L.land.map(bb), borders: L.borders.map(bb)}; }
   g.strokeStyle = "#ffffff0b"; g.lineWidth = 1; g.beginPath();
   for (let lon = -180; lon <= 180; lon += 30) for (let k = -1; k <= 1; k++) { const x = geX(lon) - ox + k * W; if (x >= 0 && x <= cw) { g.moveTo(x, 0); g.lineTo(x, ch); } }
   for (let lat = -60; lat <= 60; lat += 30) { const y = geY(lat) - oy; g.moveTo(0, y); g.lineTo(cw, y); } g.stroke();
-  const shifts = [-1, 0, 1].filter(k => -ox + k * W < cw && -ox + (k + 1) * W > 0);
+  const shifts = [-1, 0, 1].filter(k => -ox + (k - .5) * W < cw && -ox + (k + 1.5) * W > 0);   // a margin either side: date-line shapes reach past the edge
   const add = (key, close) => { const P = new Path2D(), A = L[key], B = L.bb[key];
     for (const k of shifts) { const dx = -ox + k * W;
       for (let r = 0; r < A.length; r++) { const b = B[r]; if (b[1] * W + dx < 0 || b[0] * W + dx > cw || b[3] * W - oy < 0 || b[2] * W - oy > ch) continue;
@@ -3237,6 +3303,47 @@ async function ttScan() {
   $(".ttc-prog .spin")?.remove();
 }
 const clean_tt = s => (s || "").trim().replace(/^https?:\/\/(www\.)?tiktok\.com\//i, "").replace(/^@/, "").replace(/[/?#].*$/, "");
+
+
+/* ══ 4.4 ══════════════════════════════════════════════════════════════ */
+// The live map and satellite view live in the app now (God's Eye View); only real consoles open a terminal.
+{ const _launch = launch;
+  launch = async function (what, arg) {
+    if (what === "map") { geOpen(arg || ""); return; }
+    if (what === "sat") { geOpen(""); geStyle("sat"); if (arg && arg.trim()) geFind(arg.trim()); return; }
+    return _launch(what, arg);
+  };
+}
+function satAsk() {
+  modal(`<h3>Satellite view</h3><div class="sub" style="margin-top:4px">Real aerial imagery, full screen in God's Eye View.</div>
+    <div class="field" style="margin-top:12px"><label>Place, address or lat, lon</label><input class="input" id="satQ" placeholder="e.g. Eiffel Tower" onkeydown="if(event.key==='Enter'){launch('sat',this.value);closeModal()}"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn pri" onclick="launch('sat',$('#satQ').value);closeModal()">Open</button></div>`);
+  setTimeout(() => $("#satQ")?.focus(), 40);
+}
+{ const _pTools = pTools;
+  pTools = async function (pg) {
+    const r = _pTools(pg);
+    const sub = $(".sub", pg); if (sub) sub.textContent = "The world map and satellite view open full screen in the app; Wireshark and the classic console open a terminal window. External tools are found automatically once installed.";
+    const fix = {"Live world map": "Flights, ships, satellites, quakes and cameras, full screen", "Satellite view": "Real aerial imagery of any place, full screen"};
+    for (const b of pg.querySelectorAll(".consoles .tile b")) if (fix[b.textContent]) b.nextElementSibling.textContent = fix[b.textContent];
+    return r;
+  };
+}
+// Tool library: with nothing picked, show the groups as tiles instead of an empty panel.
+async function libLoad() {
+  const q = $("#libQ")?.value || ""; let r;
+  try { r = await api("library?q=" + encodeURIComponent(q) + "&group=" + encodeURIComponent(S.libGroup || "")); } catch (e) { toast(e.message); return; }
+  if (!$("#libG")) return;
+  $("#libSub").textContent = `${fmt(r.count)} tools in ${r.groups.length} groups`;
+  $("#libG").innerHTML = `<div class="friend ${!S.libGroup ? "on" : ""}" onclick="S.libGroup='';libLoad()"><b>Everything</b></div>` + r.groups.map(g => `<div class="friend ${S.libGroup === g.key ? "on" : ""}" onclick="S.libGroup='${esc(g.key)}';libLoad()"><div class="grow"><b style="font-weight:500">${esc(g.name)}</b></div><small>${g.count}</small></div>`).join("");
+  const L = $("#libL");
+  if (r.tools.length) L.innerHTML = r.tools.map(t => `<div class="libitem"><div class="spread"><b class="lnk" onclick="openUrl('${esc(t.url)}')">${esc(t.name)}</b>${t.cli ? '<span class="tag cy">CLI</span>' : ""}</div><p>${esc(t.desc)}</p></div>`).join("");
+  else if (!q && !S.libGroup && r.groups.length) {
+    const mx = Math.max(...r.groups.map(g => g.count || 0), 1);
+    L.innerHTML = `<div class="libgrid">${r.groups.map((g, i) => `<div class="libg" style="animation-delay:${Math.min(i, 24) * 18}ms" onclick="S.libGroup='${esc(g.key)}';libLoad()"><b>${esc(g.name)}</b><small>${fmt(g.count)} tools</small><i style="transform:scaleX(${(.12 + .88 * (g.count || 0) / mx).toFixed(3)})"></i></div>`).join("")}</div>`;
+  } else L.innerHTML = `<div class="empty">${ic("book")}<b>No tool matches</b><small style="display:block;margin-top:4px;color:var(--faint)">Try a shorter word, or pick another group.</small></div>`;
+  L.scrollTop = 0;
+}
 
 </script>
 </body>

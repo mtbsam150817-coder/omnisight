@@ -1234,7 +1234,9 @@ ResultPtr email(const std::string& in, const Opt&) {
         mx = f1.get(); txt = f2.get(); dmarc = f3.get(); grav = f4.get(); rd = f5.get();
     }
     res->section("Mail infrastructure");
-    if (!mx.empty()) {
+    bool null_mx = mx.size() == 1 && (mx[0] == "0 ." || mx[0] == "0 " || mx[0] == "0");   // RFC 7505: "accepts no mail"
+    if (null_mx) res->kv("MX", "none (null MX: this domain accepts no mail)", BAD);
+    else if (!mx.empty()) {
         std::sort(mx.begin(), mx.end(), [](const std::string& a, const std::string& b) {
             auto pa = str::split(a, ' ')[0], pb = str::split(b, ' ')[0];
             return (str::is_digits(pa) ? std::stoi(pa) : 99) < (str::is_digits(pb) ? std::stoi(pb) : 99);
@@ -1476,7 +1478,11 @@ ResultPtr domain(const std::string& in, const Opt&) {
 
     res->section("DNS records");
     for (const char* t : {"A", "AAAA", "CNAME", "MX", "NS", "CAA"})
-        for (size_t i = 0; i < R[t].size() && i < 6; i++) res->kv(t, R[t][i]);
+        for (size_t i = 0; i < R[t].size() && i < 6; i++) {
+            const std::string& v = R[t][i];
+            if (std::string(t) == "MX" && (v == "0 ." || v == "0 " || v == "0")) res->kv(t, "none (null MX: this domain accepts no mail)", WARN);
+            else res->kv(t, v);
+        }
     auto unq = [](std::string s) { s.erase(std::remove(s.begin(), s.end(), '"'), s.end()); return s; };
     for (size_t i = 0; i < R["TXT"].size() && i < 8; i++) res->kv("TXT", trunc(unq(R["TXT"][i]), 95));
     res->kv("DMARC", R["dmarc"].empty() ? "missing" : trunc(unq(R["dmarc"][0]), 95), R["dmarc"].empty() ? WARN : TEXT);
