@@ -1585,22 +1585,189 @@ body{background:radial-gradient(1200px 700px at 12% -18%,#1c2030 0%,transparent 
 .dy-tx b,.dy-tx small,#jobTime{animation:dyin .35s cubic-bezier(.2,.9,.3,1)}
 @keyframes dyin{from{opacity:0;filter:blur(3px)}}
 
-/* ══ 4.10: live activity meter (right of the island) ═══════════════════ */
-.rx-pulse{display:flex;align-items:center;gap:10px;height:32px;padding:0 13px 0 12px;border-radius:999px;cursor:pointer;user-select:none;background:#ffffff08;box-shadow:inset 0 0 0 1px #ffffff12;
-  color:#fff;font-family:-apple-system,"SF Pro Text",InterRX,system-ui,sans-serif;transition:background .2s}
-.rx-pulse:hover{background:#ffffff12}
-.pl-bars{display:flex;align-items:flex-end;gap:2px;height:16px}
-.pl-bars i{display:block;width:3px;min-height:3px;border-radius:2px;background:#ffffff1f;transition:height .6s cubic-bezier(.3,1.3,.5,1),background .4s}
-.pl-bars i.on{background:#fff}
-.pl-bars i.hot{background:#30d158}
-.rx-pulse.live .pl-bars i:last-child{background:#fff;animation:plbeat .9s ease-in-out infinite}
-@keyframes plbeat{0%,100%{height:5px}50%{height:16px}}
-.pl-n{display:flex;flex-direction:column;line-height:1;gap:2px}
-.pl-n b{font-size:13px;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-.pl-n small{font-size:9.5px;font-weight:600;color:#8e8e93;letter-spacing:.04em;text-transform:uppercase}
-.rx-pulse.flash .pl-n b{animation:plflash 1s ease}
-@keyframes plflash{20%{color:#30d158}}
-@media (max-width:1180px){.rx-pulse{display:none}}
+
+/* ══ 4.9.2: status cluster (Apple-style, real data) ════════════════════ */
+.rx-sc{position:relative;display:flex;align-items:center;gap:7px;height:30px;padding:0 10px;border-radius:999px;cursor:pointer;user-select:none;color:#fff;
+  transition:background .2s}
+.rx-sc:hover,.rx-sc.on{background:#ffffff14}
+.rx-sc svg{display:block;overflow:visible;flex:none}
+.rx-sc .sg rect{fill:#fff;transition:opacity .4s}
+.rx-sc .wf path{fill:#fff;transition:opacity .4s}
+.rx-sc .bt{position:relative;width:27px;height:13px;flex:none}
+.rx-sc .bt .sh{position:absolute;inset:0 2.5px 0 0;border-radius:4px;background:#ffffff59;overflow:hidden}
+.rx-sc .bt .lv{position:absolute;left:0;top:0;bottom:0;background:#fff;transition:width .6s cubic-bezier(.3,1.2,.5,1),background .3s}
+.rx-sc .bt .cp{position:absolute;right:0;top:4px;width:1.6px;height:5px;border-radius:0 2px 2px 0;background:#ffffff73}
+.rx-sc .bt b{position:absolute;inset:0 2.5px 0 0;display:grid;place-items:center;font:800 9.5px/1 -apple-system,"SF Pro Text",InterRX,system-ui,sans-serif;
+  color:#000;letter-spacing:-.02em;font-variant-numeric:tabular-nums;mix-blend-mode:normal}
+.rx-sc .bt.zero b{color:#fff}
+.rx-sc.live .bt .lv{background:#30d158}
+.rx-sc.live .bt .lv::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,#ffffff8c,transparent);animation:btsh 1.2s linear infinite}
+@keyframes btsh{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.rx-sc.off .wf path{opacity:.25!important}
+@media (max-width:1180px){.rx-sc{display:none}}
+/* the panel it opens, like Control Center */
+.rx-cc{position:fixed;z-index:9000;width:340px;padding:12px;border-radius:24px;display:grid;grid-template-columns:1fr 1fr;gap:10px;
+  background:#1c1d24d9;backdrop-filter:blur(30px) saturate(1.8);-webkit-backdrop-filter:blur(30px) saturate(1.8);
+  box-shadow:inset 0 0 0 1px #ffffff1f,inset 0 1px 0 #ffffff26,0 30px 60px -12px #000c;opacity:0;transform:translateY(-6px) scale(.97);transform-origin:top center;
+  pointer-events:none;transition:opacity .22s,transform .3s cubic-bezier(.3,1.3,.5,1);font-family:-apple-system,"SF Pro Text",InterRX,system-ui,sans-serif}
+.rx-cc.on{opacity:1;transform:none;pointer-events:auto}
+.cc-t{border-radius:16px;background:#ffffff0f;box-shadow:inset 0 0 0 1px #ffffff0d;padding:12px 13px;min-width:0}
+.cc-t.w{grid-column:span 2}
+.cc-h{display:flex;align-items:center;gap:9px}
+.cc-h .ci{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:#ffffff1a;flex:none}
+.cc-h .ci svg{width:15px;height:15px}
+.cc-h .ci.ok{background:#0a84ff;color:#fff}.cc-h .ci.gr{background:#30d158;color:#fff}.cc-h .ci.or{background:#ff9f0a;color:#fff}
+.cc-h b{display:block;font-size:13px;font-weight:600;color:#fff}
+.cc-h small{display:block;font-size:11.5px;color:#ffffff8c;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cc-big{font-size:26px;font-weight:700;letter-spacing:-.02em;color:#fff;margin-top:8px;font-variant-numeric:tabular-nums}
+.cc-big small{display:block;margin:3px 0 0!important;font-size:12px;font-weight:500;color:#ffffff8c;margin-left:4px;letter-spacing:0}
+.cc-bars{display:flex;align-items:flex-end;gap:3px;height:34px;margin-top:10px}
+.cc-bars i{flex:1;min-height:3px;border-radius:3px;background:#ffffff1f}
+.cc-bars i.on{background:#fff}.cc-bars i.hot{background:#30d158}
+.cc-ax{display:flex;justify-content:space-between;font-size:10px;color:#ffffff66;margin-top:5px}
+.cc-btns{grid-column:span 2;display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.cc-btns button{height:58px;border:0;border-radius:16px;background:#ffffff0f;box-shadow:inset 0 0 0 1px #ffffff0d;color:#fff;cursor:pointer;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:5px;font-size:10.5px;font-weight:550;transition:background .15s,transform .2s cubic-bezier(.3,1.5,.5,1)}
+.cc-btns button:hover{background:#ffffff1f}.cc-btns button:active{transform:scale(.94)}
+.cc-btns svg{width:17px;height:17px}
+
+/* ══ 4.9.2: investigation card (in place of the clock) ════════════════ */
+.inv{margin:0 0 14px;padding:15px 16px;border-radius:18px;background:linear-gradient(180deg,#ffffff0b,#ffffff05);box-shadow:inset 0 0 0 1px #ffffff12;position:relative;overflow:hidden}
+.inv-h{display:flex;align-items:center;justify-content:space-between;font-size:10.5px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;color:#8e8e93}
+.inv-st{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:#ffffff0d;color:#d1d1d6;letter-spacing:.06em}
+.inv-st i{width:6px;height:6px;border-radius:50%;background:#8e8e93}
+.inv-st.run{color:#30d158;background:#30d1581a}.inv-st.run i{background:#30d158;box-shadow:0 0 8px #30d158;animation:pulse 1.1s infinite}
+.inv-st.done{color:#d1d1d6}.inv-st.done i{background:#30d158}
+.inv-m{display:flex;align-items:center;gap:12px;margin-top:13px;cursor:pointer}
+.inv-ic{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#ffffff10;box-shadow:inset 0 0 0 1px #ffffff14;flex:none}
+.inv-ic svg{width:22px;height:22px}
+.inv-m b{display:block;font-size:16px;font-weight:650;color:#fff;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
+.inv-m small{display:block;font-size:12px;color:#8e8e93;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
+.inv-pb{height:3px;border-radius:3px;background:#ffffff12;margin-top:12px;overflow:hidden}
+.inv-pb i{display:block;height:100%;width:35%;border-radius:3px;background:#fff;animation:indet 1.2s ease-in-out infinite}
+.inv-k{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:13px}
+.inv-k div{padding:8px 0 7px;border-radius:11px;background:#ffffff07;text-align:center}
+.inv-k b{display:block;font-size:15px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums}
+.inv-k small{font-size:9.5px;color:#8e8e93;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.inv-l{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
+.inv-l span{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:4px 9px;border-radius:999px;background:#ffffff0b;box-shadow:inset 0 0 0 1px #ffffff10;
+  font-size:11.5px;color:#d1d1d6;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .15s}
+.inv-l span:hover{background:#ffffff1a;color:#fff}
+.inv-l svg{width:12px;height:12px;flex:none}
+.inv-e{margin-top:10px;font-size:12.5px;color:#8e8e93;line-height:1.5}
+.inv-e button{margin-top:10px}
+
+/* ══ 4.9.2: Breaches, a full exposure report ══════════════════════════ */
+.bx{display:flex;flex-direction:column;gap:16px}
+.bx-hero{display:grid;grid-template-columns:auto 1fr;gap:26px;align-items:center;padding:24px 26px;border-radius:24px;position:relative;overflow:hidden;
+  background:radial-gradient(120% 140% at 0% 0%,var(--rc2) 0%,transparent 55%),linear-gradient(180deg,#ffffff0a,#ffffff04);box-shadow:inset 0 0 0 1px #ffffff12}
+.bx-gauge{position:relative;width:132px;height:132px}
+.bx-gauge svg{width:132px;height:132px;transform:rotate(135deg)}
+.bx-gauge circle{fill:none;stroke-width:11;stroke-linecap:round}
+.bx-gauge .tr{stroke:#ffffff12;stroke-dasharray:283 377}
+.bx-gauge .ar{stroke:var(--rc);stroke-dasharray:0 377;transition:stroke-dasharray 1.2s cubic-bezier(.2,.9,.3,1);filter:drop-shadow(0 0 8px var(--rc2))}
+.bx-gauge .v{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.bx-gauge .v b{font-size:38px;font-weight:800;letter-spacing:-.04em;line-height:1;color:#fff}
+.bx-gauge .v small{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--rc);margin-top:4px}
+.bx-hero h2{font-size:26px;font-weight:750;letter-spacing:-.025em;line-height:1.15;margin:0}
+.bx-hero h2 span{color:var(--rc)}
+.bx-hero p{margin:8px 0 0;color:#b4b6c0;font-size:14px;line-height:1.55;max-width:720px}
+.bx-hero .q{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:#8e8e93;margin-bottom:8px;letter-spacing:.02em}
+.bx-hero .q svg{width:14px;height:14px}
+.bx-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.bx-kpi>div{padding:15px 17px;border-radius:18px;background:#ffffff07;box-shadow:inset 0 0 0 1px #ffffff0f}
+.bx-kpi b{display:block;font-size:24px;font-weight:750;letter-spacing:-.02em;color:#fff;font-variant-numeric:tabular-nums}
+.bx-kpi small{display:block;font-size:12px;color:#8e8e93;margin-top:3px}
+.bx-kpi .bad b{color:#ff6b6b}.bx-kpi .warn b{color:#ffb347}.bx-kpi .ok b{color:#30d158}
+.bx-two{display:grid;grid-template-columns:1.35fr 1fr;gap:16px}
+@media (max-width:1250px){.bx-two{grid-template-columns:1fr}}
+.bx-c{padding:18px 20px;border-radius:20px;background:#ffffff06;box-shadow:inset 0 0 0 1px #ffffff0f;min-width:0}
+.bx-c>h3{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:650;margin:0 0 4px;color:#fff}
+.bx-c>h3 svg{width:16px;height:16px;color:#8e8e93}
+.bx-c>h3 small{margin-left:auto;font-size:11.5px;font-weight:500;color:#8e8e93}
+.bx-c>.d{font-size:12.5px;color:#8e8e93;margin:0 0 14px;line-height:1.5}
+/* timeline */
+.bx-tl{display:flex;align-items:flex-end;gap:4px;height:120px;padding-top:6px}
+.bx-tl .y{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:6px;cursor:default;min-width:0}
+.bx-tl .y i{display:block;width:100%;max-width:26px;min-height:3px;border-radius:6px 6px 3px 3px;background:linear-gradient(180deg,#ff6b6b,#ff6b6b80);transition:filter .2s,transform .2s}
+.bx-tl .y.z i{background:#ffffff10}
+.bx-tl .y:hover i{filter:brightness(1.3);transform:scaleY(1.03)}
+.bx-tl .y small{font-size:10px;color:#8e8e93;font-variant-numeric:tabular-nums}
+.bx-tl .y .n{font-size:10.5px;font-weight:700;color:#fff;opacity:0;transition:opacity .2s}
+.bx-tl .y:hover .n{opacity:1}
+/* what leaked */
+.bx-grp{display:flex;flex-direction:column;gap:12px}
+.bx-g{display:grid;grid-template-columns:34px 1fr;gap:12px;align-items:start}
+.bx-g .gi{width:34px;height:34px;border-radius:10px;display:grid;place-items:center}
+.bx-g .gi svg{width:17px;height:17px}
+.bx-g.bad .gi{background:#ff453a24;color:#ff6b6b}.bx-g.warn .gi{background:#ff9f0a22;color:#ffb347}.bx-g.dim .gi{background:#ffffff10;color:#c7c7cc}
+.bx-g b{font-size:13px;font-weight:650;color:#fff}
+.bx-g b small{font-weight:500;color:#8e8e93;margin-left:6px}
+.bx-g .cl{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.bx-g .cl span{font-size:11.5px;padding:3px 9px;border-radius:999px;background:#ffffff0b;color:#d1d1d6;box-shadow:inset 0 0 0 1px #ffffff0d}
+.bx-g .cl span em{font-style:normal;color:#8e8e93;margin-left:4px}
+/* password storage */
+.bx-stk{display:flex;height:12px;border-radius:999px;overflow:hidden;background:#ffffff10;gap:2px}
+.bx-stk i{display:block;height:100%}
+.bx-leg{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-top:12px}
+.bx-leg div{display:flex;align-items:center;gap:8px;font-size:12px;color:#d1d1d6}
+.bx-leg i{width:9px;height:9px;border-radius:3px;flex:none}
+.bx-leg b{margin-left:auto;color:#fff;font-variant-numeric:tabular-nums}
+.bx-hb{display:flex;flex-direction:column;gap:8px}
+.bx-hb div{display:grid;grid-template-columns:130px 1fr 34px;gap:10px;align-items:center;font-size:12px;color:#d1d1d6}
+.bx-hb div span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bx-hb div i{height:7px;border-radius:9px;background:linear-gradient(90deg,#8e9cff,#c3b5ff)}
+.bx-hb div b{text-align:right;color:#fff;font-variant-numeric:tabular-nums}
+/* actions */
+.bx-act{display:flex;flex-direction:column;gap:8px}
+.bx-a{display:grid;grid-template-columns:24px 1fr auto;gap:12px;align-items:start;padding:12px 14px;border-radius:14px;background:#ffffff06;box-shadow:inset 0 0 0 1px #ffffff0d;cursor:pointer;transition:background .15s}
+.bx-a:hover{background:#ffffff0c}
+.bx-a .ck{width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #ffffff40;display:grid;place-items:center;transition:background .2s,box-shadow .2s}
+.bx-a .ck svg{width:13px;height:13px;opacity:0;color:#000}
+.bx-a.done .ck{background:#30d158;box-shadow:none}.bx-a.done .ck svg{opacity:1}
+.bx-a.done b{text-decoration:line-through;color:#8e8e93}
+.bx-a b{font-size:13.5px;font-weight:620;color:#fff}
+.bx-a p{margin:3px 0 0;font-size:12.5px;color:#a1a3ad;line-height:1.5}
+.bx-a .pr{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:999px;white-space:nowrap}
+.bx-a .pr.p1{background:#ff453a26;color:#ff6b6b}.bx-a .pr.p2{background:#ff9f0a24;color:#ffb347}.bx-a .pr.p3{background:#ffffff10;color:#c7c7cc}
+/* breach list */
+.bx-lh{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bx-lh h3{margin:0;font-size:18px;font-weight:700;letter-spacing:-.015em}
+.bx-lh h3 small{font-size:13px;font-weight:500;color:#8e8e93;margin-left:6px}
+.bx-lh .sp{flex:1}
+.bx-seg{display:inline-flex;padding:3px;border-radius:11px;background:#ffffff0b;box-shadow:inset 0 0 0 1px #ffffff0d}
+.bx-seg button{border:0;background:none;color:#a1a3ad;font-size:12px;font-weight:600;padding:6px 11px;border-radius:8px;cursor:pointer}
+.bx-seg button.on{background:#ffffff1f;color:#fff;box-shadow:0 1px 3px #0006}
+.bx-list{display:flex;flex-direction:column;gap:10px}
+.bx-b{display:grid;grid-template-columns:48px 1fr auto;gap:16px;padding:16px 18px;border-radius:18px;background:#ffffff06;box-shadow:inset 0 0 0 1px #ffffff0f;cursor:pointer;
+  transition:background .15s,box-shadow .15s,transform .2s cubic-bezier(.3,1.3,.5,1)}
+.bx-b:hover{background:#ffffff0b;box-shadow:inset 0 0 0 1px #ffffff1c}
+.bx-b .lg{width:48px;height:48px;border-radius:13px;background:#fff;display:grid;place-items:center;overflow:hidden;font-weight:800;font-size:20px;color:#111}
+.bx-b .lg img{width:40px;height:40px;object-fit:contain}
+.bx-b .tt{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bx-b .tt b{font-size:15.5px;font-weight:680;color:#fff;letter-spacing:-.01em}
+.bx-b .mt{font-size:12px;color:#8e8e93;margin-top:3px}
+.bx-b .ds{margin:8px 0 0;font-size:13px;color:#b4b6c0;line-height:1.55;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.bx-b.open .ds{-webkit-line-clamp:unset}
+.bx-b .cls{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}
+.bx-b .cls span{font-size:11px;padding:3px 8px;border-radius:999px;background:#ffffff0b;color:#c7c7cc}
+.bx-b .cls span.hot{background:#ff453a22;color:#ff8a80}
+.bx-b .rt{text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.bx-b .rt b{font-size:17px;font-weight:750;color:#fff;font-variant-numeric:tabular-nums}
+.bx-b .rt small{font-size:11px;color:#8e8e93}
+.bx-pill{font-size:10.5px;font-weight:700;letter-spacing:.04em;padding:3px 8px;border-radius:999px;background:#ffffff10;color:#c7c7cc;white-space:nowrap}
+.bx-pill.ok{background:#30d1581f;color:#5fe089}.bx-pill.bad{background:#ff453a22;color:#ff8a80}.bx-pill.warn{background:#ff9f0a22;color:#ffb347}.bx-pill.acc{background:#0a84ff26;color:#6cb4ff}
+.bx-more{display:flex;gap:8px;margin-top:12px}
+.bx-note{display:flex;gap:12px;padding:14px 16px;border-radius:16px;background:#0a84ff12;box-shadow:inset 0 0 0 1px #0a84ff2e;color:#b9d8ff;font-size:12.5px;line-height:1.55}
+.bx-note svg{width:17px;height:17px;flex:none;margin-top:1px;color:#6cb4ff}
+.bx-empty{text-align:center;padding:40px 20px}
+/* password */
+.bx-pw .meter{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:14px}
+.bx-pw .meter i{height:8px;border-radius:9px;background:#ffffff12}
+.bx-rules{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.bx-rules div{display:flex;align-items:center;gap:9px;font-size:13px;color:#d1d1d6}
+.bx-rules svg{width:16px;height:16px;flex:none}
+.bx-rules .y svg{color:#30d158}.bx-rules .n svg{color:#ff6b6b}.bx-rules .n{color:#8e8e93}
 </style>
 </head>
 <body>
@@ -3261,8 +3428,13 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "Breaches is now a full exposure report: a risk score, a timeline of when the breaches happened, what leaked grouped by how much harm it can do, how the leaked passwords were stored, the kinds of sites involved, and a prioritised checklist of what to do (ReconX remembers what you've ticked).",
+      "Every breach now shows its full description, whether it's verified or sensitive, how its passwords were stored, how long ago it happened, and when it was made public. Sort by newest, largest or passwords first, and filter.",
+      "Email checks also list breaches of the email's own organisation, and with a Have I Been Pwned key, public pastes that contain the address.",
+      "Password checks now also rate the password itself: strength, entropy, a time-to-guess estimate and the patterns that make it weak. All of that runs on your computer.",
+      "The top bar's right side is an Apple-style status cluster that shows real things: the bars are your searches in the last 20 minutes, the Wi-Fi is your connection, and the battery shows how much ReconX has found today. Click it for a Control Center-style panel.",
+      "The clock in the activity panel is now an Investigation card: what you're looking into, its status, session totals and the latest leads, one click from their next search.",
       "A new status island: a black Dynamic Island that grows as a search runs, with the module's icon in a spinning ring, then turns green with the number of results. Click it to open them.",
-      "The decorative signal, Wi-Fi and battery icons are gone. In their place is a live activity meter: your searches over the last hour, and how much ReconX has found today. Click it for the activity panel.",
       "Every module's results got a new look: a header with counts, a Leads bar that turns every email, IP, domain or phone found into a one-click next search, section cards you can collapse or copy, links shown as site name and path, Yes/No pills, dates with their age, lists as chips, colour for good and bad findings, a filter and Copy as CSV.",
       "Profile-link results (like Username) show as a grid of site tiles with their icons.",
       "A new Home, built like an investigation dashboard: a live canvas that shows how a lead fans out (or your own session's link graph once you search), your activity and cases at a glance, and every kind of entity one click away.",
@@ -4376,45 +4548,329 @@ document.addEventListener("click", e => {
     }
     const T = document.getElementById("jobTime"); if (T.textContent !== tm) T.textContent = tm;
     D.title = st === "run" ? `Searching ${j.target || ""} with ${name(j.kind)}` : st === "done" || st === "err" ? "Open the results" : "No search running";
-    fit(); pulse();
+    fit();
   }
   const stopB = D.querySelector(".isl-stop"); if (stopB) stopB.innerHTML = `<svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1.8" fill="#fff"/></svg>`;
   D.addEventListener("animationend", e => { if (e.animationName === "dypop") D.classList.remove("pop"); });
   const _jobUi = jobUi;
   jobUi = function () { _jobUi.apply(this, arguments); try { dyUpdate(); } catch (e) { console.error(e); } };
 
-  // the live activity meter: what ReconX has found over the last 80 minutes, in 5-minute bars
-  D.insertAdjacentHTML("afterend", `<div class="rx-pulse" id="rxPulse"><div class="pl-bars">${"<i></i>".repeat(16)}</div><div class="pl-n"><b id="plN">0</b><small>finds today</small></div></div>`);
-  const P = document.getElementById("rxPulse"), bars = [...P.querySelectorAll(".pl-bars i")], N = document.getElementById("plN");
-  P.onclick = () => { if (typeof toggleSide === "function") toggleSide(); };
-  const finds = r => Array.isArray(r.data?.found) ? r.data.found.length : (r.hits || r.findings?.length || 0);
-  let prevTotal = -1;
-  function pulse() {
-    const now = Date.now(), day = new Date(); day.setHours(0, 0, 0, 0);
-    const b = new Array(16).fill(0), fresh = new Array(16).fill(false); let total = 0, runs = 0, lastR = null;
-    for (const r of S.recent || []) {
-      const t = Date.parse(r.time); if (isNaN(t)) continue;
-      const f = finds(r);
-      if (t >= day.getTime()) { total += f; runs++; }
-      const k = 15 - Math.floor((now - t) / 300000);
-      if (k >= 0 && k < 16) { b[k] += Math.max(1, f); if (now - t < 60000) fresh[k] = true; }
-      if (!lastR || t > Date.parse(lastR.time)) lastR = r;
-    }
-    const mx = Math.max(4, ...b);
-    bars.forEach((el, i) => { el.style.height = b[i] ? Math.max(4, Math.round(16 * Math.sqrt(b[i] / mx))) + "px" : "3px";
-      el.classList.toggle("on", b[i] > 0 && !fresh[i]); el.classList.toggle("hot", fresh[i]); });
-    const txt = total > 9999 ? fmt(total) : String(total);
-    if (N.textContent !== txt) N.textContent = txt;
-    if (prevTotal >= 0 && total > prevTotal) { P.classList.remove("flash"); void P.offsetWidth; P.classList.add("flash"); }
-    prevTotal = total;
-    P.classList.toggle("live", !!S.job?.running);
-    P.title = `Your searches over the last 80 minutes, in 5-minute bars.\nToday: ${runs} search${runs === 1 ? "" : "es"}, ${total} find${total === 1 ? "" : "s"}.` +
-      (lastR ? `\nLast: ${lastR.target} (${name(lastR.type)}, ${ago(lastR.time)})` : "") + "\nClick for the activity panel.";
-  }
-  setInterval(pulse, 20000);
   if (document.fonts?.ready) document.fonts.ready.then(fit);
   dyUpdate();
 })();
+
+
+/* ══ 4.9.2: status cluster ════════════════════════════════════════════ */
+(() => {
+  const D = document.getElementById("dyn"); if (!D) return;
+  D.insertAdjacentHTML("afterend", `<div class="rx-sc" id="rxSc">
+    <svg class="sg" width="17" height="12" viewBox="0 0 17 12"><rect x="0" y="8.4" width="3" height="3.6" rx=".9"/><rect x="4.6" y="5.8" width="3" height="6.2" rx=".9"/><rect x="9.2" y="3" width="3" height="9" rx=".9"/><rect x="13.8" y="0" width="3" height="12" rx=".9"/></svg>
+    <svg class="wf" width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.6 5.7 9.2a3.3 3.3 0 0 1 4.6 0z"/><path d="M3.6 7.1A6.2 6.2 0 0 1 12.4 7.1l-1.4 1.4a4.2 4.2 0 0 0-6 0z"/><path d="M1.4 4.9a9.3 9.3 0 0 1 13.2 0l-1.4 1.4a7.3 7.3 0 0 0-10.4 0z"/></svg>
+    <span class="bt"><span class="sh"><span class="lv"></span></span><span class="cp"></span><b></b></span></div>`);
+  document.body.insertAdjacentHTML("beforeend", `<div class="rx-cc" id="rxCc"></div>`);
+  const SC = document.getElementById("rxSc"), CC = document.getElementById("rxCc");
+  const finds = r => Array.isArray(r.data?.found) ? r.data.found.length : (r.hits || r.findings?.length || 0);
+  const st = {rtt: null, engine: null};
+  function stats() {
+    const now = Date.now(), day = new Date(); day.setHours(0, 0, 0, 0);
+    const b = new Array(16).fill(0), fresh = new Array(16).fill(false); let total = 0, runs = 0, hit = 0, last20 = 0;
+    for (const r of S.recent || []) {
+      const t = Date.parse(r.time); if (isNaN(t)) continue; const f = finds(r);
+      if (t >= day.getTime()) { total += f; runs++; if (f > 0) hit++; }
+      if (now - t < 20 * 60000) last20++;
+      const k = 15 - Math.floor((now - t) / 300000); if (k >= 0 && k < 16) { b[k] += Math.max(1, f); if (now - t < 60000) fresh[k] = true; }
+    }
+    return {b, fresh, total, runs, hit, last20};
+  }
+  function draw() {
+    const s = stats(), on = navigator.onLine, c = navigator.connection, rtt = c && typeof c.rtt === "number" ? c.rtt : null;
+    const lvl = s.last20 === 0 ? 0 : s.last20 === 1 ? 1 : s.last20 <= 3 ? 2 : s.last20 <= 6 ? 3 : 4;
+    SC.querySelectorAll(".sg rect").forEach((r, i) => r.style.opacity = i < lvl ? 1 : .25);
+    const arcs = !on ? 0 : rtt == null ? 3 : rtt <= 150 ? 3 : rtt <= 400 ? 2 : 1;
+    SC.querySelectorAll(".wf path").forEach((p, i) => p.style.opacity = i < arcs ? 1 : .25);
+    SC.classList.toggle("off", !on); SC.classList.toggle("live", !!S.job?.running);
+    const bt = SC.querySelector(".bt"), rate = s.runs ? s.hit / s.runs : 0;
+    bt.querySelector(".lv").style.width = (S.job?.running ? 100 : s.runs ? Math.max(18, Math.round(rate * 100)) : 0) + "%";
+    bt.querySelector("b").textContent = s.total > 999 ? short(s.total) : s.total; bt.classList.toggle("zero", !s.runs && !S.job?.running);
+    SC.title = `Bars: your searches in the last 20 minutes (${s.last20})\nWi-Fi: ${on ? "online" + (rtt ? ", " + rtt + " ms round trip" : "") : "offline"}\nBattery: ${s.total} find${s.total === 1 ? "" : "s"} today, filled by how many searches found something (${Math.round(rate * 100)}%)\nClick for more`;
+    if (CC.classList.contains("on")) panel(s);
+    return s;
+  }
+  function panel(s) {
+    s ||= stats();
+    const on = navigator.onLine, c = navigator.connection, rtt = c && typeof c.rtt === "number" ? c.rtt : null, dl = c?.downlink;
+    const mx = Math.max(4, ...s.b), j = S.job || {};
+    CC.innerHTML = `
+      <div class="cc-t"><div class="cc-h"><span class="ci ${on ? "ok" : ""}">${ic("wifi")}</span><div><b>${on ? "Online" : "Offline"}</b><small>${on ? (rtt ? rtt + " ms round trip" : "connected") + (dl ? " · ~" + dl + " Mbit/s" : "") : "no internet"}</small></div></div></div>
+      <div class="cc-t"><div class="cc-h"><span class="ci ${st.engine != null ? "gr" : ""}">${ic("bolt")}</span><div><b>Engine</b><small>${st.engine != null ? "answers in " + st.engine + " ms" : "checking…"}</small></div></div></div>
+      <div class="cc-t w"><div class="cc-h"><span class="ci ${j.running ? "gr" : ""}">${ic("activity")}</span><div><b>${j.running ? "Searching " + esc(j.target || "") : "Activity"}</b><small>${j.running ? esc(j.status || "") : "your searches over the last 80 minutes"}</small></div></div>
+        <div class="cc-big">${fmt(s.total)}<small>finds today · ${s.runs} search${s.runs === 1 ? "" : "es"} · ${s.runs ? Math.round(s.hit / s.runs * 100) : 0}% found something</small></div>
+        <div class="cc-bars">${s.b.map((v, i) => `<i class="${s.fresh[i] ? "hot" : v ? "on" : ""}" style="height:${v ? Math.max(4, Math.round(34 * Math.sqrt(v / mx))) : 3}px"></i>`).join("")}</div>
+        <div class="cc-ax"><span>80 min ago</span><span>now</span></div></div>
+      <div class="cc-btns">
+        <button onclick="palette();ccClose()">${ic("search")}Search</button>
+        <button onclick="toggleSide();ccClose()">${ic("side")}Activity</button>
+        <button onclick="go('cases');ccClose()">${ic("folder")}Cases</button>
+        <button onclick="go('settings');ccClose()">${ic("gear")}Settings</button></div>`;
+  }
+  async function ping() { const t0 = performance.now(); try { await api("session"); st.engine = Math.max(1, Math.round(performance.now() - t0)); } catch { st.engine = null; } panel(); }
+  window.ccClose = () => { CC.classList.remove("on"); SC.classList.remove("on"); };
+  SC.onclick = e => { e.stopPropagation(); if (CC.classList.contains("on")) return ccClose();
+    const r = SC.getBoundingClientRect(); CC.style.top = (r.bottom + 8) + "px"; CC.style.left = Math.max(8, Math.min(innerWidth - 348, r.left + r.width / 2 - 170)) + "px";
+    panel(); CC.classList.add("on"); SC.classList.add("on"); ping(); };
+  document.addEventListener("click", e => { if (CC.classList.contains("on") && !e.target.closest("#rxCc")) ccClose(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") ccClose(); });
+  addEventListener("online", draw); addEventListener("offline", draw); navigator.connection?.addEventListener?.("change", draw);
+  const _j = jobUi; jobUi = function () { _j.apply(this, arguments); try { draw(); invDraw(); } catch (e) { console.error(e); } };
+  window.scDraw = draw; setInterval(draw, 15000); draw();
+})();
+
+/* ══ 4.9.2: the investigation card (in place of the clock) ════════════ */
+function invLeads() {
+  const out = [], seen = new Set();
+  for (const r of (S.recent || []).slice().reverse()) {
+    for (const [k, v] of (typeof rxLeads === "function" ? rxLeads(r) : [])) { const key = v.toLowerCase(); if (seen.has(key)) continue; seen.add(key); out.push([k, v]); }
+    if (out.length >= 40) break;
+  }
+  return out;
+}
+function invDraw() {
+  const el = document.getElementById("rxInv"); if (!el) return;
+  const j = S.job || {}, rec = S.recent || [], last = rec.length ? rec[rec.length - 1] : null;
+  const cur = j.running ? {kind: j.kind, target: j.target} : last ? {kind: last.type, target: last.target} : null;
+  const leads = invLeads(), cases = (S.cases?.cases || []).filter(c => c.status !== "closed").length;
+  const found = rec.reduce((a, r) => a + (Array.isArray(r.data?.found) ? r.data.found.length : (r.hits || r.findings?.length || 0)), 0);
+  const stTxt = j.running ? "Searching" : cur ? "Done" : "Idle", stCls = j.running ? "run" : cur ? "done" : "";
+  const nm = k => (typeof modInfo === "function" && modInfo(k)?.name) || k;
+  const leadsHtml = leads.slice(0, 5).map(([k, v]) => `<span title="Run ${esc(RX_KIND?.[k]?.[2] || k)} on ${esc(v)}" onclick="run('${RX_KIND?.[k]?.[1] || k}', ${esc(JSON.stringify(v))})">${ic(RX_KIND?.[k]?.[0] || "search")}${esc(v)}</span>`).join("");
+  el.innerHTML = `<div class="inv-h"><span>Investigation</span><span class="inv-st ${stCls}"><i></i>${stTxt}</span></div>
+    ${cur ? `<div class="inv-m" onclick="go('${cur.kind === "breaches" ? "breaches" : "m/" + cur.kind}')" title="Open">
+        <span class="inv-ic">${MODS[cur.kind] ? ic(MODS[cur.kind].i) : ic("search")}</span>
+        <div style="min-width:0"><b>${esc(cur.target || "")}</b><small>${esc(nm(cur.kind))}${j.running ? " · " + esc(j.status || "") : last ? " · " + esc(hitText(last)) + " · " + ago(last.time) : ""}</small></div></div>
+      ${j.running ? `<div class="inv-pb"><i></i></div>` : ""}
+      <div class="inv-k"><div><b>${rec.length}</b><small>Searches</small></div><div><b>${short(found)}</b><small>Finds</small></div><div><b>${leads.length}</b><small>Leads</small></div><div><b>${cases}</b><small>Cases</small></div></div>
+      ${leadsHtml ? `<div class="inv-l">${leadsHtml}</div>` : ""}`
+    : `<div class="inv-e">Nothing searched yet. Start with a username, email, domain, IP or phone number, and the leads ReconX finds will show up here.<br><button class="btn sm" onclick="palette()">${ic("search")} Start a search</button></div>`}`;
+}
+{ const _side = side;
+  side = function () { _side.apply(this, arguments); const c = document.getElementById("rxClock"); if (c) { c.outerHTML = `<div class="inv" id="rxInv"></div>`; invDraw(); } };
+  const _sl = sideList; sideList = function () { _sl.apply(this, arguments); invDraw(); window.scDraw?.(); };
+  if (document.getElementById("rxClock")) side(); }
+
+/* ══ 4.9.2: Breaches, a full exposure report ══════════════════════════ */
+// The kinds of data a breach can leak, how bad each is, and what to do about it.
+const BX_GROUPS = [
+  {k: "cred", n: "Passwords & logins", i: "key", tone: "bad", re: /password|hint|security q|auth|token|pin\b|secret|recovery|2fa|private key|credential/i},
+  {k: "fin", n: "Money", i: "coin", tone: "bad", re: /credit|card|bank|payment|financ|income|purchas|transaction|salar|tax|crypto|wallet|iban|account balance/i},
+  {k: "gov", n: "Government IDs", i: "shield", tone: "bad", re: /social security|passport|driver|national id|government|ssn|licen[cs]e number/i},
+  {k: "health", n: "Health & private life", i: "warn", tone: "bad", re: /health|medical|sexual|religio|ethnic|political|drug|criminal|dating|relationship/i},
+  {k: "contact", n: "Contact details", i: "phone", tone: "warn", re: /email|phone|address|telephone|mobile/i},
+  {k: "id", n: "Who you are", i: "user", tone: "warn", re: /name|birth|age|gender|username|photo|avatar|nationality|social media|profile|bio|job|employ|occupation|education/i},
+  {k: "dev", n: "Devices & location", i: "pin", tone: "dim", re: /ip address|device|browser|geographic|location|user agent|mac address|imei|isp/i},
+  {k: "other", n: "Other", i: "doc", tone: "dim", re: /./}];
+function bxGroup(c) { return BX_GROUPS.find(g => g.re.test(c)); }
+function bxRisk(found, an) {
+  if (an && typeof an.risk_score === "number" && an.risk_score >= 0) return {score: an.risk_score, label: an.risk_label || ""};
+  const yr = new Date().getFullYear(); let s = 0;
+  for (const b of found) {
+    const cl = (b.classes || []).join(" ");
+    s += 6; if (/password/i.test(cl)) s += 8; if (b.password_risk === "plaintext" || b.password_risk === "easytocrack") s += 6;
+    if (/credit|bank|social security|passport/i.test(cl)) s += 10; if (b.sensitive) s += 8;
+    if (b.date && yr - +b.date.slice(0, 4) <= 2) s += 6;
+  }
+  s = Math.min(100, s);
+  return {score: s, label: s === 0 ? "None" : s < 25 ? "Low" : s < 50 ? "Medium" : s < 75 ? "High" : "Critical"};
+}
+const BX_RC = {None: ["#30d158", "#30d15833"], Low: ["#30d158", "#30d15833"], Medium: ["#ffcc00", "#ffcc002e"], High: ["#ff9f0a", "#ff9f0a33"], Critical: ["#ff453a", "#ff453a38"]};
+function bxActions(d, found) {
+  const by = g => found.filter(b => (b.classes || []).some(c => bxGroup(c).k === g)), nm = l => l.slice(0, 4).map(b => b.title || b.name).join(", ") + (l.length > 4 ? ` and ${l.length - 4} more` : "");
+  const A = [], email = d.mode === "email";
+  const pw = by("cred");
+  if (pw.length) {
+    const plain = pw.filter(b => /plaintext|easytocrack/i.test(b.password_risk || ""));
+    A.push({p: 1, t: "Change the password on these sites, and anywhere you used the same one", d: `Passwords or other login data leaked in ${pw.length} breach${pw.length === 1 ? "" : "es"}: ${nm(pw)}.${plain.length ? ` ${plain.length} of them stored passwords in plain text or in a form that is easy to crack.` : ""} Attackers try leaked passwords on other sites ("credential stuffing").`});
+    A.push({p: 1, t: "Turn on two-factor authentication", d: "Use an authenticator app or a passkey on your email, bank and social accounts first, so a leaked password alone can't get in."});
+    A.push({p: 2, t: "Use a password manager", d: "A different, random password for every site means one breach can't unlock the others."});
+  }
+  const fin = by("fin"); if (fin.length) A.push({p: 1, t: "Check your bank and card statements", d: `Payment or financial data leaked in ${nm(fin)}. Ask your bank for a new card if it is still in use, and watch for small test charges.`});
+  const gov = by("gov"); if (gov.length) A.push({p: 1, t: "Consider a credit freeze or fraud alert", d: `Government ID data leaked in ${nm(gov)}. A freeze stops new credit being opened in your name.`});
+  const ct = found.filter(b => (b.classes || []).some(c => /phone/i.test(c)));
+  if (ct.length) A.push({p: 2, t: "Protect your phone number", d: `Phone numbers leaked in ${nm(ct)}. Add a SIM-swap PIN or port-out lock with your carrier, and be wary of texts that ask you to click a link.`});
+  const ad = found.filter(b => (b.classes || []).some(c => /physical address|address/i.test(c) && !/email|ip/i.test(c)));
+  if (ad.length) A.push({p: 3, t: "Expect mail and phone scams that use your details", d: `Home addresses leaked in ${nm(ad)}. Scammers quote real details to sound genuine.`});
+  const sens = found.filter(b => b.sensitive || (b.classes || []).some(c => bxGroup(c).k === "health"));
+  if (sens.length) A.push({p: 2, t: "Ignore extortion emails about this breach", d: `${nm(sens)} held sensitive data. "We have your data, pay us" emails often follow; don't reply or pay, and report them.`});
+  if (email && found.length) A.push({p: 3, t: "Watch for phishing at this address", d: "Leaked emails get targeted lists of convincing phishing. Check the sender and log in by typing the site's address yourself."});
+  if (email && found.length) A.push({p: 3, t: "Close accounts you no longer use", d: "Old accounts are where most of these leaks come from. Delete the ones you don't need so they can't leak again."});
+  if (d.mode === "domain" && found.length) A.push({p: 2, t: "If you have an account here, change its password", d: "And anywhere you reused it. Turn on two-factor authentication if the site offers it."});
+  if (d.mode === "domain" && found.length) A.push({p: 3, t: "If you run this site, check which of your users are affected", d: "Have I Been Pwned's domain search (free, after you verify the domain) lists the addresses at your domain in each breach."});
+  if (!found.length) A.push({p: 3, t: "Keep good habits anyway", d: "No match only means these public lists don't have it. Use unique passwords, a password manager and two-factor authentication."});
+  return A.sort((a, b) => a.p - b.p);
+}
+function bxTimeline(found, an) {
+  const ys = {};
+  for (const b of found) if (b.date) { const y = b.date.slice(0, 4); (ys[y] ||= []).push(b.title || b.name); }
+  let years = Object.keys(ys);
+  if (!years.length && an?.years) { for (const [y, n] of Object.entries(an.years)) ys[y] = new Array(n).fill(""); years = Object.keys(ys); }
+  if (!years.length) return "";
+  const lo = Math.min(...years.map(Number)), hi = Math.max(new Date().getFullYear(), ...years.map(Number)), from = Math.max(lo, hi - 17);
+  const mx = Math.max(...Object.values(ys).map(a => a.length)), cols = [];
+  for (let y = from; y <= hi; y++) { const l = ys[y] || []; const h = l.length ? Math.max(8, Math.round(84 * l.length / mx)) : 3;
+    cols.push(`<div class="y${l.length ? "" : " z"}" title="${y}: ${l.length} breach${l.length === 1 ? "" : "es"}${l.filter(Boolean).length ? "\n" + esc(l.filter(Boolean).slice(0, 12).join("\n")) : ""}"><span class="n">${l.length || ""}</span><i style="height:${h}px"></i><small>${y % 100 === 0 || y === from || y === hi || (hi - from < 10) || y % 2 === 0 ? "'" + String(y).slice(2) : ""}</small></div>`); }
+  return `<div class="bx-c"><h3>${ic("chart")}When the breaches happened<small>${lo < from ? "since " + from + " · " : ""}${years.length} year${years.length === 1 ? "" : "s"}</small></h3>
+    <div class="d">Each bar is one year. Hover for the breaches in it.</div><div class="bx-tl">${cols.join("")}</div></div>`;
+}
+function bxLeaked(found, an) {
+  const g = {};
+  for (const b of found) for (const c of b.classes || []) { const k = bxGroup(c).k; ((g[k] ||= {})[c] ||= 0); g[k][c]++; }
+  let rows = BX_GROUPS.filter(x => g[x.k]).map(x => ({x, items: Object.entries(g[x.k]).sort((a, b) => b[1] - a[1])}));
+  if (!rows.length && an?.categories?.length)   // only XposedOrNot's tree: show it as it comes
+    rows = an.categories.map(c => ({x: {n: c.name, i: "doc", tone: /secur|financ|government|health/i.test(c.name) ? "bad" : "warn"}, items: c.items}));
+  if (!rows.length) return "";
+  return `<div class="bx-c"><h3>${ic("eye")}What leaked<small>number of breaches</small></h3><div class="d">The kinds of data exposed, grouped by how much harm they can do.</div>
+    <div class="bx-grp">${rows.map(({x, items}) => `<div class="bx-g ${x.tone}"><span class="gi">${ic(x.i)}</span><div><b>${esc(x.n)}<small>${items.length} kind${items.length === 1 ? "" : "s"}</small></b>
+      <div class="cl">${items.slice(0, 10).map(([c, n]) => `<span>${esc(c)}<em>${n}</em></span>`).join("")}${items.length > 10 ? `<span>+${items.length - 10}</span>` : ""}</div></div></div>`).join("")}</div></div>`;
+}
+function bxPwStore(an, found) {
+  let p = an?.passwords;
+  if (!p) { p = {plain: 0, easy: 0, strong: 0, unknown: 0};
+    for (const b of found) { if (!(b.classes || []).some(c => /password/i.test(c))) continue; const r = (b.password_risk || "").toLowerCase();
+      if (r === "plaintext") p.plain++; else if (r === "easytocrack") p.easy++; else if (r === "hardtocrack" || r === "stronghash") p.strong++; else p.unknown++; } }
+  const tot = p.plain + p.easy + p.strong + p.unknown; if (!tot) return "";
+  const segs = [["plain", "#ff453a", "Plain text", "readable by anyone who has the data"], ["easy", "#ff9f0a", "Easy to crack", "weak hashing such as MD5 or SHA-1"], ["strong", "#30d158", "Strong hash", "bcrypt and the like, slow to crack"], ["unknown", "#8e8e93", "Unknown", "how they were stored wasn't published"]];
+  return `<div class="bx-c"><h3>${ic("lock")}How the leaked passwords were stored<small>${tot} breach${tot === 1 ? "" : "es"}</small></h3>
+    <div class="d">Plain text and weak hashes mean the password itself is probably known. Change those first.</div>
+    <div class="bx-stk">${segs.filter(s => p[s[0]]).map(s => `<i style="width:${p[s[0]] / tot * 100}%;background:${s[1]}" title="${s[2]}: ${p[s[0]]}"></i>`).join("")}</div>
+    <div class="bx-leg">${segs.map(s => `<div title="${s[3]}"><i style="background:${s[1]}"></i>${s[2]}<b>${p[s[0]]}</b></div>`).join("")}</div></div>`;
+}
+function bxIndustries(an, found) {
+  let l = an?.industries;
+  if (!l?.length) { const m = {}; for (const b of found) if (b.industry) m[b.industry] = (m[b.industry] || 0) + 1; l = Object.entries(m).sort((a, b) => b[1] - a[1]); }
+  if (!l?.length) return ""; const mx = l[0][1];
+  return `<div class="bx-c"><h3>${ic("building")}Kinds of sites<small>by industry</small></h3><div class="d">Where the breached accounts were.</div>
+    <div class="bx-hb">${l.slice(0, 7).map(([n, c]) => `<div><span>${esc(n)}</span><i style="width:${Math.max(4, c / mx * 100)}%"></i><b>${c}</b></div>`).join("")}</div></div>`;
+}
+function bxActHtml(d, found) {
+  const key = "rx.bxdone." + (d.mode + ":" + (d.query || "")).toLowerCase(), done = new Set(JSON.parse(localStorage.getItem(key) || "[]"));
+  const A = bxActions(d, found); if (!A.length) return "";
+  return `<div class="bx-c"><h3>${ic("check")}What to do now<small>${A.filter(a => done.has(a.t)).length} of ${A.length} done</small></h3><div class="d">In order of priority. Tick them off as you go; ReconX remembers.</div>
+    <div class="bx-act" data-key="${esc(key)}">${A.map(a => `<div class="bx-a${done.has(a.t) ? " done" : ""}" data-t="${esc(a.t)}" onclick="bxTick(this)"><span class="ck">${ic("check").replace(/<circle[^>]*\/>/, "")}</span>
+      <div><b>${esc(a.t)}</b><p>${esc(a.d)}</p></div><span class="pr p${a.p}">${["", "Urgent", "Soon", "Good idea"][a.p]}</span></div>`).join("")}</div></div>`;
+}
+function bxTick(el) {
+  const box = el.closest(".bx-act"), key = box.dataset.key; el.classList.toggle("done");
+  const done = [...box.querySelectorAll(".bx-a.done")].map(x => x.dataset.t); localStorage.setItem(key, JSON.stringify(done));
+  const h = box.parentElement.querySelector("h3 small"); if (h) h.textContent = `${done.length} of ${box.children.length} done`;
+}
+const BX_PRISK = {plaintext: ["bad", "Plain-text passwords"], easytocrack: ["warn", "Weakly hashed passwords"], hardtocrack: ["ok", "Strongly hashed passwords"], stronghash: ["ok", "Strongly hashed passwords"]};
+function bxCard(b) {
+  const id = (S.bIdx = (S.bIdx || 0) + 1); (S.bMap ||= {})[id] = b;
+  const cl = b.classes || [], pr = BX_PRISK[(b.password_risk || "").toLowerCase()];
+  const age = b.date ? Math.max(0, new Date().getFullYear() - +b.date.slice(0, 4)) : null;
+  return `<div class="bx-b" onclick="if(event.target.closest('.bx-more'))return;this.classList.toggle('open')">
+    <div class="lg">${b.logo ? `<img loading="lazy" src="${img(b.logo)}" data-fallback="${esc((b.title || b.name || "?")[0])}">` : esc((b.title || b.name || "?")[0])}</div>
+    <div style="min-width:0"><div class="tt"><b>${esc(b.title || b.name)}</b>
+        ${b.verified === false ? `<span class="bx-pill warn" title="The source hasn't confirmed this breach is real">Unverified</span>` : b.verified ? `<span class="bx-pill ok" title="Confirmed by the source">Verified</span>` : ""}
+        ${b.sensitive ? `<span class="bx-pill bad" title="Being in it could reveal something private">Sensitive</span>` : ""}
+        ${b.spam ? `<span class="bx-pill">Spam list</span>` : ""}
+        ${pr ? `<span class="bx-pill ${pr[0]}">${pr[1]}</span>` : ""}</div>
+      <div class="mt">${[b.domain, b.date ? "breached " + b.date + (age != null ? ` (${age ? age + " year" + (age === 1 ? "" : "s") + " ago" : "this year"})` : "") : "", b.added ? "made public " + b.added : "", b.industry].filter(Boolean).map(esc).join(" · ")}</div>
+      ${b.desc ? `<p class="ds">${esc(b.desc)}</p>` : `<p class="ds" style="color:#8e8e93">No description has been published for this breach.</p>`}
+      ${cl.length ? `<div class="cls">${cl.map(c => `<span class="${bxGroup(c).tone === "bad" ? "hot" : ""}">${esc(c)}</span>`).join("")}</div>` : ""}
+      <div class="bx-more">${b.domain ? `<button class="btn sm" onclick="openUrl('https://${esc(b.domain)}')">${ic("ext")} ${esc(b.domain)}</button><button class="btn sm" onclick="run('domain','${esc(b.domain)}')">${ic("globe")} Look up the site</button>` : ""}<button class="btn sm ghost" onclick="breachInfo(${id})">${ic("doc")} Details</button></div></div>
+    <div class="rt">${b.count ? `<b>${short(b.count)}</b><small>accounts</small>` : `<small>size unknown</small>`}<span class="bx-pill acc">${esc(b.source || "")}</span></div></div>`;
+}
+function bxList(found, title) {
+  if (!found.length) return "";
+  const id = "bxl" + (S.bIdx = (S.bIdx || 0) + 1); (S.bxLists ||= {})[id] = found;
+  return `<div><div class="bx-lh"><h3>${esc(title)}<small>${found.length}</small></h3><span class="sp"></span>
+      <input class="input" placeholder="Filter" style="width:180px;height:32px" oninput="bxSort('${id}')" data-f="${id}">
+      <div class="bx-seg" data-s="${id}">${[["date", "Newest"], ["count", "Largest"], ["pw", "Passwords first"], ["name", "A–Z"]].map((s, i) => `<button class="${i ? "" : "on"}" data-k="${s[0]}" onclick="this.parentElement.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===this));bxSort('${id}')">${s[1]}</button>`).join("")}</div></div>
+    <div class="bx-list" id="${id}" style="margin-top:12px">${found.slice(0, 25).map(bxCard).join("")}</div>${bxMoreBtn(id, found.length, 25)}</div>`;
+}
+function bxSort(id) {
+  const l = (S.bxLists || {})[id]; if (!l) return;
+  const k = document.querySelector(`[data-s="${id}"] .on`)?.dataset.k || "date", q = (document.querySelector(`[data-f="${id}"]`)?.value || "").toLowerCase();
+  const pw = b => (b.classes || []).some(c => /password/i.test(c)) ? 1 : 0;
+  const s = l.filter(b => !q || [b.title, b.name, b.domain, b.desc, ...(b.classes || [])].join(" ").toLowerCase().includes(q)).slice().sort((a, b) =>
+    k === "count" ? (b.count || 0) - (a.count || 0) : k === "name" ? String(a.title || a.name).localeCompare(b.title || b.name) :
+    k === "pw" ? pw(b) - pw(a) || (b.date || "").localeCompare(a.date || "") : (b.date || "").localeCompare(a.date || ""));
+  const lim = (S.bxLim ||= {})[id] || 25, box = document.getElementById(id);
+  box.innerHTML = s.slice(0, lim).map(bxCard).join("") || `<div class="empty">Nothing matches.</div>`; hydrate(box);
+  const old = box.nextElementSibling; if (old?.classList.contains("bx-pg")) old.remove(); box.insertAdjacentHTML("afterend", bxMoreBtn(id, s.length, lim));
+}
+function bxMoreBtn(id, n, lim) { return n > lim ? `<div class="bx-pg" style="text-align:center;margin-top:12px"><button class="btn" onclick="(S.bxLim||={})['${id}']=${lim}+50;bxSort('${id}')">Show ${Math.min(50, n - lim)} more · ${n - lim} left</button></div>` : ""; }
+function bxPassword(r) {
+  const d = r.data, s = Object.assign({}, d.strength || {}), bad = d.password_count > 0;
+  if (bad && typeof s.score === "number") { s.built = s.label; s.score = 0; s.label = "Leaked"; }   // a known password is weak however it looks
+  const sc = typeof s.score === "number" ? s.score : -1;
+  const cols = ["#ff453a", "#ff6b3a", "#ffcc00", "#30d158", "#30d158"];
+  const t = x => { if (x == null) return "—"; if (x < 1) return "instantly"; if (x > 4.3e17) return "longer than the universe has existed";
+    if (x > 31536000 * 1e9) return "billions of years"; const u = [[31536000 * 1e6, "million years"], [31536000 * 1000, "thousand years"], [31536000 * 100, "centuries"], [31536000, "years"], [2592000, "months"], [86400, "days"], [3600, "hours"], [60, "minutes"], [1, "seconds"]];
+    for (const [v, n] of u) if (x >= v) return n === "centuries" ? "centuries" : (x / v >= 1000 && n.endsWith("years") ? "over " : "about ") + Math.round(x / v).toLocaleString() + " " + n; return "instantly"; };
+  const rc = bad ? "Critical" : sc >= 3 ? "Low" : sc === 2 ? "Medium" : "High", c = BX_RC[rc];
+  return `<div class="bx" style="--rc:${c[0]};--rc2:${c[1]}">
+    <div class="bx-hero"><div class="bx-gauge"><svg viewBox="0 0 132 132"><circle class="tr" cx="66" cy="66" r="60"/><circle class="ar" cx="66" cy="66" r="60" data-v="${bad ? 100 : sc < 0 ? 0 : (4 - sc) * 25}"/></svg>
+        <div class="v"><b>${d.password_count < 0 ? "?" : bad ? short(d.password_count) : "0"}</b><small>${bad ? "times leaked" : "leaks"}</small></div></div>
+      <div><div class="q">${ic("key")} Password check</div><h2>${d.password_count < 0 ? "Pwned Passwords didn't answer" : bad ? `This password has <span>leaked</span>` : "Not in any known breach"}</h2>
+        <p>${d.password_count < 0 ? "Try again in a moment." : bad ? `It appears ${fmt(d.password_count)} times in breached data. Attackers try these first, so it can be guessed in seconds whatever it looks like. Don't use it anywhere.` : "It isn't among the hundreds of millions of leaked passwords Have I Been Pwned knows. That's good, but it doesn't make it strong; see below."}</p></div></div>
+    ${sc >= 0 ? `<div class="bx-kpi">
+      <div class="${sc >= 3 ? "ok" : sc === 2 ? "warn" : "bad"}"><b>${esc(s.label)}</b><small>${s.built ? "strength (it would be " + esc(s.built.toLowerCase()) + " if it hadn't leaked)" : "strength"}</small></div>
+      <div><b>${s.length}</b><small>characters</small></div>
+      <div><b>${s.bits}</b><small>bits of entropy (estimate)</small></div>
+      <div class="${bad ? "bad" : ""}"><b>${bad ? "seconds" : esc(t(s.crack_seconds))}</b><small>to guess offline at 10 billion a second</small></div></div>
+    <div class="bx-two"><div class="bx-c bx-pw"><h3>${ic("lock")}How it's built</h3><div class="d">Long beats complex: a passphrase of four or five random words is both strong and easy to remember.</div>
+        <div class="bx-rules">${[["Lowercase letters", s.lower], ["Uppercase letters", s.upper], ["Numbers", s.digits], ["Symbols", s.symbols], ["12 or more characters", s.length >= 12], ["16 or more characters", s.length >= 16]]
+          .map(([n, y]) => `<div class="${y ? "y" : "n"}">${ic(y ? "check" : "x")}${n}</div>`).join("")}</div>
+        <div class="meter">${[0, 1, 2, 3, 4].map(i => `<i style="${i <= sc ? "background:" + cols[sc] : ""}"></i>`).join("")}</div></div>
+      <div class="bx-c"><h3>${ic("warn")}Weak spots<small>${(s.patterns || []).length}</small></h3><div class="d">Patterns that guessing tools try early.</div>
+        ${(s.patterns || []).length ? `<div class="bx-act">${s.patterns.map(p => `<div class="bx-a" style="cursor:default"><span class="ck" style="box-shadow:inset 0 0 0 1.5px #ff9f0a80"></span><div><b style="font-weight:550">It ${esc(p)}</b></div><span></span></div>`).join("")}</div>` : `<div class="d" style="margin:0;color:#5fe089">None of the common patterns. Nice.</div>`}</div></div>` : ""}
+    <div class="bx-note">${ic("lock")}<div>Checked with k-anonymity: only the first 5 characters of the password's SHA-1 hash left this computer, and the strength check ran here. Nothing was saved.</div></div></div>`;
+}
+{ const _ht = hitText; hitText = function (r) { const d = r?.data;
+    if (d?.view === "breaches" && d.mode === "password") return d.password_count > 0 ? "leaked " + fmt(d.password_count) + " times" : d.password_count === 0 ? "not leaked" : "no answer";
+    return _ht.apply(this, arguments); }; }
+renderBreaches = function (r) {
+  const d = r.data || {};
+  if (d.mode === "password") return bxPassword(r);
+  const f = d.found || [], an = d.analytics || {}, org = d.org || [], pastes = d.pastes || [];
+  const total = f.reduce((a, b) => a + (b.count || 0), 0), dates = f.map(b => b.date).filter(Boolean).sort();
+  const risk = bxRisk(f, an), rc = BX_RC[risk.label] || BX_RC[risk.score >= 75 ? "Critical" : risk.score >= 50 ? "High" : risk.score >= 25 ? "Medium" : "Low"];
+  const pwN = f.filter(b => (b.classes || []).some(c => /password/i.test(c))).length, sens = f.filter(b => b.sensitive).length;
+  const recent = f.filter(b => b.date && new Date().getFullYear() - +b.date.slice(0, 4) <= 2).length;
+  const email = d.mode === "email", q = esc(d.query || r.target);
+  const head = !f.length ? `<h2>No known breaches ${email ? "for this address" : "of this site"}</h2>
+      <p>${q} isn't in ${esc((d.sources || []).join(" or ") || "the public breach lists")}. That's good news, but it isn't proof it never leaked: many breaches are never made public.</p>`
+    : `<h2>${email ? "This email is in" : "This site has had"} <span>${f.length} breach${f.length === 1 ? "" : "es"}</span></h2>
+      <p>${email ? "The address" : "Its users' data"} leaked ${dates[0]?.slice(0, 4) === dates[dates.length - 1]?.slice(0, 4) ? "in " + esc(dates[0]?.slice(0, 4) || "an unknown year") : "between " + esc(dates[0]?.slice(0, 4) || "?") + " and " + esc(dates[dates.length - 1]?.slice(0, 4) || "?")}${total ? `, in breaches that exposed ${short(total)} accounts in all` : ""}.
+      ${pwN ? `Passwords leaked in ${pwN} of them.` : "No passwords leaked in them."} ${recent ? `${recent} happened in the last two years.` : ""} ${sens ? `${sens} ${sens === 1 ? "is" : "are"} marked sensitive.` : ""}</p>`;
+  const kpi = `<div class="bx-kpi">
+      <div class="${f.length ? "bad" : "ok"}"><b>${f.length}</b><small>breach${f.length === 1 ? "" : "es"}</small></div>
+      <div><b>${total ? short(total) : "—"}</b><small>accounts in them</small></div>
+      <div class="${pwN ? "bad" : "ok"}"><b>${pwN}</b><small>leaked passwords</small></div>
+      <div><b>${esc(dates[0]?.slice(0, 4) || "—")}</b><small>first breach</small></div>
+      <div class="${recent ? "warn" : ""}"><b>${esc(dates[dates.length - 1]?.slice(0, 7) || "—")}</b><small>latest breach</small></div>
+      ${email ? `<div class="${pastes.length ? "warn" : ""}"><b>${d.hibp_key ? pastes.length : "—"}</b><small>${d.hibp_key ? "public pastes" : "pastes (needs HIBP key)"}</small></div>` : `<div class="${sens ? "bad" : ""}"><b>${sens}</b><small>sensitive</small></div>`}</div>`;
+  const tl = bxTimeline(f, an), lk = bxLeaked(f, an), ps = bxPwStore(an, f), ind = bxIndustries(an, f), act = bxActHtml(d, f);
+  const right = [ps, ind].filter(Boolean).join("");
+  return `<div class="bx" style="--rc:${rc[0]};--rc2:${rc[1]}">
+    <div class="bx-hero"><div class="bx-gauge"><svg viewBox="0 0 132 132"><circle class="tr" cx="66" cy="66" r="60"/><circle class="ar" cx="66" cy="66" r="60" data-v="${risk.score}"/></svg>
+        <div class="v"><b>${risk.score}</b><small>${esc(risk.label || "")} risk</small></div></div>
+      <div><div class="q">${ic(email ? "mail" : "globe")} ${q}</div>${head}</div></div>
+    ${kpi}
+    ${act || tl ? `<div class="bx-two">${act || ""}<div style="display:flex;flex-direction:column;gap:16px;min-width:0">${tl}${lk}</div></div>` : ""}
+    ${right ? `<div class="bx-two" style="grid-template-columns:1fr 1fr">${right}</div>` : ""}
+    ${bxList(f, email ? "Breaches with this email" : "Breaches of this site")}
+    ${org.length ? `<div>${bxList(org, "Breaches of the email's own domain")}<div class="d" style="font-size:12.5px;color:#8e8e93;margin-top:8px">The address is at ${esc(d.query.split("@")[1] || "")}; these are breaches of that organisation, whether or not this address was in them.</div></div>` : ""}
+    ${pastes.length ? `<div class="bx-c"><h3>${ic("doc")}Public pastes<small>${pastes.length}</small></h3><div class="d">Places the address was posted publicly, like Pastebin dumps.</div>
+      <div class="bx-hb">${pastes.slice(0, 20).map(p => `<div style="grid-template-columns:110px 1fr 90px"><span>${esc(p.source)}</span><span>${esc(p.title || "(untitled)")}</span><b>${esc(p.date || "")}</b></div>`).join("")}</div></div>` : ""}
+    <div class="bx-note">${ic("shield")}<div><b>Sources:</b> ${esc((d.sources || []).join(", ") || "—")}. ReconX shows which breaches an address or site is in and what kind of data leaked, never the leaked data itself.
+      ${email && !d.hibp_key ? " Add a Have I Been Pwned key in Settings to also search HIBP's own list and public pastes." : ""} No result is not proof of safety: many breaches are never made public.</div></div>
+    <div class="row">${resActions(r)}</div></div>`;
+};
+// animate gauges once they are on the page
+new MutationObserver(() => { for (const a of document.querySelectorAll(".bx-gauge .ar[data-v]:not(.go)")) { a.classList.add("go"); requestAnimationFrame(() => requestAnimationFrame(() => a.style.strokeDasharray = `${283 * Math.min(100, +a.dataset.v) / 100} 377`)); } })
+  .observe(document.body, {childList: true, subtree: true});
 
 </script>
 </body>

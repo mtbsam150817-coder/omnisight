@@ -13,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <cmath>
 #include <ctime>
 #include <future>
 #include <regex>
@@ -1107,6 +1108,124 @@ const json& breach_catalog() {
     return all.is_null() ? (all = json::array()) : all;
 }
 
+namespace {
+
+// How strong a password looks on its own: its length, the kinds of characters in it, common
+// patterns, and a rough time to guess it offline. Nothing here is sent anywhere.
+json pw_strength(const std::string& p) {
+    bool lo = false, up = false, di = false, sy = false;
+    for (unsigned char c : p) {
+        if (islower(c)) lo = true;
+        else if (isupper(c)) up = true;
+        else if (isdigit(c)) di = true;
+        else sy = true;
+    }
+    int pool = (lo ? 26 : 0) + (up ? 26 : 0) + (di ? 10 : 0) + (sy ? 33 : 0);
+    std::vector<std::string> pat;
+    std::string l = str::lower(p);
+    static const char* common[] = {"password", "passw0rd", "qwerty", "123456", "abc123", "letmein", "welcome", "admin", "iloveyou",
+                                   "monkey", "dragon", "football", "baseball", "master", "login", "princess", "sunshine", "shadow",
+                                   "azerty", "111111", "000000", "trustno1", "starwars", "superman", "hello"};
+    for (auto c : common)
+        if (l.find(c) != npos) { pat.push_back("contains a very common password (\xe2\x80\x9c" + std::string(c) + "\xe2\x80\x9d)"); break; }
+    int run = 1, best = 1;
+    for (size_t i = 1; i < l.size(); i++) {
+        int d = (int)(unsigned char)l[i] - (int)(unsigned char)l[i - 1];
+        if (d == 1 || d == -1) best = std::max(best, ++run); else run = 1;
+    }
+    if (best >= 4) pat.push_back("has " + std::to_string(best) + " characters in sequence (like abcd or 4321)");
+    int rep = 1, brep = 1;
+    for (size_t i = 1; i < p.size(); i++) { if (p[i] == p[i - 1]) brep = std::max(brep, ++rep); else rep = 1; }
+    if (brep >= 3) pat.push_back("repeats one character " + std::to_string(brep) + " times in a row");
+    auto keyboard = [&]() -> std::string {
+        for (std::string r : {"qwertyuiop", "asdfghjkl", "zxcvbnm", "1234567890", "azertyuiop", "qwertzuiop"})
+            for (size_t i = 0; i + 4 <= r.size(); i++) if (l.find(r.substr(i, 4)) != npos) return r.substr(i, 4);
+        return "";
+    };
+    std::string kb = keyboard();
+    if (!kb.empty() && best < 4) pat.push_back("follows a row of the keyboard (\xe2\x80\x9c" + kb + "\xe2\x80\x9d)");
+    static const std::regex yr("(19[5-9][0-9]|20[0-3][0-9])");
+    std::smatch m;
+    if (std::regex_search(p, m, yr)) pat.push_back("contains a year (" + m.str(1) + ")");
+    if (!p.empty() && !lo && !up && !sy) pat.push_back("is digits only");
+    if (p.size() < 8) pat.push_back("is shorter than 8 characters");
+    double bits = p.empty() ? 0 : p.size() * std::log2((double)std::max(pool, 1));
+    bits = std::max(0.0, bits - 8.0 * pat.size());
+    double secs = std::pow(2.0, bits) / 2 / 1e10;   // offline, a fast GPU rig: ten billion guesses a second
+    int score = bits < 28 ? 0 : bits < 40 ? 1 : bits < 60 ? 2 : bits < 80 ? 3 : 4;
+    static const char* labels[] = {"Very weak", "Weak", "Fair", "Strong", "Very strong"};
+    return {{"length", p.size()}, {"lower", lo}, {"upper", up}, {"digits", di}, {"symbols", sy}, {"bits", std::round(bits)},
+            {"crack_seconds", secs}, {"score", score}, {"label", labels[score]}, {"patterns", pat}};
+}
+
+// XposedOrNot's breach analytics for an email: a risk score, how the leaked passwords were
+// stored, what kinds of data leaked, the industries and the years. Only counts, no records.
+json xon_analytics(const json& an, std::vector<std::string>& sites) {
+    json out = json::object();
+    auto& bm = jo(an, "BreachMetrics");
+    auto& rk = jo(bm, "risk");
+    if (rk.is_array() && !rk.empty()) { out["risk_label"] = js(rk[0], "risk_label"); out["risk_score"] = ji(rk[0], "risk_score"); }
+    auto& ps = jo(bm, "passwords_strength");
+    if (ps.is_array() && !ps.empty())
+        out["passwords"] = {{"plain", ji(ps[0], "PlainText")}, {"easy", ji(ps[0], "EasyToCrack")}, {"strong", ji(ps[0], "StrongHash")}, {"unknown", ji(ps[0], "Unknown")}};
+    auto& yw = jo(bm, "yearwise_details");
+    if (yw.is_array() && !yw.empty() && yw[0].is_object()) {
+        json y = json::object();
+        for (auto& [k, v] : yw[0].items()) if (v.is_number() && v.get<double>() > 0 && k.size() == 5) y[k.substr(1)] = (long long)v.get<double>();
+        out["years"] = y;
+    }
+    static const std::map<std::string, std::string> IND = {{"misc", "Miscellaneous"}, {"ente", "Entertainment"}, {"heal", "Healthcare"},
+        {"elec", "Electronics"}, {"mini", "Mining"}, {"musi", "Music"}, {"manu", "Manufacturing"}, {"ener", "Energy"}, {"news", "News & media"},
+        {"hosp", "Hospitality"}, {"food", "Food"}, {"phar", "Pharmaceutical"}, {"educ", "Education"}, {"cons", "Construction"},
+        {"agri", "Agriculture"}, {"tele", "Telecoms"}, {"info", "Information technology"}, {"tran", "Transport"}, {"aero", "Aerospace"},
+        {"fina", "Finance"}, {"reta", "Retail"}, {"nonp", "Non-profit"}, {"govt", "Government"}, {"spor", "Sports"}, {"envi", "Environment"}};
+    auto& ind = jo(bm, "industry");
+    if (ind.is_array() && !ind.empty() && ind[0].is_array()) {
+        json il = json::array();
+        for (auto& e : ind[0])
+            if (e.is_array() && e.size() == 2 && e[0].is_string() && e[1].is_number() && e[1].get<double>() > 0) {
+                std::string c = e[0].get<std::string>();
+                il.push_back({IND.count(c) ? IND.at(c) : c, (long long)e[1].get<double>()});
+            }
+        std::sort(il.begin(), il.end(), [](const json& a, const json& b) { return a[1].get<long long>() > b[1].get<long long>(); });
+        out["industries"] = il;
+    }
+    // the data tree: category → kinds of data, each with the number of breaches that leaked it
+    json cats = json::array();
+    std::function<void(const json&, const std::string&)> walk = [&](const json& n, const std::string& cat) {
+        if (!n.is_object()) return;
+        std::string nm = js(n, "name");
+        if (str::starts(nm, "data_") && n.contains("value")) {
+            for (auto& c : cats) if (c["name"] == cat) { c["items"].push_back({nm.substr(5), ji(n, "value")}); return; }
+            cats.push_back({{"name", cat}, {"items", json::array({json::array({nm.substr(5), ji(n, "value")})})}});
+            return;
+        }
+        std::string c = cat;
+        if (!nm.empty() && !str::starts(nm, "data_")) {   // drop the emoji in front of the category name
+            size_t i = 0;
+            while (i < nm.size() && !isalpha((unsigned char)nm[i])) i++;
+            c = nm.substr(i);
+        }
+        for (auto& ch : jo(n, "children")) walk(ch, c);
+    };
+    auto& xd = jo(bm, "xposed_data");
+    if (xd.is_array()) for (auto& n : xd) walk(n, "Other");
+    for (auto& c : cats) std::sort(c["items"].begin(), c["items"].end(), [](const json& a, const json& b) { return a[1].get<long long>() > b[1].get<long long>(); });
+    out["categories"] = cats;
+    for (auto& x : str::split(js(jo(an, "BreachesSummary"), "site"), ';')) if (!str::trim(x).empty()) sites.push_back(str::trim(x));
+    return out;
+}
+
+bool free_mail(const std::string& d) {
+    static const std::set<std::string> F = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com",
+        "ymail.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com", "pm.me", "gmx.com", "gmx.net", "gmx.de",
+        "web.de", "mail.ru", "yandex.ru", "yandex.com", "zoho.com", "qq.com", "163.com", "126.com", "tutanota.com", "tuta.io", "hey.com",
+        "fastmail.com", "mail.com", "inbox.com", "hotmail.co.uk", "yahoo.co.uk", "outlook.fr", "hotmail.fr", "libero.it", "orange.fr", "t-online.de"};
+    return F.count(d) > 0;
+}
+
+}  // namespace
+
 ResultPtr breaches(const std::string& in, const Opt&) {
     std::string t = str::trim(in), mode;
     for (const char* m : {"email:", "domain:", "password:"})
@@ -1122,7 +1241,7 @@ ResultPtr breaches(const std::string& in, const Opt&) {
         res->note("Give an email address or a website. To check a password, pick Password in the app (it never leaves this computer whole).", BAD);
         return res;
     }
-    json found = json::array();
+    json found = json::array(), strength, analytics = json::object(), pastes = json::array(), org = json::array();
     long long pw_count = -1;
     std::vector<std::string> sources;
     if (mode == "password") {
@@ -1142,6 +1261,10 @@ ResultPtr breaches(const std::string& in, const Opt&) {
         if (pw_count >= 0)
             res->kv("Seen in breaches", pw_count ? thousands(pw_count) + " times \xe2\x80\x94 do not use it" : "not found in any known breach",
                     pw_count ? BAD : OK, "", pw_count > 0);
+        strength = pw_strength(t);
+        res->kv("Strength", strength["label"].get<std::string>() + " \xc2\xb7 about " + std::to_string((int)strength["bits"].get<double>()) + " bits",
+                strength["score"].get<int>() >= 3 ? OK : strength["score"].get<int>() >= 2 ? WARN : BAD);
+        for (auto& pt : strength["patterns"]) res->kv("Weakness", "It " + pt.get<std::string>(), WARN);
         res->note("Checked with k-anonymity: only the first 5 characters of its SHA-1 hash were sent. The password is not saved.");
     } else {
         Spinner sp(mode == "email" ? "XposedOrNot \xc2\xb7 HIBP \xc2\xb7 breach catalogue" : "breach catalogue");
@@ -1155,13 +1278,32 @@ ResultPtr breaches(const std::string& in, const Opt&) {
                 if (r.ok()) for (auto& b : r.js()) names.push_back(js(b, "Name"));
                 return names;
             });
-            json x = http::get_json("https://api.xposedornot.com/v1/check-email/" + q(t), 12);
-            auto& bl = jo(x, "breaches");
-            if (bl.is_array()) {
-                sources.push_back("XposedOrNot");
-                for (auto& row : bl)
-                    for (auto& n : (row.is_array() ? row : json::array({row}))) if (n.is_string()) want.insert(str::lower(n.get<std::string>()));
+            auto fp = std::async(std::launch::async, [&] {
+                json out = json::array();
+                if (CONF.hibp_key.empty()) return out;
+                http::Resp r = http::get("https://haveibeenpwned.com/api/v3/pasteaccount/" + q(t), 12, 2'000'000,
+                                         {{"hibp-api-key", CONF.hibp_key}, {"User-Agent", "ReconX"}});
+                if (r.ok())
+                    for (auto& p : r.js())
+                        out.push_back({{"source", js(p, "Source")}, {"title", js(p, "Title")}, {"date", js(p, "Date").substr(0, 10)}, {"emails", ji(p, "EmailCount")}});
+                return out;
+            });
+            std::vector<std::string> sites;
+            json an = http::get_json("https://api.xposedornot.com/v1/breach-analytics?email=" + q(t), 15);
+            if (an.is_object() && an.contains("BreachMetrics")) {
+                analytics = xon_analytics(an, sites);
+                sources.push_back("XposedOrNot analytics");
+                for (auto& n : sites) want.insert(str::lower(n));
+            } else {
+                json x = http::get_json("https://api.xposedornot.com/v1/check-email/" + q(t), 12);
+                auto& bl = jo(x, "breaches");
+                if (bl.is_array()) {
+                    sources.push_back("XposedOrNot");
+                    for (auto& row : bl)
+                        for (auto& n : (row.is_array() ? row : json::array({row}))) if (n.is_string()) want.insert(str::lower(n.get<std::string>()));
+                } else if (jo(x, "Error").is_string() || jo(an, "Error").is_string()) sources.push_back("XposedOrNot");
             }
+            pastes = fp.get();
             json hn = fh.get();
             if (!CONF.hibp_key.empty()) sources.push_back("Have I Been Pwned");
             for (auto& n : hn) if (n.is_string()) want.insert(str::lower(n.get<std::string>()));
@@ -1178,6 +1320,14 @@ ResultPtr breaches(const std::string& in, const Opt&) {
             for (auto& n : want)
                 if (!seen.count(n)) found.push_back({{"name", n}, {"title", n}, {"domain", ""}, {"date", ""}, {"count", 0}, {"classes", json::array()}, {"desc", ""}, {"logo", ""}, {"source", "XposedOrNot"}});
         if (mode == "domain") sources.push_back("HIBP + XposedOrNot catalogues");
+        if (mode == "email") {
+            std::string ed = mod::registrable(t.substr(t.find('@') + 1));
+            if (!ed.empty() && !free_mail(ed))
+                for (auto& b : cat) {
+                    std::string bd = str::lower(b["domain"].get<std::string>());
+                    if (!bd.empty() && (bd == ed || mod::registrable(bd) == ed) && org.size() < 12) org.push_back(b);
+                }
+        }
         long long total = 0;
         for (auto& b : found) total += b.value("count", 0LL);
         res->section(mode == "email" ? "Breaches with this email" : "Breaches of this site");
@@ -1191,12 +1341,17 @@ ResultPtr breaches(const std::string& in, const Opt&) {
             if (!cl.empty()) line += " \xc2\xb7 " + str::join(cl, ", ");
             res->kv(b.value("title", b.value("name", "")), line, WARN, b.value("domain", "").empty() ? "" : "https://" + b.value("domain", ""), true);
         }
+        if (!pastes.empty()) res->kv("Pastes", std::to_string(pastes.size()) + " public paste" + (pastes.size() == 1 ? "" : "s") + " list this email", WARN);
+        if (!org.empty()) res->kv("Breaches of the email's own domain", std::to_string(org.size()), WARN);
+        if (analytics.contains("risk_score")) res->kv("Risk (XposedOrNot)", analytics.value("risk_label", "") + " \xc2\xb7 " + std::to_string(analytics["risk_score"].get<long long>()) + "/100",
+                                                     analytics["risk_score"].get<long long>() >= 60 ? BAD : WARN);
         if (mode == "email" && CONF.hibp_key.empty())
             res->note("Add a Have I Been Pwned key in Settings to also search HIBP (it covers more breaches).");
         if (found.empty() && mode == "email" && sources.empty()) res->note("XposedOrNot did not answer; try again in a moment.", WARN);
     }
     res->data = {{"view", "breaches"}, {"mode", mode}, {"query", mode == "password" ? "" : t}, {"found", found},
-                 {"password_count", pw_count}, {"sources", sources}};
+                 {"password_count", pw_count}, {"sources", sources}, {"strength", strength}, {"analytics", analytics},
+                 {"pastes", pastes}, {"org", org}, {"hibp_key", !CONF.hibp_key.empty()}};
     return res;
 }
 
