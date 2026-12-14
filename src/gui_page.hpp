@@ -1103,6 +1103,31 @@ body.frameless:not(.max) #top{padding-right:26px}
 .tile{justify-content:flex-start}                 /* titles line up across a row, whatever the length of the text under them */
 .tile .tic{flex:none}
 .live .tag{background-color:#0a0c0fd9;backdrop-filter:blur(8px)}   /* the globe lines no longer show through the pills */
+
+#prog.on~.results:empty::before{content:"";display:block;height:300px;margin-top:4px;border-radius:18px;border:1px solid var(--line);
+  background:
+    linear-gradient(90deg,transparent 0,#ffffff0a 40%,transparent 80%) 0 0/50% 100% no-repeat,
+    linear-gradient(#ffffff0f,#ffffff0f) 22px 26px/44px 44px no-repeat,
+    linear-gradient(#ffffff12,#ffffff12) 80px 30px/180px 13px no-repeat,
+    linear-gradient(#ffffff0a,#ffffff0a) 80px 52px/120px 10px no-repeat,
+    linear-gradient(#ffffff0a,#ffffff0a) 22px 104px/120px 10px no-repeat,
+    linear-gradient(#ffffff0d,#ffffff0d) 200px 104px/42% 10px no-repeat,
+    linear-gradient(#ffffff0a,#ffffff0a) 22px 140px/100px 10px no-repeat,
+    linear-gradient(#ffffff0d,#ffffff0d) 200px 140px/34% 10px no-repeat,
+    linear-gradient(#ffffff0a,#ffffff0a) 22px 176px/130px 10px no-repeat,
+    linear-gradient(#ffffff0d,#ffffff0d) 200px 176px/48% 10px no-repeat,
+    linear-gradient(#ffffff0a,#ffffff0a) 22px 212px/90px 10px no-repeat,
+    linear-gradient(#ffffff0d,#ffffff0d) 200px 212px/28% 10px no-repeat,
+    #0c0c10;
+  animation:skel44 1.6s ease-in-out infinite,rise42 .5s var(--ease) both}
+@keyframes skel44{from{background-position:-60% 0,22px 26px,80px 30px,80px 52px,22px 104px,200px 104px,22px 140px,200px 140px,22px 176px,200px 176px,22px 212px,200px 212px,0 0}
+  to{background-position:160% 0,22px 26px,80px 30px,80px 52px,22px 104px,200px 104px,22px 140px,200px 140px,22px 176px,200px 176px,22px 212px,200px 212px,0 0}}
+@media (prefers-reduced-motion:reduce){#prog.on~.results:empty::before{animation:none}}
+
+#page:has(#prog.on) .center-hero{min-height:0;padding:10px 0 4px}
+#page:has(#prog.on) .center-hero .mark,#page:has(#prog.on) .center-hero h1,#page:has(#prog.on) .center-hero .sub,#page:has(#prog.on) .center-hero::before,#page:has(#prog.on) .center-hero::after{display:none}
+#page:has(#prog.on) .center-hero .bigsearch{margin-top:0}
+#prog.on{animation:rise42 .45s var(--ease) both}
 </style>
 </head>
 <body>
@@ -3341,7 +3366,7 @@ function satAsk() {
 { const _val = val;
   val = function (f) {
     const u = String(f.url || f.value || ""), m = /^omnisight:\/\/([a-z0-9_]+)\/?(.*)$/i.exec(u);
-    if (!m) return _val(f);
+    if (!m) return (f.url && !/^(https?|ftp|mailto|file):/i.test(String(f.url))) ? esc(f.value) : _val(f);   // text, not an address: no link styling
     let t = m[2]; try { t = decodeURIComponent(t); } catch (e) {}
     const name = (modInfo(m[1].toLowerCase()) || {}).name || m[1];
     return `<span class="lnk pivbtn" data-url="${esc(u)}">${ic("arrow")} Run ${esc(name)}${t ? ` on <b>${esc(t)}</b>` : ""}</span>`;
