@@ -1826,6 +1826,22 @@ select.rxs-n{position:absolute!important;opacity:0!important;pointer-events:none
 .rxs-m div.hi{background:#ffffff14}
 .rxs-m div.dis{opacity:.4;pointer-events:none}
 .rxs-m hr{border:0;height:1px;background:#ffffff14;margin:5px 8px}
+
+/* ══ 4.9.7: fixes ══════════════════════════════════════════════════════ */
+/* no light that follows the cursor over cards */
+.card{--mx:-9999px!important;--my:-9999px!important}
+.card::before{display:none!important}
+/* the status panel's tiles keep their text inside */
+.cc-h>div{min-width:0;flex:1}
+.cc-h small,.cc-h b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cc-big small{white-space:normal}
+/* the profile header: one status dot, not two, and a clean logo tile */
+#sideIn .me .av::after{display:none!important}
+#sideIn .me .av{border-radius:12px!important;overflow:hidden}
+/* the search area stays above the progress card, so its menus are never covered */
+#modTop,#brTop,.center-hero{position:relative;z-index:6}
+.hx-node .nl{max-width:104px;background:#0b0b10cc;padding:1px 7px;border-radius:7px}
+.hx-node:hover{z-index:3}
 </style>
 </head>
 <body>
@@ -2196,8 +2212,8 @@ function route() {
   requestAnimationFrame(moveInd); S.animUntil = performance.now() + 1500;
   const names = {home:"Home",discover:"All modules",breaches:"Breaches",cases:"Cases",case:"Case",graph:"Link graph",library:"Tool library",tools:"Tools & consoles",settings:"Settings"};
   const title = a === "m" ? (modInfo(S.param)?.name || S.param) : names[a] || "Home";
-  const grp = (NAV.find(g => g.items && g.items.some(i => i.r === want)) || {}).s || "ReconX";
-  $("#crumb").innerHTML = `${grp} <span>›</span> <b>${esc(a === "settings" && S.param === "keys" ? "API keys" : title)}</b>`;
+  const grp = (NAV.find(g => g.items && g.items.some(i => i.r === want)) || {}).s || "";
+  $("#crumb").innerHTML = `${grp ? grp + " <span>›</span> " : ""}<b>${esc(a === "settings" && S.param === "keys" ? "API keys" : title)}</b>`;
   stopHero();
   const pg = $("#page"); pg.className = ""; pg.innerHTML = "";
   ({home:pHome,discover:pDiscover,m:pModule,breaches:pBreaches,cases:pCases,case:pCase,graph:pGraph,library:pLibrary,tools:pTools,settings:pSettings}[a] || pHome)(pg);
@@ -3486,6 +3502,9 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "The investigation canvas is tidier: only as many leads as fit, evenly spaced on one ring, without the repeated ACCOUNT tags.",
+      "The top-bar clock shows Swedish time in 24-hour format.",
+      "Fixes: the breadcrumb no longer repeats \"ReconX\", the status panel's text stays inside its tiles, the profile header has one status dot, the platform list closes when a search starts so the progress bar never covers it, and the light that followed the cursor over cards is gone.",
       "No more hitch when you start dragging the window: ReconX remembers how your PC moves it best and starts the move at once.",
       "Dropdowns now match the app: a dark frosted menu with a tick on the current choice, a springy open and close, and arrow keys, Enter, Esc and type-to-jump.",
       "Dragging the window is much smoother: ReconX hands the move to Windows itself, so it glides like any other window and snaps to the screen edges.",
@@ -4168,11 +4187,10 @@ async function libLoad() {
   const isl = document.getElementById("dyn"); if (!isl || document.getElementById("sbTime")) return;
   isl.insertAdjacentHTML("beforebegin", `<div class="sbar sb-time" id="sbTime" title=""></div>`);
   const T = document.getElementById("sbTime");
-  const h12 = new Intl.DateTimeFormat(undefined, {hour: "numeric"}).resolvedOptions().hour12;
-  const tick = () => { const d = new Date(); let h = d.getHours(); const m = String(d.getMinutes()).padStart(2, "0");
-    if (h12) { h = h % 12 || 12; } else h = String(h).padStart(2, "0");
-    const s = `${h}:${m}`; if (T.textContent !== s) T.textContent = s;
-    T.title = d.toLocaleString(undefined, {weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", second: "2-digit"}); };
+  // Swedish time, 24-hour, whatever the computer's own zone and format are set to
+  const SE = new Intl.DateTimeFormat("sv-SE", {timeZone: "Europe/Stockholm", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+  const tick = () => { const d = new Date(), s = SE.format(d); if (T.textContent !== s) T.textContent = s;
+    T.title = d.toLocaleString("sv-SE", {timeZone: "Europe/Stockholm", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", second: "2-digit"}) + " (svensk tid)"; };
   tick(); setTimeout(() => { tick(); setInterval(tick, 1000); }, 1000 - Date.now() % 1000);
 })();
 
@@ -4363,7 +4381,11 @@ async function hxStart() {
   if (g && g.nodes && g.nodes.length > 1) {
     live = true;
     const deg = {}; g.edges.forEach(e => { deg[e.from] = (deg[e.from] || 0) + 1; deg[e.to] = (deg[e.to] || 0) + 1; });
-    const pick = g.nodes.slice().sort((a, b) => (deg[b.id] || 0) - (deg[a.id] || 0)).slice(0, 14);
+    // only as many nodes as fit around the ring with room for their names
+    const bw = box.clientWidth || 600, bh = box.clientHeight || 520, ry = (bh - 220) / 2 - 26, rx = Math.max(60, Math.min(bw / 2 - 92, ry * 2.4));
+    const cap = Math.max(5, Math.min(12, Math.floor(2 * Math.PI * Math.sqrt((rx * rx + ry * ry) / 2) / 92) + 1));
+    const pick = g.nodes.slice().sort((a, b) => (deg[b.id] || 0) - (deg[a.id] || 0)).slice(0, cap);
+    window.hxMore = Math.max(0, g.nodes.length - pick.length);
     const ids = new Set(pick.map(n => n.id));
     nodes = pick.map((n, k) => ({id: n.id, t: n.type, l: n.label || n.id, i: TI[n.type] || "search", root: k === 0, url: n.url}));
     edges = g.edges.filter(e => ids.has(e.from) && ids.has(e.to)).map(e => [e.from, e.to]);
@@ -4377,7 +4399,7 @@ async function hxStart() {
     const POS = {t:[0,0], u:[-.5,-.44], e:[.5,-.44], p:[-.5,.52], d:[.5,.52], ig:[-1,-.95], dc:[-1,.02], gh:[0,-1], mc:[-.98,.98], b:[1,-.95], ip:[1,.06], loc:[.98,.98]};
     nodes.forEach(n => { n.pos = POS[n.id]; });
   }
-  $("#hxMode").textContent = live ? "· this session" : "· how one lead fans out";
+  $("#hxMode").textContent = live ? "· this session" + (window.hxMore ? ` · ${nodes.length} of ${nodes.length + window.hxMore}, open Link graph for all` : "") : "· how one lead fans out";
   const types = [...new Set(nodes.map(n => n.t))].slice(0, 4);
   $("#hxLegend").innerHTML = types.map(t => `<span>${esc(t)}</span>`).join("");
   // layout: root in the middle, its neighbours on a ring, the rest on an outer ring near their parent
@@ -4392,10 +4414,13 @@ async function hxStart() {
   const off = ring1.length ? Math.PI / ring1.length : 0;
   rest.forEach((n, k) => { n.a = -Math.PI / 2 + off * .5 + (k / Math.max(1, rest.length)) * Math.PI * 2; });
   root.ring = 0; root.a = 0;
+  // the session's graph: everything on one outer ring, evenly spaced, each lead next to where it came from
+  if (live) { const o = nodes.filter(n => n !== root).map(n => ({n, k: n.ring === 1 ? n.a : (n.pa === 9 ? 99 : n.pa + .01)})).sort((a, b) => a.k - b.k);
+    o.forEach((x, k) => { x.n.ring = 2; x.n.a = -Math.PI / 2 + (k / o.length) * Math.PI * 2; }); }
   nodes.forEach((n, k) => { n.ph = k * 1.7; n.x = 0; n.y = 0; });
   const holder = $("#hxNodes");
-  holder.innerHTML = nodes.map(n => `<div class="hx-node${n.root ? " root" : ""}" data-id="${esc(n.id)}"><div class="ni">${hxIcon(n.i, "search")}</div><span class="nl">${esc(n.l)}</span>${n.root ? "" : `<span class="nt">${esc(n.t)}</span>`}</div>`).join("");
-  $$(".hx-node", holder).forEach(el => { const n = byId[el.dataset.id]; n.el = el;
+  holder.innerHTML = nodes.map(n => `<div class="hx-node${n.root ? " root" : ""}" data-id="${esc(n.id)}"><div class="ni">${hxIcon(n.i, "search")}</div><span class="nl">${esc(n.l)}</span></div>`).join("");
+  $$(".hx-node", holder).forEach(el => { const n = byId[el.dataset.id]; n.el = el; el.title = n.l + (n.root ? "" : " · " + n.t);
     el.onclick = () => { if (live) go("graph"); else { const m = {username:"m/username", email:"m/email", domain:"m/domain", phone:"m/phone", ip:"m/ip", place:"m/ip", breach:"breaches", profile:"m/platforms", minecraft:"m/minecraft", target:"discover"}[n.t]; if (m) go(m); } }; });
   const E = edges.map(e => [byId[e[0]], byId[e[1]]]).filter(e => e[0] && e[1]);
   const pk = E.map((e, k) => ({e, t: (k * .37) % 1, s: .0016 + (k % 4) * .0005}));
@@ -4981,6 +5006,12 @@ new MutationObserver(() => { for (const a of document.querySelectorAll(".bx-gaug
 /* ══ 4.9.5: the Home canvas rests while it is scrolled out of sight ═══ */
 { const io = new IntersectionObserver(es => { for (const e of es) window.hxOff = !e.isIntersecting; });
   new MutationObserver(() => { const c = document.getElementById("hxCv"); if (c && !c._io) { c._io = 1; window.hxOff = false; io.observe(c); } }).observe(document.body, {childList: true, subtree: true}); }
+
+
+/* ══ 4.9.7: menus close when a search starts ═════════════════════════ */
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".pfmenu.on").forEach(m => m.classList.remove("on")); });
+document.addEventListener("pointerdown", e => { if (e.target.closest && e.target.closest("#rxSc,#rxCc,#dyn")) document.querySelectorAll(".pfmenu.on").forEach(m => m.classList.remove("on")); }, true);
+{ const _run = run; run = function () { document.querySelectorAll(".pfmenu.on,.menu.on").forEach(m => m.classList.remove("on")); return _run.apply(this, arguments); }; }
 
 </script>
 </body>
