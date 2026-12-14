@@ -10,6 +10,8 @@
 #include <map>
 #include <regex>
 #include <set>
+#include <thread>
+#include <chrono>
 
 using namespace ui;
 
@@ -371,6 +373,18 @@ std::string claim(const json& claims, const char* p) {
     return "";
 }
 
+// Wikimedia answers 429 to bursts: wait a moment and ask once more
+json wd_json(const std::string& url) {
+    const std::vector<std::pair<std::string, std::string>> WD = {{"User-Agent", "ReconX-OSINT/5.2 (desktop research app)"}, {"Accept", "application/json"}};
+    for (int i = 0; i < 2; i++) {
+        http::Resp r = http::get(url, 12, 2'000'000, WD);
+        if (r.status == 200) { json j = json::parse(r.body, nullptr, false); return j.is_discarded() ? json() : j; }
+        if (r.status != 429) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1800));
+    }
+    return json();
+}
+
 std::vector<std::string> handles_from(const std::vector<std::string>& w) {
     auto low = [](std::string s) { return str::lower(s); };
     std::string f = low(w.front()), l = low(w.back());
@@ -387,12 +401,11 @@ ResultPtr name(const std::string& in, const Opt&) {
     std::vector<std::string> w = str::split(t, ' ');
     w.erase(std::remove_if(w.begin(), w.end(), [](const std::string& s) { return s.empty(); }), w.end());
     if (w.size() < 2) { res->note("Give a first and a last name, e.g. Ada Lovelace.", WARN); return res; }
-    const std::vector<std::pair<std::string, std::string>> WD = {{"User-Agent", "ReconX-OSINT/5.2 (desktop research app)"}};
     const std::vector<std::pair<std::string, std::string>> GH = {{"Accept", "application/vnd.github+json"}, {"X-GitHub-Api-Version", "2022-11-28"}};
     json wds, ghs, orc;
     {
         Spinner sp("Wikidata · GitHub · ORCID");
-        auto a = std::async(std::launch::async, [&] { return http::get_json("https://www.wikidata.org/w/api.php?action=wbsearchentities&type=item&language=en&limit=10&format=json&search=" + q(t), 12, WD); });
+        auto a = std::async(std::launch::async, [&] { return wd_json("https://www.wikidata.org/w/api.php?action=wbsearchentities&type=item&language=en&limit=10&format=json&search=" + q(t)); });
         auto b = std::async(std::launch::async, [&] { return http::get_json("https://api.github.com/search/users?per_page=8&q=" + q("fullname:\"" + t + "\""), 12, GH); });
         auto c = std::async(std::launch::async, [&] {
             return http::get_json("https://pub.orcid.org/v3.0/expanded-search/?rows=8&q=" + q("given-names:" + w.front() + " AND family-name:" + w.back()), 12, {{"Accept", "application/json"}});
@@ -401,13 +414,14 @@ ResultPtr name(const std::string& in, const Opt&) {
     }
     // Wikidata: keep only people (instance of Q5), then read what their entries publish
     std::vector<std::string> ids;
-    for (auto& s : jobj(wds, "search")) if (!jstr(s, "id").empty()) ids.push_back(jstr(s, "id"));
+    std::map<std::string, std::string> wlabel;
+    for (auto& s : jobj(wds, "search")) if (!jstr(s, "id").empty()) { ids.push_back(jstr(s, "id")); wlabel[jstr(s, "id")] = jstr(s, "label"); }
     int people = 0;
     json jp = json::array();
     res->section("Notable people (Wikidata)");
     if (!ids.empty()) {
-        json ents = jobj(http::get_json("https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims%7Cdescriptions%7Csitelinks%2Furls&languages=en&sitefilter=enwiki&format=json&ids=" +
-                                            str::join(ids, "%7C"), 15, WD), "entities");
+        json ents = jobj(wd_json("https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims%7Cdescriptions%7Csitelinks%2Furls&languages=en&sitefilter=enwiki&format=json&ids=" +
+                                            str::join(ids, "%7C")), "entities");
         std::vector<std::string> place_ids;
         for (auto& id : ids) {
             const json& c = jobj(jobj(ents, id.c_str()), "claims");
@@ -419,7 +433,7 @@ ResultPtr name(const std::string& in, const Opt&) {
             std::sort(place_ids.begin(), place_ids.end());
             place_ids.erase(std::unique(place_ids.begin(), place_ids.end()), place_ids.end());
             if (place_ids.size() > 40) place_ids.resize(40);
-            json lj = jobj(http::get_json("https://www.wikidata.org/w/api.php?action=wbgetentities&props=labels&languages=en&format=json&ids=" + str::join(place_ids, "%7C"), 12, WD), "entities");
+            json lj = jobj(wd_json("https://www.wikidata.org/w/api.php?action=wbgetentities&props=labels&languages=en&format=json&ids=" + str::join(place_ids, "%7C")), "entities");
             for (auto& id : place_ids) label[id] = jstr(jobj(jobj(jobj(lj, id.c_str()), "labels"), "en"), "value");
         }
         static const std::vector<std::tuple<const char*, const char*, std::string>> SOC = {
@@ -435,10 +449,13 @@ ResultPtr name(const std::string& in, const Opt&) {
             std::string from = label[claim(c, "P27")], bplace = label[claim(c, "P19")];
             std::string wiki = jstr(jobj(jobj(e, "sitelinks"), "enwiki"), "url");
             std::string line = desc.empty() ? "no description" : desc;
-            if (!born.empty()) line += " · born " + born.substr(0, born.find("-01-01") == 4 ? 4 : 10) + (bplace.empty() ? "" : " in " + bplace);
+            if (!born.empty()) line += " · born " + born.substr(0, born.find("-01-01") == 4 || born.find("-00") != std::string::npos ? 4 : 10) + (bplace.empty() ? "" : " in " + bplace);
             if (!died.empty()) line += " · died " + died.substr(0, 4);
             if (!from.empty()) line += " · " + from;
-            res->kv(people == 1 ? "Best match" : "Also", line, people == 1 ? OK : TEXT, wiki.empty() ? "https://www.wikidata.org/wiki/" + id : wiki, true);
+            std::string who = wlabel[id].empty() ? t : wlabel[id];
+            res->kv(who + (people == 1 ? " (best match)" : ""), line, people == 1 ? OK : TEXT, "", true);
+            res->kv("  " + std::string(wiki.empty() ? "Wikidata" : "Wikipedia"), wiki.empty() ? "wikidata.org/wiki/" + id : wiki.substr(wiki.find("//") + 2), DIM,
+                    wiki.empty() ? "https://www.wikidata.org/wiki/" + id : wiki);
             json acc = json::array();
             for (auto& [p, site, base] : SOC) {
                 std::string h = claim(c, p);
