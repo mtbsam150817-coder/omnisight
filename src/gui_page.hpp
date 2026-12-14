@@ -1128,6 +1128,71 @@ body.frameless:not(.max) #top{padding-right:26px}
 #page:has(#prog.on) .center-hero .mark,#page:has(#prog.on) .center-hero h1,#page:has(#prog.on) .center-hero .sub,#page:has(#prog.on) .center-hero::before,#page:has(#prog.on) .center-hero::after{display:none}
 #page:has(#prog.on) .center-hero .bigsearch{margin-top:0}
 #prog.on{animation:rise42 .45s var(--ease) both}
+
+/* ══ 4.5: the new logo sits on its own tile ═════════════════════════════ */
+.tb-logo{width:32px!important;height:32px!important;background:none!important;box-shadow:0 6px 18px #000a!important;border-radius:9px!important;transition:transform .35s var(--spring)!important}
+.tb-logo svg.rxlogo{width:32px!important;height:32px!important;display:block}
+.tb-logo:hover{transform:rotate(-6deg) scale(1.08)!important}
+.me .av:has(.rxlogo),.sess .av:has(.rxlogo){background:none!important;border:0!important;border-radius:10px}
+.me .av:has(.rxlogo) svg,.sess .av:has(.rxlogo) svg{width:100%!important;height:100%!important;filter:drop-shadow(0 4px 10px #000c)}
+.center-hero .mark:has(.rxlogo){padding:0;background:none;border:0;box-shadow:none;backdrop-filter:none;width:76px!important;height:76px!important;filter:drop-shadow(0 18px 40px #000)!important}
+.center-hero .mark:has(.rxlogo) svg{width:100%!important;height:100%!important}
+
+/* ══ 4.5: premium finish ═════════════════════════════════════════════════ */
+:root{--hair:#ffffff12;--hair2:#ffffff1f;--lift:0 1px 0 #ffffff0d inset,0 1px 2px #0006,0 12px 32px -12px #000c;--lift2:0 1px 0 #ffffff14 inset,0 2px 4px #0007,0 24px 48px -16px #000e}
+html{font-feature-settings:"cv11","ss01","ss03";font-variant-numeric:tabular-nums}
+body{background:radial-gradient(1100px 620px at 8% -12%,#1d1d25 0%,transparent 60%),radial-gradient(900px 600px at 105% 115%,#16161b 0%,transparent 55%),#050507}
+/* a whisper of film grain, so big dark areas read as a surface instead of a void */
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9999;opacity:.035;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+/* type: tighter, crisper headings */
+.ttl,h1,h2,.center-hero h1,.sec-h h2{letter-spacing:-.028em}
+.ttl{background:linear-gradient(180deg,#ffffff 30%,#b9bcc6);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:#9a9ca6}
+/* top bar: frosted glass with a hairline that catches the light */
+#top{background:linear-gradient(180deg,#0d0d12f2,#09090cf0)!important;backdrop-filter:blur(18px) saturate(1.3);border-bottom:1px solid transparent!important;
+  box-shadow:0 1px 0 #ffffff0d,0 10px 30px -18px #000}
+#top::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,#ffffff26 30%,#ffffff26 70%,transparent)}
+#top{position:relative}
+.tb-name b{letter-spacing:-.02em;font-weight:700;background:linear-gradient(180deg,#fff,#c9ccd5);-webkit-background-clip:text;background-clip:text;color:transparent}
+/* cards: lit from above, hairline edge, soft depth */
+.card{background:radial-gradient(420px circle at var(--mx,-500px) var(--my,-500px),#ffffff0f,transparent 45%),linear-gradient(180deg,#0f0f13,#0a0a0d)!important;
+  border:1px solid var(--hair)!important;box-shadow:var(--lift)}
+.card:hover{border-color:var(--hair2)!important}
+.grid.tiles>.card:hover,.tile.card:hover{box-shadow:var(--lift2)}
+/* buttons: a top highlight and a crisp edge */
+.btn{background:linear-gradient(180deg,#17171c,#101014)!important;border-color:#ffffff17!important;box-shadow:0 1px 0 #ffffff0f inset,0 1px 2px #0008}
+.btn:hover{background:linear-gradient(180deg,#1e1e24,#141418)!important;border-color:#ffffff2a!important}
+.btn.pri,.btn.hot{background:linear-gradient(180deg,#ffffff,#d9dbe2)!important;color:#0a0a0f!important;border-color:transparent!important;box-shadow:0 1px 0 #fff inset,0 -1px 0 #0000001f inset,0 6px 20px -4px #ffffff40,0 2px 4px #0008!important}
+.btn.pri:hover,.btn.hot:hover{background:linear-gradient(180deg,#fff,#eceef2)!important}
+.btn.ghost{background:transparent!important;box-shadow:none}
+/* fields: recessed */
+.input,select.input{background:#08080b!important;border-color:#ffffff14!important;box-shadow:0 1px 2px #000a inset}
+.bigsearch{background:linear-gradient(180deg,#0c0c10,#08080b)!important;border-color:#ffffff1c!important;box-shadow:0 1px 0 #ffffff0d inset,0 24px 60px -20px #000,0 0 0 1px #00000080}
+.bigsearch .go{box-shadow:0 1px 0 #fff inset,0 6px 18px -4px #ffffff55}
+/* chips */
+.tag{background:linear-gradient(180deg,#131317,#0d0d10)!important;border-color:#ffffff17!important}
+.tag.ok{background:linear-gradient(180deg,#0f1d16,#0a130e)!important;border-color:#34d39933!important}
+/* left nav: the active item is a lit glass pill */
+.navi{border-radius:10px}
+.navi:hover{background:#ffffff08}
+#sbInd{background:linear-gradient(180deg,#ffffff12,#ffffff07)!important;border:1px solid #ffffff17!important;box-shadow:0 1px 0 #ffffff14 inset,0 6px 16px -6px #000!important}
+.side-search{background:linear-gradient(180deg,#0e0e12,#0a0a0d)!important;border-color:#ffffff14!important;box-shadow:0 1px 2px #0009 inset}
+/* right panel and session footer: same surfaces as the cards */
+.me,.sess{background:linear-gradient(180deg,#111116,#0b0b0e)!important;border:1px solid var(--hair)!important;box-shadow:var(--lift)}
+#side{background:linear-gradient(180deg,#09090cf2,#070709f2)!important;border-left:1px solid #ffffff0b!important}
+/* status island: glass */
+#island{background:linear-gradient(180deg,#121217e6,#0b0b0ee6)!important;border-color:#ffffff1a!important;box-shadow:0 1px 0 #ffffff12 inset,0 10px 30px -10px #000;backdrop-filter:blur(14px)}
+/* pop-ups */
+#modal.card{box-shadow:0 1px 0 #ffffff14 inset,0 40px 120px -20px #000,0 0 0 1px #ffffff14!important}
+/* scrollbars: thin and only there when you look for them */
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#ffffff14;border:3px solid transparent;border-radius:9px;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:#ffffff2a;background-clip:padding-box;border:3px solid transparent}
+::selection{background:#ffffff30;color:#fff}
+/* result headers and section rules: finer */
+.sec-t,.res .sec,.results h4{letter-spacing:.12em}
+hr,.hr{border-color:#ffffff0f}
 </style>
 </head>
 <body>
@@ -1287,16 +1352,51 @@ const ic = (n, cls) => {
     return `<span class="favw${cls?" "+cls:""}"><img alt="" src="${img("https://www.google.com/s2/favicons?domain=" + d + "&sz=128")}" onerror="favFail(this,'${(Object.values(MODS).find(m => m.i === n)?.fb) || "globe"}')"></span>`; }
   const u = ++icN;
   return BRAND[n] ? `<svg viewBox="0 0 24 24" class="brand${cls?" "+cls:""}">${BRAND[n].replace(/(igg|gq)(\d*)/g, (m, a, b) => a + (b || "") + "_" + u)}</svg>` : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"${cls?` class="${cls}"`:""}>${P[n]||P.search}</svg>`; };
-const LOGO = (w) => `<svg width="${w}" height="${w}" viewBox="0 0 64 64">
-<path fill="#fff" d="M21.5 25.5c-.4-6.2.6-11.6 3.3-14.6 1.6-1.8 3.4-1.4 4.6-.2 1.3 1.3 3.9 1.3 5.2 0 1.2-1.2 3-1.6 4.6.2 2.7 3 3.7 8.4 3.3 14.6z"/>
-<path fill="#0a0a0f" d="M21.6 22.4h20.8l-.2 3H21.8z" opacity=".85"/>
-<path fill="#fff" d="M4.5 27.6c4.6-3.2 14.4-4.6 27.5-4.6s22.9 1.4 27.5 4.6c-3.2 1.6-7.4 1.4-11-.1-4.7-1.2-10.4-1.5-16.5-1.5s-11.8.3-16.5 1.5c-3.6 1.5-7.8 1.7-11 .1z"/>
-<path fill="#fff" d="M22.2 29.3c.3 7.9 4.3 12.9 9.8 12.9s9.5-5 9.8-12.9c-3-.6-6.3-.9-9.8-.9s-6.8.3-9.8.9z"/>
-<path fill="#0a0a0f" d="M22.9 31.2c2.3-.5 5.3-.7 7.2-.4.7 2.2-.6 4.4-3.4 4.5-2.5.1-3.9-1.9-3.8-4.1zm18.2 0c-2.3-.5-5.3-.7-7.2-.4-.7 2.2.6 4.4 3.4 4.5 2.5.1 3.9-1.9 3.8-4.1zM29.6 31.3h4.8v1.1h-4.8z"/>
-<path fill="#fff" d="M6 63c.6-9.4 4.6-15.2 12.4-18.3l4.6-6.2c1.6 3.7 4.8 6.2 9 6.2s7.4-2.5 9-6.2l4.6 6.2C53.4 47.8 57.4 53.6 58 63z"/>
-<path fill="#0a0a0f" d="M32 46.6 26.7 41.6l-2.2 3.3L32 62.4l7.5-17.5-2.2-3.3z" opacity=".9"/>
-<path fill="#fff" d="M32 48.2l-1.6 2.4 1.6 9.6 1.6-9.6z"/>
-</svg>`;
+const RXMARK = function(u, opt = {}) {
+  const radar = opt.radar !== false;
+  return `
+<defs>
+  <linearGradient id="rxS${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#e4e6ec"/><stop offset="1" stop-color="#9ea3b0"/></linearGradient>
+  <linearGradient id="rxB${u}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#c9ccd5"/><stop offset=".5" stop-color="#ffffff"/><stop offset="1" stop-color="#c2c5cf"/></linearGradient>
+  <linearGradient id="rxL${u}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a2d36"/><stop offset=".5" stop-color="#07080b"/><stop offset="1" stop-color="#000"/></linearGradient>
+  <radialGradient id="rxG${u}" cx=".5" cy=".55" r=".5"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+</defs>
+${radar ? `<circle cx="32" cy="33" r="30" fill="url(#rxG${u})"/>
+<g fill="none" stroke="#fff" stroke-linecap="round"><circle cx="32" cy="33" r="29" stroke-opacity=".10" stroke-width=".9"/><path d="M52.5 12.5A29 29 0 0 1 61 33" stroke-opacity=".55" stroke-width="1.4"/></g>
+<circle cx="55.6" cy="16.6" r="1.7" fill="#fff"/>` : ""}
+<path fill="url(#rxS${u})" d="M5 64c.8-9.9 5.6-16 13.8-19.1l4.9-6.1c1.8 3.9 4.8 6.4 8.3 6.4s6.5-2.5 8.3-6.4l4.9 6.1C53.4 48 58.2 54.1 59 64z"/>
+<path fill="#0b0c10" d="M32 47.4l-5.7-5.9-2.4 3.5L32 63.6l8.1-18.6-2.4-3.5z"/>
+<path fill="url(#rxB${u})" d="M32 49.3l-1.9 2.7 1.9 10.6 1.9-10.6z"/>
+<path fill="url(#rxS${u})" d="M21.7 30.2c.4 8.7 4.6 13.9 10.3 13.9s9.9-5.2 10.3-13.9c-3.2-.7-6.7-1-10.3-1s-7.1.3-10.3 1z"/>
+<path fill="url(#rxL${u})" d="M22.4 31.9c2.6-.6 5.9-.8 8-.4.7 2.6-.8 5-3.9 5.1-2.7.1-4.3-2.1-4.1-4.7zm19.2 0c-2.6-.6-5.9-.8-8-.4-.7 2.6.8 5 3.9 5.1 2.7.1 4.3-2.1 4.1-4.7z"/>
+<path fill="#0b0c10" d="M29.9 31.6h4.2v1.2h-4.2z"/>
+<path fill="#fff" fill-opacity=".85" d="M24.2 32.6l2.6-.4-1.6 2.6-1.4.3zm19.2 0l-2.6-.4 1.6 2.6 1.4.3z" transform="translate(0 0)"/>
+<path fill="url(#rxS${u})" d="M19 27.4c-.1-7.7 1.7-13.6 5-16 2.3-1.7 4.4-.8 5.8.4 1.3 1.1 3.1 1.1 4.4 0 1.4-1.2 3.5-2.1 5.8-.4 3.3 2.4 5.1 8.3 5 16z"/>
+<path fill="#0b0c10" d="M19.2 22.6c4.1-.8 8.4-1.2 12.8-1.2s8.7.4 12.8 1.2l.1 3.3c-4.1-.7-8.5-1.1-12.9-1.1s-8.8.4-12.9 1.1z"/>
+<path fill="url(#rxB${u})" d="M3 28.9c5.2-3.7 15.6-5.5 29-5.5s23.8 1.8 29 5.5c-3.4 2-8 2-12.2.6-5-1.3-10.6-1.8-16.8-1.8s-11.8.5-16.8 1.8C11 30.9 6.4 30.9 3 28.9z"/>
+<path fill="#fff" fill-opacity=".9" d="M25.6 12.6c-1.6 1.9-2.6 5.2-2.9 8.9l1.3-.2c.3-3.4 1.1-6.3 2.4-8z"/>`;
+};
+const RXTILE = function(u) {
+  return `
+<defs>
+  <linearGradient id="rxT${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2d36"/><stop offset=".45" stop-color="#15161c"/><stop offset="1" stop-color="#060608"/></linearGradient>
+  <linearGradient id="rxE${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".35" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity=".03"/></linearGradient>
+  <radialGradient id="rxH${u}" cx=".5" cy=".42" r=".62"><stop offset="0" stop-color="#ffffff" stop-opacity=".16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+  <linearGradient id="rxW${u}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity=".75"/></linearGradient>
+  <clipPath id="rxC${u}"><rect x="1" y="1" width="62" height="62" rx="15"/></clipPath>
+</defs>
+<rect x="1" y="1" width="62" height="62" rx="15" fill="url(#rxT${u})"/>
+<g clip-path="url(#rxC${u})">
+  <rect x="1" y="1" width="62" height="62" fill="url(#rxH${u})"/>
+  <g fill="none" stroke="#fff"><circle cx="32" cy="35" r="29" stroke-opacity=".07"/><circle cx="32" cy="35" r="20" stroke-opacity=".06"/></g>
+  <path d="M32 6A29 29 0 0 1 59.6 26" fill="none" stroke="url(#rxW${u})" stroke-width="1.6" stroke-linecap="round"/>
+  <circle cx="55.2" cy="14.4" r="1.5" fill="#fff"/><circle cx="55.2" cy="14.4" r="3.6" fill="#fff" fill-opacity=".14"/>
+  <g transform="translate(8.3 16.2) scale(.74)">${RXMARK(u, {radar: false})}</g>
+</g>
+<rect x="1.5" y="1.5" width="61" height="61" rx="14.5" fill="none" stroke="url(#rxE${u})"/>`;
+};
+let RXN = 0;
+const LOGO = (w) => `<svg width="${w}" height="${w}" viewBox="0 0 64 64" class="rxlogo">${RXTILE("L" + (++RXN))}</svg>`;
 
 /* ══ module catalogue ════════════════════════════════════════════════ */
 const MODS = {
@@ -2553,7 +2653,7 @@ function countUp(el) {
 /* ══ boot ════════════════════════════════════════════════════════════ */
 async function boot() {
   if (localStorage.getItem("rx_navc") === "1") document.body.classList.add("navc");
-  $(".tb-logo").innerHTML = LOGO(22); $("#tbVer").textContent = "v" + VERSION;
+  $(".tb-logo").innerHTML = LOGO(32); $("#tbVer").textContent = "v" + VERSION;
   rail(); wireWindow(); wirePalette(); wireMotion();
   $("#sideBtn").innerHTML = ic("side"); $("#sideBtn").onclick = toggleSide;
   $("#palBtn").innerHTML = ic("search"); $("#palBtn").onclick = palette;
@@ -2750,6 +2850,8 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "A new logo: the ReconX agent redrawn in silver on a glass app tile with a radar sweep, sharp from the taskbar to full screen.",
+      "A premium finish across the whole app: frosted top bar, lit cards with hairline edges, buttons and fields with real depth, a glass highlight on the active page, finer type and a hint of film grain. Same layout, same look, just more polished.",
       "Username search is about twice as fast with the same results: twice as many sites are checked at once, each hit is double-checked while the rest are still running, and the profile picture is looked up from every site at the same time.",
       "Fly-to in God's Eye View is quicker and more reliable: the place search asks two services at once, retries, and remembers places you already found.",
       "The world map no longer draws thin bands across the Arctic where land crosses the date line.",
