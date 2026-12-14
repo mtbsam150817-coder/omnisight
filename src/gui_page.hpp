@@ -1193,6 +1193,35 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9999;o
 /* result headers and section rules: finer */
 .sec-t,.res .sec,.results h4{letter-spacing:.12em}
 hr,.hr{border-color:#ffffff0f}
+
+/* ══ 4.6: glass island with an iPhone-style status bar either side ══════ */
+.tb-c{display:flex;align-items:center;justify-content:center;gap:22px}
+#island{background:linear-gradient(180deg,#ffffff17,#ffffff07)!important;border:1px solid #ffffff21!important;
+  backdrop-filter:blur(22px) saturate(1.7);-webkit-backdrop-filter:blur(22px) saturate(1.7);
+  box-shadow:0 1px 0 #ffffff2e inset,0 -1px 0 #00000059 inset,0 0 0 .5px #00000080,0 10px 28px -10px #000c!important}
+#island::after{content:"";position:absolute;inset:1px 12px auto;height:45%;border-radius:999px 999px 40% 40%;pointer-events:none;
+  background:linear-gradient(180deg,#ffffff14,transparent)}
+#island .badge{background:#ffffff0f!important;border-color:#ffffff24!important;backdrop-filter:blur(8px)}
+#island #jobTime{color:#ffffff73}
+#island.run{border-color:#ffffff4d!important;box-shadow:0 1px 0 #ffffff33 inset,0 0 0 4px #ffffff0d,0 12px 34px -8px #000!important}
+#top{background:linear-gradient(180deg,#0e0e13c7,#09090cc2)!important}
+.sbar{display:flex;align-items:center;gap:7px;color:#fff;font-family:-apple-system,"SF Pro Text","SF Pro Display",InterRX,system-ui,sans-serif;user-select:none;cursor:default}
+.sb-time{font-size:15.5px;font-weight:650;letter-spacing:-.01em;font-variant-numeric:tabular-nums;min-width:44px;text-align:right}
+.sb-time span{transition:opacity .25s}
+.sb-icons{gap:6px;min-width:76px}
+.sb-icons svg{display:block;overflow:visible}
+.sb-sig rect{fill:#fff;transition:opacity .4s}
+.sb-wifi path{fill:#fff;transition:opacity .4s}
+.sb-bat .shell{fill:none;stroke:#ffffff66;stroke-width:1}
+.sb-bat .cap{fill:#ffffff66}
+.sb-bat .lvl{fill:#fff;transition:width .6s var(--ease),fill .3s}
+.sb-bat.charging .lvl{fill:#34c759}
+.sb-bat.low .lvl{fill:#ff3b30}
+.sb-bat .bolt{fill:#fff;stroke:#000;stroke-width:.6;opacity:0;transition:opacity .3s}
+.sb-bat.charging .bolt{opacity:1}
+.sbar.off .sb-sig rect,.sbar.off .sb-wifi path{opacity:.28!important}
+.sb-pct{font-size:11px;font-weight:600;color:#ffffffb3;margin-left:-1px;display:none}
+@media (max-width:1180px){.sbar{display:none}}
 </style>
 </head>
 <body>
@@ -2850,6 +2879,7 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "An iPhone-style top bar: the status pill is now see-through glass like the Dynamic Island, with the time on its left and live signal, Wi-Fi and battery icons on its right (hover them for the details).",
       "A new logo: the ReconX agent redrawn in silver on a glass app tile with a radar sweep, sharp from the taskbar to full screen.",
       "A premium finish across the whole app: frosted top bar, lit cards with hairline edges, buttons and fields with real depth, a glass highlight on the active page, finer type and a hint of film grain. Same layout, same look, just more polished.",
       "Username search is about twice as fast with the same results: twice as many sites are checked at once, each hit is double-checked while the rest are still running, and the profile picture is looked up from every site at the same time.",
@@ -3502,6 +3532,43 @@ async function libLoad() {
   } else L.innerHTML = `<div class="empty">${ic("book")}<b>No tool matches</b><small style="display:block;margin-top:4px;color:var(--faint)">Try a shorter word, or pick another group.</small></div>`;
   L.scrollTop = 0;
 }
+
+
+/* ══ 4.6: iPhone-style status bar ═════════════════════════════════════ */
+(() => {
+  const isl = document.getElementById("island"); if (!isl || document.getElementById("sbTime")) return;
+  isl.insertAdjacentHTML("beforebegin", `<div class="sbar sb-time" id="sbTime" title=""></div>`);
+  isl.insertAdjacentHTML("afterend", `<div class="sbar sb-icons" id="sbIcons">
+    <svg class="sb-sig" width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="8" width="3.2" height="4" rx="1"/><rect x="4.9" y="5.6" width="3.2" height="6.4" rx="1"/><rect x="9.8" y="3" width="3.2" height="9" rx="1"/><rect x="14.7" y="0" width="3.2" height="12" rx="1"/></svg>
+    <svg class="sb-wifi" width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.6 5.7 9.2a3.3 3.3 0 0 1 4.6 0z"/><path d="M3.6 7.1A6.2 6.2 0 0 1 12.4 7.1l-1.4 1.4a4.2 4.2 0 0 0-6 0z"/><path d="M1.4 4.9a9.3 9.3 0 0 1 13.2 0l-1.4 1.4a7.3 7.3 0 0 0-10.4 0z"/></svg>
+    <svg class="sb-bat" width="27" height="13" viewBox="0 0 27 13"><rect class="shell" x=".5" y=".5" width="23" height="12" rx="3.6"/><rect class="lvl" x="2" y="2" width="20" height="9" rx="2.2"/><path class="cap" d="M25 4.4c.9.3 1.5 1.1 1.5 2.1s-.6 1.8-1.5 2.1z"/><path class="bolt" d="M13.4 1.6 8.6 7.2h3.2l-1.2 4.2 4.8-5.6h-3.2z"/></svg>
+    <span class="sb-pct" id="sbPct"></span></div>`);
+  const T = document.getElementById("sbTime"), I = document.getElementById("sbIcons");
+  const h12 = new Intl.DateTimeFormat(undefined, {hour: "numeric"}).resolvedOptions().hour12;
+  const tick = () => { const d = new Date(); let h = d.getHours(); const m = String(d.getMinutes()).padStart(2, "0");
+    if (h12) { h = h % 12 || 12; } else h = String(h).padStart(2, "0");
+    const s = `${h}:${m}`; if (T.textContent !== s) T.textContent = s;
+    T.title = d.toLocaleString(undefined, {weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", second: "2-digit"}); };
+  tick(); setTimeout(() => { tick(); setInterval(tick, 1000); }, 1000 - Date.now() % 1000);
+  // signal: how quick the connection is (Chromium reports its own measured round trip)
+  const st = {bat: null};
+  const net = () => { const on = navigator.onLine, c = navigator.connection; I.classList.toggle("off", !on);
+    const rtt = c && typeof c.rtt === "number" ? c.rtt : null, dl = c && c.downlink;
+    const bars = !on ? 0 : rtt == null ? 4 : rtt <= 100 ? 4 : rtt <= 250 ? 3 : rtt <= 600 ? 2 : 1;
+    I.querySelectorAll(".sb-sig rect").forEach((r, i) => r.style.opacity = i < bars ? 1 : .28);
+    const arcs = !on ? 0 : dl == null ? 3 : dl >= 5 ? 3 : dl >= 1.5 ? 2 : 1;
+    I.querySelectorAll(".sb-wifi path").forEach((p, i) => p.style.opacity = i < arcs ? 1 : .28);
+    st.net = !on ? "Offline" : "Online" + (rtt != null ? ` · ${rtt} ms round trip` : "") + (dl ? ` · ~${dl} Mbit/s` : "");
+    I.title = st.net + (st.bat || ""); };
+  addEventListener("online", net); addEventListener("offline", net); navigator.connection?.addEventListener?.("change", net); net();
+  // battery: the real level where the computer has one
+  const B = I.querySelector(".sb-bat"), L = B.querySelector(".lvl");
+  const bat = b => { const lv = Math.max(0, Math.min(1, b.level)), ch = b.charging, desktop = ch && lv >= 1 && b.chargingTime === 0;
+    L.setAttribute("width", (20 * Math.max(lv, .06)).toFixed(1));
+    B.classList.toggle("charging", ch && !desktop); B.classList.toggle("low", !ch && lv <= .2);
+    st.bat = desktop ? " · on mains power" : ` · battery ${Math.round(lv * 100)}%${ch ? " (charging)" : ""}`; I.title = (st.net || "") + st.bat; };
+  if (navigator.getBattery) navigator.getBattery().then(b => { bat(b); ["levelchange", "chargingchange", "chargingtimechange"].forEach(e => b.addEventListener(e, () => bat(b))); }).catch(() => {});
+})();
 
 </script>
 </body>
