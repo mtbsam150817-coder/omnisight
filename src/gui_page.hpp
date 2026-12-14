@@ -1867,6 +1867,21 @@ select.rxs-n{position:absolute!important;opacity:0!important;pointer-events:none
 #drawer>.spread:first-child .iconbtn{width:30px;height:30px;flex:none;border-radius:50%;border:0;background:#ffffff14;color:#c7c7cc;box-shadow:none}
 #drawer>.spread:first-child .iconbtn:hover{background:#ffffff24;color:#fff}
 #drawer>.spread:first-child .iconbtn svg{width:14px;height:14px;stroke-width:2.4}
+
+/* ══ 5.0: summary cards on top of a result ═══════════════════════════ */
+.v5c{margin:2px 18px 14px;padding:16px 18px;border-radius:18px;background:linear-gradient(180deg,#ffffff0a,#ffffff04);box-shadow:inset 0 0 0 1px #ffffff12;
+  display:grid;grid-template-columns:auto 1fr;gap:4px 16px;align-items:center;animation:rise42 .45s var(--ease) both}
+.v5c .v5i{grid-row:span 3;width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:#ffffff10;color:#fff;overflow:hidden}
+.v5c .v5i img{width:100%;height:100%;object-fit:cover}
+.v5c .v5i svg{width:24px;height:24px}
+.v5c .k{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:#8e8e98}
+.v5c h4{margin:0;font-size:19px;font-weight:700;letter-spacing:-.01em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v5c .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.v5c .chip5{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;background:#ffffff0d;font-size:12px;color:#d6d6de;white-space:nowrap}
+.v5c .chip5 b{color:#fff;font-weight:650}
+.v5c .chip5.ok{background:#30d15822;color:#7ee2a0}.v5c .chip5.warn{background:#ff9f0a22;color:#ffc46b}.v5c .chip5.bad{background:#ff453a22;color:#ff8a82}
+.v5c .chip5.port{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+.v5c .chip5.port.risk{background:#ff9f0a22;color:#ffc46b}
 </style>
 </head>
 <body>
@@ -3528,6 +3543,12 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("close")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "ReconX 5: every core module learned from the OSINT tools people share on TikTok.",
+      "Username (like Maigret): ReconX now opens the profiles it finds and reads the name, bio, location, picture and the other accounts they link to. You get the most likely real name, whether it is the same person across sites, every new lead as a button that searches it next, and close variants of the name to try.",
+      "Email (like gitfive and Epieos): which GitHub accounts commit with the address, the name on those commits, and whether a verified PGP key exists. Forged commits and key-server spam are flagged.",
+      "IP (Shodan InternetDB): open ports with what they are, sensitive services such as Remote Desktop or databases, the software seen, known vulnerabilities as buttons into the CVE module, and Shodan's tags.",
+      "Domain (like theHarvester): a security-headers grade, plus the email addresses, phone numbers, social accounts and analytics IDs the site publishes. Sites that share an analytics ID usually have the same owner.",
+      "Phone (like PhoneInfoga): every way the number is written, and grouped searches for where it is published: social networks, ads, spam reports, temporary SMS sites, business listings and documents. The account-recovery link is gone: only public sources.",
       "The Breaches search-type menu (and the other small pop-up menus) now match the new dropdowns, with a check by the chosen one.",
       "Close buttons show a proper ✕ again instead of the X (Twitter) logo.",
       "The result panel has a header that stays at the top while you scroll and a round close button; Escape closes it too.",
@@ -4394,7 +4415,8 @@ function hxCases() {
 }
 function hxNews() {
   const el = $("#hxNew"); if (!el) return;
-  const items = ["A new Home: a live investigation canvas, your session at a glance, and every entity one click away.",
+  const items = ["ReconX 5: Username reads the profiles it finds and tells you the most likely real name, plus new leads to follow.",
+    "IP shows open ports, sensitive services and known vulnerabilities; Domain lists the contacts and accounts a site publishes.",
     "Platforms covers 28 sites, from Instagram and X to Chess.com and GitHub, each with a Breaches card.",
     "A black Dynamic Island for search status, with a live activity meter beside it."];
   el.innerHTML = items.map((t, k) => `<div class="hx-new"><span class="n">${k + 1}</span><p>${esc(t)}</p></div>`).join("");
@@ -5044,6 +5066,39 @@ document.addEventListener("pointerdown", e => { if (e.target.closest && e.target
 
 
 document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#drawer")?.classList.contains("on") && !document.querySelector(".modal-bg.on,.rxs-m.on")) closeDrawer(); });
+
+/* ══ 5.0: identity and exposure cards ═════════════════════════════════ */
+function v5Card(r) {
+  const d = r.data || {};
+  if (r.type === "username" && d.identity && d.identity.tried) {
+    const I = d.identity, top = (I.names || [])[0], n = top ? top.sites.length : 0;
+    const conf = !top ? ["warn", "no name found"] : n >= 3 ? ["ok", "same name on " + n + " sites"] : n === 2 ? ["ok", "same name on 2 sites"] : ["warn", "names differ"];
+    const chips = [`<span class="chip5 ${conf[0]}">${esc(conf[1])}</span>`,
+      ...(I.locations || []).slice(0, 2).map(l => `<span class="chip5">${ic("pin")} ${esc(l.location)}</span>`),
+      `<span class="chip5"><b>${I.read}</b> of ${I.tried} profiles read</span>`,
+      I.links ? `<span class="chip5"><b>${I.links}</b> linked accounts</span>` : "", I.emails ? `<span class="chip5 ok"><b>${I.emails}</b> email${I.emails > 1 ? "s" : ""}</span>` : ""].join("");
+    return `<div class="v5c"><div class="v5i">${ic("user")}</div><div class="k">Identity · read from the profiles</div>
+      <h4>${top ? esc(top.name) : "No real name published"}</h4><div class="chips">${chips}</div></div>`;
+  }
+  if (r.type === "ip" && d.exposure) {
+    const E = d.exposure, RISK = new Set([21,23,111,135,139,161,445,1433,1883,2375,3306,3389,5432,5900,6379,9100,9200,11211,27017,554,37777]);
+    const lvl = E.vulns.length ? ["bad", E.vulns.length + " known vulnerabilities"] : E.risky ? ["warn", E.risky + " sensitive services open"] : E.ports.length ? ["ok", "ordinary services only"] : ["ok", "nothing open seen"];
+    const chips = [`<span class="chip5 ${lvl[0]}">${esc(lvl[1])}</span>`, ...E.ports.slice(0, 14).map(p => `<span class="chip5 port${RISK.has(+p) ? " risk" : ""}">${esc(String(p))}</span>`),
+      ...(E.tags || []).slice(0, 4).map(t => `<span class="chip5">${esc(t)}</span>`)].join("");
+    return `<div class="v5c"><div class="v5i">${ic("shield")}</div><div class="k">Exposure · Shodan InternetDB</div>
+      <h4>${E.ports.length ? E.ports.length + " open port" + (E.ports.length > 1 ? "s" : "") : "No open ports seen"}</h4><div class="chips">${chips}</div></div>`;
+  }
+  return "";
+}
+{ const _rg = renderGeneric;
+  renderGeneric = function (r) { const h = _rg(r), c = v5Card(r); return c ? h.replace('<div class="rx-acts">', c + '<div class="rx-acts">') : h; }; }
+{ const _si = rxSecIcon;
+  rxSecIcon = function (n) { const l = (n || "").toLowerCase();
+    if (/identity|same person/.test(l)) return "user"; if (/exposure|vulnerab/.test(l)) return "shield"; if (/pgp/.test(l)) return "key";
+    if (/footprint|published/.test(l)) return "search"; if (/written|format/.test(l)) return "hash"; if (/public code|github/.test(l)) return "terminal";
+    if (/leads/.test(l)) return "link"; if (/variant/.test(l)) return "sparkle"; if (/contacts and accounts/.test(l)) return "mail"; if (/profiles say/.test(l)) return "chat";
+    return _si(n); }; }
+
 </script>
 </body>
 </html>

@@ -1115,6 +1115,193 @@ static void enrich(Result& res, const std::string& user, const std::set<std::str
     }
 }
 
+// ── v5: read the profiles that were found, like Maigret does ─────────────────
+// Each public profile page carries a name, a bio, a picture and often links to the person's other
+// accounts. Reading them turns "this name is taken on 30 sites" into "this is probably one person,
+// called X, from Y, who also runs these accounts", and every new handle or address is a lead.
+namespace v5 {
+struct Page { std::string site, url, name, bio, loc, avatar; std::vector<std::pair<std::string, std::string>> links; std::vector<std::string> emails; };
+
+std::string host_of(const std::string& u) {
+    size_t s = u.find("://"), b = s == std::string::npos ? 0 : s + 3;
+    size_t e = u.find_first_of("/?#:", b);
+    std::string h = str::lower(u.substr(b, e == std::string::npos ? std::string::npos : e - b));
+    for (const char* p : {"www.", "m.", "mobile."}) if (str::starts(h, p)) h = h.substr(strlen(p));
+    return h;
+}
+static std::string brand_of(const std::string& host) {
+    auto parts = str::split(host, '.');
+    return parts.size() >= 2 ? parts[parts.size() - 2] : host;
+}
+static const std::vector<std::pair<std::string, std::string>> SOC = {
+    {"twitter.com", "X"}, {"x.com", "X"}, {"instagram.com", "Instagram"}, {"facebook.com", "Facebook"}, {"tiktok.com", "TikTok"},
+    {"youtube.com", "YouTube"}, {"github.com", "GitHub"}, {"gitlab.com", "GitLab"}, {"linkedin.com", "LinkedIn"}, {"reddit.com", "Reddit"},
+    {"twitch.tv", "Twitch"}, {"t.me", "Telegram"}, {"bsky.app", "Bluesky"}, {"threads.net", "Threads"}, {"pinterest.com", "Pinterest"},
+    {"soundcloud.com", "SoundCloud"}, {"steamcommunity.com", "Steam"}, {"patreon.com", "Patreon"}, {"ko-fi.com", "Ko-fi"},
+    {"buymeacoffee.com", "Buy Me a Coffee"}, {"linktr.ee", "Linktree"}, {"beacons.ai", "Beacons"}, {"carrd.co", "Carrd"}, {"bio.link", "bio.link"},
+    {"medium.com", "Medium"}, {"substack.com", "Substack"}, {"mastodon.social", "Mastodon"}, {"keybase.io", "Keybase"},
+    {"snapchat.com", "Snapchat"}, {"vk.com", "VK"}, {"kick.com", "Kick"}, {"roblox.com", "Roblox"}, {"discord.gg", "Discord server"},
+    {"spotify.com", "Spotify"}, {"behance.net", "Behance"}, {"dribbble.com", "Dribbble"}, {"deviantart.com", "DeviantArt"}, {"tumblr.com", "Tumblr"}};
+std::string social_name(const std::string& host) {
+    for (auto& s : SOC) if (host == s.first || str::ends(host, "." + s.first)) return s.second;
+    return "";
+}
+// The account name in a social link: x.com/name, youtube.com/@name, name.substack.com
+std::string handle_of(const std::string& url) {
+    std::string h = host_of(url);
+    for (const char* sub : {"substack.com", "carrd.co", "tumblr.com", "deviantart.com", "bio.link"})
+        if (str::ends(h, std::string(".") + sub)) return h.substr(0, h.size() - strlen(sub) - 1);
+    size_t s = url.find("://"); size_t p = url.find('/', s == std::string::npos ? 0 : s + 3);
+    if (p == std::string::npos) return "";
+    std::string seg = url.substr(p + 1);
+    seg = seg.substr(0, seg.find_first_of("/?#"));
+    if (!seg.empty() && seg[0] == '@') seg = seg.substr(1);
+    if (h == "bsky.app") {   // bsky.app/profile/name.bsky.social
+        size_t q2 = url.find("/profile/");
+        if (q2 == std::string::npos) return "";
+        seg = url.substr(q2 + 9); seg = seg.substr(0, seg.find_first_of("/?#"));
+        if (str::ends(seg, ".bsky.social")) seg = seg.substr(0, seg.size() - 12);
+    }
+    if (h == "reddit.com" || h == "youtube.com") {   // reddit.com/user/name, youtube.com/c/name
+        auto parts = str::split(url.substr(p + 1), '/');
+        if (parts.size() >= 2 && (parts[0] == "user" || parts[0] == "u" || parts[0] == "c")) seg = parts[1].substr(0, parts[1].find_first_of("?#"));
+        else if (h == "youtube.com" && url.find("/@") == std::string::npos) return "";
+    }
+    static const std::set<std::string> SKIP = {"intent", "share", "sharer", "sharer.php", "home", "login", "signup", "hashtag", "search", "explore",
+        "about", "legal", "privacy", "terms", "help", "policies", "p", "watch", "channel", "i", "tos", "settings", "download", "jobs", "careers",
+        "company", "pages", "groups", "events", "status", "en", "contact", "support", "blog", "dialog", "plugins", "tr", "joinchat", "s", "results"};
+    if (seg.empty() || SKIP.count(str::lower(seg)) || seg.size() > 40) return "";
+    for (char ch : seg) if (!isalnum((unsigned char)ch) && ch != '_' && ch != '.' && ch != '-') return "";
+    return seg;
+}
+// "torvalds (Linus Torvalds) · GitHub" → "Linus Torvalds"; "Jane Doe (@jane) | X" → "Jane Doe"
+std::string clean_name(std::string t, const std::string& user, const std::string& site) {
+    for (const char* tail : {"'s profile", "’s profile", "'s Profile"}) { size_t p = t.find(tail); if (p != std::string::npos) t = t.substr(0, p); }
+    // split "A | B · C :: D" and keep the first part that is not the site's own name
+    std::vector<std::string> parts{t};
+    for (const char* sep : {" | ", " · ", " :: ", " - ", " — ", " – ", " on ", " • "}) {
+        std::vector<std::string> nx;
+        for (auto& p : parts) { size_t a = 0, b; while ((b = p.find(sep, a)) != std::string::npos) { nx.push_back(p.substr(a, b - a)); a = b + strlen(sep); } nx.push_back(p.substr(a)); }
+        parts = nx;
+    }
+    std::string brand = str::lower(brand_of(host_of("https://" + site)));
+    auto squash = [](std::string s) { s = str::lower(s); s.erase(std::remove(s.begin(), s.end(), ' '), s.end()); return s; };
+    t.clear();
+    for (auto& p : parts) { std::string s = str::trim(p); if (!s.empty() && squash(s).find(brand) == std::string::npos && brand.find(squash(s)) == std::string::npos) { t = s; break; } }
+    std::string inner;
+    size_t a = t.find('('), b = t.find(')', a == std::string::npos ? 0 : a);
+    if (a != std::string::npos && b != std::string::npos) { inner = str::trim(t.substr(a + 1, b - a - 1)); t = t.substr(0, a) + t.substr(b + 1); }
+    t = str::trim(t);
+    auto norm = [](std::string s) { s = str::lower(s); s.erase(std::remove_if(s.begin(), s.end(), [](char c) { return c == '@' || c == ' '; }), s.end()); return s; };
+    if (norm(t) == norm(user) && !inner.empty() && norm(inner) != norm(user) && inner[0] != '@') t = inner;
+    std::string lt = str::lower(t);
+    if (t.empty() || norm(t) == norm(user) || t.size() > 48 || lt.find(str::lower(brand_of(host_of("https://" + site)))) != std::string::npos ||
+        lt.find(str::lower(site)) != std::string::npos)
+        return "";
+    for (const char* bad : {"profile", "log in", "login", "sign up", "not found", "404", "error", "page", "user", "account", "just a moment", "attention required",
+                            "access denied", "redirect", "home", "welcome", "loading", "make your day", "watch", "videos", "official site", "sign in"})
+        if (lt.find(bad) != std::string::npos) return "";
+    return t;
+}
+std::string json_str(const std::string& body, const std::string& key) {
+    std::string needle = "\"" + key + "\":\"";
+    size_t p = body.find(needle);
+    if (p == std::string::npos) { needle = "\"" + key + "\": \""; p = body.find(needle); }
+    if (p == std::string::npos) return "";
+    size_t s = p + needle.size(), e = body.find('"', s);
+    if (e == std::string::npos || e - s < 2 || e - s > 60) return "";
+    std::string v = body.substr(s, e - s);
+    if (v.find('\\') != std::string::npos || v.find('<') != std::string::npos) return "";
+    return v;
+}
+static bool generic_bio(const std::string& b) {
+    std::string l = str::lower(b);
+    for (const char* g : {"sign up", "log in to", "create an account", "join millions", "download the app", "the world's", "is a platform",
+                          "welcome to", "discover ", "best place", "free online", "watch live", "get the app", "enable javascript", "cookies",
+                          "one of the millions", "explore together", "check out", "on roblox", "steam community", "is on ", "has a profile", "see their"})
+        if (l.find(g) != std::string::npos) return true;
+    return false;
+}
+Page read(const std::string& site, const std::string& url, const std::string& user) {
+    Page pg; pg.site = site; pg.url = url;
+    http::Resp r = http::get(url, 9, 450'000);
+    if (r.status != 200 || r.body.size() < 200) return pg;
+    const std::string& h = r.body;
+    std::string t = meta_content(h, "og:title");
+    if (t.empty()) t = meta_content(h, "twitter:title");
+    if (t.empty()) t = tag_text(h, "title");
+    pg.name = clean_name(t, user, host_of(url));
+    std::string d = meta_content(h, "og:description");
+    if (d.empty()) d = meta_content(h, "description");
+    if (!d.empty() && !generic_bio(d)) pg.bio = trunc(d, 220);
+    for (const char* k : {"addressLocality", "location", "homeLocation"}) if (pg.loc.empty()) pg.loc = json_str(h, k);
+    if (str::lower(pg.loc) == "null" || str::lower(pg.loc) == "none") pg.loc.clear();
+    pg.avatar = meta_content(h, "og:image");
+    std::string own = host_of(url), ownb = brand_of(own);
+    std::set<std::string> seen;
+    size_t lim = std::min<size_t>(h.size(), 450'000);
+    {   // the site's own footer ("follow us on …") is not the person's
+        std::string low = str::lower(h.substr(0, lim));
+        size_t f = low.find("<footer");
+        if (f != std::string::npos && f > lim / 3) lim = f;
+    }
+    for (size_t p = h.find("href=", 0); p != std::string::npos && p < lim && pg.links.size() < 12; p = h.find("href=", p + 5)) {
+        char qc = p + 5 < h.size() ? h[p + 5] : 0;
+        if (qc != '"' && qc != '\'') continue;
+        size_t e = h.find(qc, p + 6);
+        if (e == std::string::npos || e - p > 400) continue;
+        std::string u = str::html_unesc(h.substr(p + 6, e - p - 6));
+        if (str::starts(str::lower(u), "mailto:")) {
+            std::string m = str::lower(u.substr(7, u.find('?') == std::string::npos ? std::string::npos : u.find('?') - 7));
+            if (is_email(m) && brand_of(m.substr(m.find('@') + 1)) != ownb && std::find(pg.emails.begin(), pg.emails.end(), m) == pg.emails.end()) pg.emails.push_back(m);
+            continue;
+        }
+        if (!str::starts(u, "http")) continue;
+        std::string hh = host_of(u);
+        if (hh == own || brand_of(hh) == ownb) continue;
+        size_t ts = h.rfind('<', p), te = h.find('>', p);
+        std::string tag = ts != std::string::npos && te != std::string::npos ? str::lower(h.substr(ts, te - ts)) : "";
+        bool me = tag.find("rel=\"me") != std::string::npos || tag.find(" me\"") != std::string::npos || tag.find("rel='me") != std::string::npos;
+        std::string sn = social_name(hh), hd = handle_of(u);
+        if (sn.empty() && !me) continue;
+        std::string lhd = str::lower(hd);
+        if (!sn.empty() && (hd.empty() || lhd.find(ownb) != std::string::npos || (lhd.size() >= 4 && ownb.find(lhd) != std::string::npos) ||
+                            lhd == str::lower(brand_of(hh))))
+            continue;   // the site's own accounts (docker.run on Docker Hub, rubygems on RubyGems)
+        std::string key = str::lower(u);
+        while (!key.empty() && key.back() == '/') key.pop_back();
+        if (!seen.insert(key).second) continue;
+        pg.links.push_back({sn.empty() ? "Website" : sn, u});
+    }
+    for (auto& w : str::split(pg.bio, ' ')) {   // addresses written in the bio itself
+        std::string m = str::lower(str::trim(w));
+        while (!m.empty() && std::string(".,;:)!").find(m.back()) != std::string::npos) m.pop_back();
+        if (is_email(m) && std::find(pg.emails.begin(), pg.emails.end(), m) == pg.emails.end()) pg.emails.push_back(m);
+    }
+    return pg;
+}
+// Maigret --permute: the same person often keeps a close variant of the name elsewhere.
+std::vector<std::string> variants(const std::string& user) {
+    std::vector<std::string> v, parts;
+    std::string cur;
+    for (char ch : user) { if (ch == '.' || ch == '_' || ch == '-') { if (!cur.empty()) parts.push_back(cur); cur.clear(); } else cur += ch; }
+    if (!cur.empty()) parts.push_back(cur);
+    auto add = [&](const std::string& s) { if (s.size() >= 3 && str::lower(s) != str::lower(user) && std::find(v.begin(), v.end(), s) == v.end()) v.push_back(s); };
+    if (parts.size() > 1) {
+        for (const char* j : {"", ".", "_", "-"}) add(str::join(parts, j));
+        std::vector<std::string> rev(parts.rbegin(), parts.rend());
+        add(str::join(rev, "")); add(str::join(rev, "_"));
+    }
+    std::string base = user;
+    while (!base.empty() && isdigit((unsigned char)base.back())) base.pop_back();
+    if (base.size() >= 3 && base != user) add(base);
+    std::string b = parts.size() > 1 ? str::join(parts, "") : base.size() >= 3 ? base : user;
+    for (auto s : {b + "_", "_" + b, "real" + b, "the" + b, b + "official", "its" + b, b + "x", "x" + b}) add(s);
+    if (v.size() > 10) v.resize(10);
+    return v;
+}
+}   // namespace v5
+
 ResultPtr username(const std::string& in, const Opt& opt) {
     std::string user = str::trim(in);
     while (!user.empty() && user[0] == '@') user.erase(0, 1);
@@ -1188,6 +1375,92 @@ ResultPtr username(const std::string& in, const Opt& opt) {
         int n = 0;
         for (auto* x : unverified) if (n++ < 40) res->kv(x->name, x->url, WARN, x->url);
     }
+    // v5: open the profiles that were found and read who is behind them
+    {
+        std::vector<std::pair<std::string, std::string>> todo;
+        std::set<std::string> hosts;
+        for (auto& pu : profile_urls) {
+            if (todo.size() >= 16) break;
+            bool ver = std::any_of(verified.begin(), verified.end(), [&](auto* x) { return x->url == pu.second; });
+            if (!ver || str::lower(pu.second).find(str::lower(user)) == std::string::npos || str::contains(pu.second, "/api/") || str::contains(pu.second, "api.")) continue;
+            if (!hosts.insert(v5::host_of(pu.second)).second) continue;
+            todo.push_back(pu);
+        }
+        std::vector<v5::Page> pages(todo.size());
+        if (!todo.empty()) {
+            Spinner sp("reading " + std::to_string(todo.size()) + " profiles for names, bios and linked accounts");
+            parallel_for((int)todo.size(), 8, [&](int i) { pages[i] = v5::read(todo[i].first, todo[i].second, user); });
+        }
+        struct Tally { std::string shown; std::vector<std::string> sites; };
+        std::map<std::string, Tally> nm, lc;
+        std::map<std::string, std::pair<std::string, std::vector<std::string>>> links;   // url → platform, found on
+        std::map<std::string, std::vector<std::string>> mails, handles;
+        std::string avatar, avatar_site;
+        json jp = json::array();
+        for (auto& p : pages) {
+            if (!p.name.empty()) { auto& t = nm[str::lower(p.name)]; if (t.shown.empty()) t.shown = p.name; t.sites.push_back(p.site); }
+            if (!p.loc.empty()) { auto& t = lc[str::lower(p.loc)]; if (t.shown.empty()) t.shown = p.loc; t.sites.push_back(p.site); }
+            if (avatar.empty() && !p.avatar.empty() && str::starts(p.avatar, "http")) { avatar = p.avatar; avatar_site = p.site; }
+            for (auto& l : p.links) {
+                auto& e = links[l.second]; e.first = l.first; e.second.push_back(p.site);
+                std::string hd = v5::handle_of(l.second);
+                if (!hd.empty() && str::lower(hd) != str::lower(user) && l.first != "Website") handles[hd].push_back(p.site);
+            }
+            for (auto& m : p.emails) mails[m].push_back(p.site);
+            if (!p.name.empty() || !p.bio.empty() || !p.links.empty())
+                jp.push_back({{"site", p.site}, {"url", p.url}, {"name", p.name}, {"bio", p.bio}, {"location", p.loc}, {"links", (int)p.links.size()}});
+        }
+        auto ranked = [](std::map<std::string, Tally>& m) {
+            std::vector<Tally> v;
+            for (auto& x : m) v.push_back(x.second);
+            std::sort(v.begin(), v.end(), [](const Tally& a, const Tally& b) { return a.sites.size() > b.sites.size(); });
+            return v;
+        };
+        auto names_r = ranked(nm), locs_r = ranked(lc);
+        int read_ok = (int)jp.size();
+        if (!todo.empty()) {
+            res->section("Identity (read from the profiles)");
+            if (!names_r.empty()) {
+                auto& t = names_r[0];
+                res->kv("Most likely name", t.shown + "  ·  on " + std::to_string(t.sites.size()) + (t.sites.size() == 1 ? " site: " : " sites: ") + str::join(t.sites, ", "),
+                        t.sites.size() > 1 ? OK : ACCENT, "", true);
+                for (size_t i = 1; i < names_r.size() && i < 6; i++)
+                    res->kv("Also shown as", names_r[i].shown + "  ·  " + str::join(names_r[i].sites, ", "));
+            } else
+                res->kv("Name", "no real name on the profiles that could be read", DIM);
+            for (size_t i = 0; i < locs_r.size() && i < 4; i++)
+                res->kv("Location", locs_r[i].shown + "  ·  " + str::join(locs_r[i].sites, ", "), ACCENT, "", true);
+            if (!avatar.empty()) res->kv("Profile picture", avatar_site, TEXT, avatar);
+            std::string conf = names_r.empty() ? "low: no names to compare" : names_r[0].sites.size() >= 3 ? "high: the same name on " + std::to_string(names_r[0].sites.size()) + " sites"
+                               : names_r[0].sites.size() == 2 ? "medium: the same name on 2 sites" : "low: names differ between sites, they may be different people";
+            res->kv("Same person?", conf, names_r.empty() || names_r[0].sites.size() < 2 ? WARN : OK);
+            res->note("Read " + std::to_string(read_ok) + " of " + std::to_string(todo.size()) + " profile pages. Matching names across sites is a lead, not proof.", ACCENT);
+            if (!links.empty() || !mails.empty() || !handles.empty()) {
+                res->section("Leads found in the profiles");
+                for (auto& m : mails) res->kv("Email", m.first + "  ·  from " + str::join(m.second, ", "), OK, "omnisight://email/" + m.first, true);
+                int n = 0;
+                for (auto& l : links) if (n++ < 24) res->kv(l.second.first, l.first, OK, l.first, true);
+                std::set<std::string> done_h;
+                for (auto& h : handles)
+                    if (done_h.insert(str::lower(h.first)).second && done_h.size() <= 10)
+                        res->kv("Other username", h.first + "  ·  linked from " + str::join(h.second, ", "), ACCENT, "omnisight://username/" + h.first, true);
+            }
+            if (!jp.empty()) {
+                res->section("What the profiles say");
+                for (auto& p : jp) {
+                    std::string s = p["name"].get<std::string>(), b = p["bio"].get<std::string>(), l = p["location"].get<std::string>();
+                    std::string v = s.empty() ? b : b.empty() ? s : s + " — " + b;
+                    if (!l.empty()) v += "  (" + l + ")";
+                    if (!v.empty()) res->kv(p["site"].get<std::string>(), v, TEXT, p["url"].get<std::string>());
+                }
+            }
+        }
+        json jn = json::array(), jl = json::array();
+        for (auto& t : names_r) jn.push_back({{"name", t.shown}, {"sites", t.sites}});
+        for (auto& t : locs_r) jl.push_back({{"location", t.shown}, {"sites", t.sites}});
+        res->data["identity"] = {{"names", jn}, {"locations", jl}, {"avatar", avatar}, {"pages", jp}, {"read", read_ok}, {"tried", (int)todo.size()},
+                                 {"links", (int)links.size()}, {"emails", (int)mails.size()}};
+    }
     const std::set<std::string>& names = found_sites;
     if (names.count("GitHub") || names.count("Keybase")) {
         res->section("Profile intelligence");
@@ -1198,8 +1471,11 @@ ResultPtr username(const std::string& in, const Opt& opt) {
         std::string first = str::split(m.first, ' ')[0];
         if (!names.count(first)) res->link(m.first, str::replace_all(m.second, "{}", q(user)));
     }
+    res->section("Close variants to try");
+    for (auto& v : v5::variants(user)) res->kv("Variant", v, TEXT, "omnisight://username/" + v);
     res->pivots({{"Google exact match", "https://www.google.com/search?q=%22" + q(user) + "%22"},
-                 {"WhatsMyName web", "https://whatsmyname.app/?q=" + q(user)}});
+                 {"WhatsMyName web", "https://whatsmyname.app/?q=" + q(user)},
+                 {"Google: profiles that mention it", "https://www.google.com/search?q=%22" + q(user) + "%22+-site%3Agithub.com+(profile+OR+account+OR+%22follow%22)"}});
     return res;
 }
 
@@ -1279,6 +1555,88 @@ ResultPtr email(const std::string& in, const Opt&) {
         if (!th.empty()) res->kv("Avatar", th, TEXT, th);
     } else
         res->note("No public Gravatar profile.");
+
+    // v5: who used this address in public code (gitfive-style) and on public PGP keys
+    if (valid) {
+        json gc, gu;
+        http::Resp hkp, vks;
+        {
+            Spinner sp("GitHub commits · GitHub profiles · PGP key servers");
+            std::vector<std::pair<std::string, std::string>> GH = {{"Accept", "application/vnd.github+json"}, {"X-GitHub-Api-Version", "2022-11-28"}};
+            auto f1 = std::async(std::launch::async, [&] { return http::get_json("https://api.github.com/search/commits?per_page=50&q=author-email:" + q(addr), 15, GH); });
+            auto f2 = std::async(std::launch::async, [&] { return http::get_json("https://api.github.com/search/users?q=" + q(addr) + "+in:email", 15, GH); });
+            auto f3 = std::async(std::launch::async, [&] { return http::get("https://keyserver.ubuntu.com/pks/lookup?op=index&options=mr&exact=on&search=" + q(addr), 15); });
+            auto f4 = std::async(std::launch::async, [&] { return http::get("https://keys.openpgp.org/vks/v1/by-email/" + q(addr), 15); });
+            gc = f1.get(); gu = f2.get(); hkp = f3.get(); vks = f4.get();
+        }
+        res->section("Public code (GitHub)");
+        std::map<std::string, int> logins, cnames;
+        std::set<std::string> repos;
+        std::string first, last;
+        int total = gc.is_object() ? gc.value("total_count", 0) : 0;
+        if (gc.is_object() && gc.contains("items") && gc["items"].is_array())
+            for (auto& it : gc["items"]) {
+                if (!it.is_object()) continue;
+                if (it.contains("author") && it["author"].is_object()) logins[it["author"].value("login", "")]++;
+                if (it.contains("commit") && it["commit"].is_object() && it["commit"].contains("author") && it["commit"]["author"].is_object()) {
+                    auto& ca = it["commit"]["author"];
+                    cnames[ca.value("name", "")]++;
+                    std::string d = ca.value("date", "").substr(0, 10);
+                    if (d < "2005-04-07" || d > "2100") d.clear();   // before git existed: a forged date
+                    if (!d.empty()) { if (first.empty() || d < first) first = d; if (d > last) last = d; }
+                }
+                if (it.contains("repository") && it["repository"].is_object()) repos.insert(it["repository"].value("full_name", ""));
+            }
+        if (gu.is_object() && gu.contains("items") && gu["items"].is_array())
+            for (auto& it : gu["items"]) if (it.is_object()) logins[it.value("login", "")] += 100;
+        logins.erase(""); cnames.erase(""); repos.erase("");
+        if (logins.empty() && total == 0)
+            res->note(gc.is_object() && gc.contains("items") ? "No public GitHub commits or profiles use this address." : "GitHub search did not answer (it allows only a few searches a minute without a key).");
+        std::vector<std::pair<std::string, int>> lv(logins.begin(), logins.end());
+        std::sort(lv.begin(), lv.end(), [](auto& a, auto& b) { return a.second % 100 != b.second % 100 ? a.second % 100 > b.second % 100 : a.second > b.second; });
+        for (size_t i = 0; i < lv.size() && i < 6; i++) {
+            auto& l = lv[i];
+            int commits = l.second % 100;
+            std::string how = commits ? std::to_string(commits) + " of the sampled commits" : "";
+            if (l.second >= 100) how += std::string(how.empty() ? "" : " · ") + "lists the address on the profile";
+            res->kv("GitHub account", l.first + "  ·  " + how, i == 0 ? OK : TEXT, "https://github.com/" + l.first, i == 0);
+            res->kv("Linked username", l.first, ACCENT, "omnisight://username/" + l.first, i == 0);
+        }
+        std::vector<std::pair<std::string, int>> nv(cnames.begin(), cnames.end());
+        std::sort(nv.begin(), nv.end(), [](auto& a, auto& b) { return a.second > b.second; });
+        for (size_t i = 0; i < nv.size() && i < 4; i++) res->kv("Name on commits", nv[i].first, i == 0 ? OK : TEXT, "", i == 0);
+        if (total) res->kv("Commits found", str::fmt_int(total) + (first.empty() ? "" : "  ·  sampled " + first + (last != first ? " to " + last : "")));
+        if (total || !logins.empty()) res->note("Anyone can write any address into a commit, so famous addresses show up in forged repositories. Trust the account with the most commits, and check it.", WARN);
+        int k = 0;
+        for (auto& r : repos) if (k++ < 6) res->kv("Repository", r, TEXT, "https://github.com/" + r);
+
+        res->section("PGP keys");
+        if (vks.status == 200) res->kv("Verified key", "published on keys.openpgp.org (the owner proved they control this address)", OK, "https://keys.openpgp.org/search?q=" + q(addr), true);
+        else res->kv("Verified key", vks.status == 404 ? "none on keys.openpgp.org" : "keys.openpgp.org did not answer", vks.status == 404 ? TEXT : WARN);
+        std::vector<std::pair<long long, std::string>> keys;
+        if (hkp.status == 200)
+            for (auto& line : str::split(hkp.body, '\n')) {
+                auto f = str::split(str::trim(line), ':');
+                if (f.size() >= 5 && f[0] == "pub" && str::is_digits(f[4]) && !f[4].empty()) keys.push_back({std::stoll(f[4]), f[1]});
+            }
+        std::sort(keys.begin(), keys.end(), [](auto& a, auto& b) { return a.first > b.first; });
+        std::map<std::string, int> per_day;
+        auto day = [](long long t0) { std::time_t t = (std::time_t)t0; char b[16]; std::strftime(b, sizeof b, "%Y-%m-%d", std::gmtime(&t)); return std::string(b); };
+        for (auto& k2 : keys) per_day[day(k2.first)]++;
+        int flood = 0;
+        for (auto& d : per_day) if (d.second >= 5) flood += d.second;
+        if (!keys.empty()) {
+            res->kv("Unverified keys", std::to_string(keys.size()) + " on keyserver.ubuntu.com (anyone can upload a key with any address)", keys.size() - flood > 0 ? TEXT : DIM);
+            if (flood) res->kv("  spam", std::to_string(flood) + " were uploaded in bulk on the same day, a known key-server spam flood: ignore them", WARN);
+            int shown = 0;
+            for (auto& k2 : keys) {
+                if (per_day[day(k2.first)] >= 5 || shown >= 4) continue;
+                shown++;
+                res->kv("  key", k2.second.substr(k2.second.size() > 16 ? k2.second.size() - 16 : 0) + "  ·  created " + day(k2.first), TEXT,
+                        "https://keyserver.ubuntu.com/pks/lookup?op=vindex&search=0x" + k2.second);
+            }
+        } else if (hkp.status != 200 && hkp.status != 404) res->note("keyserver.ubuntu.com did not answer.");
+    }
     res->section("Registered on (Consensus e-mail checks)");
     std::vector<lookup::Row> regs;
     {
@@ -1337,6 +1695,7 @@ ResultPtr phone(const std::string& in, const Opt& opt) {
             if ((int)digits.size() >= n && it != tables::CALLING_CODES.end()) { cc = it->first; country = it->second; break; }
         }
     std::string e164 = cc.empty() ? digits : "+" + digits;
+    std::string se_area, se_rest;   // filled for Swedish numbers: 08 / 405 10 00
     res->kv("Digits", digits);
     res->kv("E.164", cc.empty() ? "unknown — add +countrycode" : e164, cc.empty() ? WARN : TEXT);
     if (!cc.empty()) {
@@ -1380,6 +1739,7 @@ ResultPtr phone(const std::string& in, const Opt& opt) {
             grouped = rest.substr(0, std::min(p0, rest.size()));
             for (size_t i = p0; i < rest.size(); i += 2) grouped += " " + rest.substr(i, 2);
             res->kv("Swedish format", area + "-" + grouped, ACCENT);
+            se_area = area; se_rest = grouped;
             res->kv("Type", mobile ? "mobile (07x)" : where.empty() ? "landline" : str::contains(where, "premium") ? "premium rate — costs money to call" : where == "freephone" ? "freephone" :
                                                                                    str::contains(where, "nationwide") ? where : "landline", mobile ? TEXT : str::contains(where, "premium") ? WARN : TEXT);
             if (!mobile && !where.empty() && !str::contains(where, "premium") && where != "freephone" && !str::contains(where, "nationwide")) res->kv("Area", where + "  (area code " + area + ")");
@@ -1389,13 +1749,39 @@ ResultPtr phone(const std::string& in, const Opt& opt) {
         }
     }
     std::string iso = tables::ISO2.count(country) ? tables::ISO2.at(country) : "us";
+
+    // v5: every way the number is written, then where it has been published (PhoneInfoga's footprint scan).
+    // Only public pages: search engines, directories and reputation sites. No account-recovery tricks.
+    std::vector<std::string> fmts;
+    auto addf = [&](const std::string& s) { if (!s.empty() && std::find(fmts.begin(), fmts.end(), s) == fmts.end()) fmts.push_back(s); };
+    if (!cc.empty()) {
+        std::string nat = digits.substr(cc.size());
+        addf(e164);
+        if (!se_area.empty()) { addf("+46 " + se_area.substr(1) + " " + se_rest); addf(se_area + "-" + se_rest); addf("0" + nat); addf(se_area + " " + se_rest); }
+        else if (cc != "1") { addf("+" + cc + " " + nat); addf("0" + nat); }
+        addf(digits); addf("00" + digits);
+        if (cc != "1") {} else if (nat.size() == 10) { addf(nat); addf(nat.substr(0, 3) + "-" + nat.substr(3, 3) + "-" + nat.substr(6)); addf("(" + nat.substr(0, 3) + ") " + nat.substr(3, 3) + "-" + nat.substr(6)); }
+        res->section("Ways it is written");
+        for (auto& f : fmts) res->kv("Format", f);
+    } else addf(digits);
+    std::string anyfmt;
+    for (size_t i = 0; i < fmts.size() && i < 5; i++) anyfmt += (i ? "+OR+" : "") + std::string("%22") + q(fmts[i]) + "%22";
+    auto g = [&](const std::string& extra) { return "https://www.google.com/search?q=(" + anyfmt + ")" + extra; };
+    res->section("Where it is published (footprint searches)");
+    res->link("Anywhere on the web", g(""), "every format at once");
+    res->link("Social networks", g("+(site%3Afacebook.com+OR+site%3Ainstagram.com+OR+site%3Alinkedin.com+OR+site%3Ax.com+OR+site%3Atwitter.com+OR+site%3Atiktok.com+OR+site%3Avk.com)"), "profiles and posts that show it");
+    res->link("Ads and marketplaces", g("+(site%3Ablocket.se+OR+site%3Atradera.com+OR+site%3Afacebook.com%2Fmarketplace+OR+site%3Aebay.com+OR+site%3Acraigslist.org+OR+site%3Afinn.no+OR+site%3Ados.dk)"), "people often publish their number in ads");
+    res->link("Spam and reputation reports", g("+(site%3Atellows.com+OR+site%3A800notes.com+OR+site%3Ashouldianswer.com+OR+site%3Awhocalld.com+OR+site%3Ahitta.se+OR+site%3Aspamnummer.se+OR+site%3Avemringde.se)"), "is it a known scam or telemarketer");
+    res->link("Temporary / disposable number sites", g("+(site%3Areceive-smss.com+OR+site%3Areceivesms.org+OR+site%3Asms-online.co+OR+site%3Atemp-number.com+OR+site%3Afreephonenum.com+OR+site%3Aquackr.io)"), "a public SMS inbox means anyone can read its texts");
+    res->link("Business listings", g("+(site%3Aallabolag.se+OR+site%3Aeniro.se+OR+site%3Ayelp.com+OR+site%3Ayellowpages.com+OR+site%3Agoogle.com%2Fmaps)"), "companies that list it");
+    res->link("Documents (PDF, Word, Excel)", g("+(filetype%3Apdf+OR+filetype%3Adoc+OR+filetype%3Adocx+OR+filetype%3Axls+OR+filetype%3Axlsx)"), "lists, CVs and minutes that mention it");
+    res->link("Bing (finds different pages)", "https://www.bing.com/search?q=" + anyfmt);
     res->pivots({{"WhatsApp chat", "https://wa.me/" + digits},
                  {"Telegram", "https://t.me/+" + digits},
                  {"Truecaller", "https://www.truecaller.com/search/" + iso + "/" + digits.substr(cc.size())},
                  {"Sync.me", "https://sync.me/search/?number=" + digits},
                  {"Epieos (phone)", "https://epieos.com/?q=" + digits + "&t=phone"},
-                 {"Google search", "https://www.google.com/search?q=%22" + q(e164) + "%22+OR+%22" + digits + "%22"},
-                 {"Facebook recovery", "https://www.facebook.com/login/identify/"}});
+                 {"Tellows", "https://www.tellows.com/num/" + (cc.empty() ? digits : "%2B" + digits)}});
     return res;
 }
 
@@ -1428,6 +1814,8 @@ static int days_since(const std::string& iso) {
     std::time_t t = mktime(&tm);
     return t < 0 ? -1 : int(difftime(std::time(nullptr), t) / 86400);
 }
+
+static std::vector<std::string> tracking_ids(const std::string& body);   // with the URL module, below
 
 ResultPtr domain(const std::string& in, const Opt&) {
     std::string dom = str::lower(str::trim(in));
@@ -1507,6 +1895,64 @@ ResultPtr domain(const std::string& in, const Opt&) {
         res->kv("Server", r.header("server"));
         auto tech = fingerprint(r.headers, r.body);
         res->kv("Technologies", tech.empty() ? "none detected" : str::join(tech, ", "), ACCENT);
+
+        // v5: security headers, graded like securityheaders.com (only for a real page, not an error)
+        if (r.status < 400) {
+        static const std::vector<std::pair<const char*, const char*>> SH = {
+            {"strict-transport-security", "HSTS"}, {"content-security-policy", "CSP"}, {"x-frame-options", "X-Frame-Options"},
+            {"x-content-type-options", "X-Content-Type-Options"}, {"referrer-policy", "Referrer-Policy"}, {"permissions-policy", "Permissions-Policy"}};
+        std::vector<std::string> have, miss;
+        for (auto& h : SH) (r.header(h.first).empty() ? miss : have).push_back(h.second);
+        if (!r.header("content-security-policy").empty() && r.header("x-frame-options").empty() && str::contains(r.header("content-security-policy"), "frame-ancestors"))
+            { miss.erase(std::remove(miss.begin(), miss.end(), "X-Frame-Options"), miss.end()); have.push_back("X-Frame-Options (via CSP)"); }
+        const char* grade = have.size() >= 6 ? "A+" : have.size() == 5 ? "A" : have.size() == 4 ? "B" : have.size() == 3 ? "C" : have.size() == 2 ? "D" : "F";
+        res->kv("Security headers", std::string(grade) + "  ·  " + std::to_string(have.size()) + " of 6" + (miss.empty() ? "" : "  ·  missing " + str::join(miss, ", ")),
+                have.size() >= 4 ? OK : have.size() >= 2 ? WARN : BAD);
+        }
+
+        // v5: what the site publishes about its owner (theHarvester-style): addresses, phone, accounts, analytics IDs
+        res->section("Contacts and accounts on the site");
+        const std::string& b = r.body;
+        std::string ownb = v5::host_of("https://" + dom);
+        std::set<std::string> mails, socials, phones;
+        size_t lim = std::min<size_t>(b.size(), 500'000);
+        for (size_t p = b.find('@'); p != std::string::npos && p < lim && mails.size() < 12; p = b.find('@', p + 1)) {
+            size_t s = p, e = p + 1;
+            while (s > 0 && (isalnum((unsigned char)b[s - 1]) || std::string("._%+-").find(b[s - 1]) != std::string::npos)) s--;
+            while (e < b.size() && (isalnum((unsigned char)b[e]) || b[e] == '.' || b[e] == '-')) e++;
+            std::string m = str::lower(b.substr(s, e - s));
+            while (!m.empty() && m.back() == '.') m.pop_back();
+            static const std::regex IMG(R"(\.(png|jpe?g|gif|svg|webp|css|js)$)");
+            if (is_email(m) && !std::regex_search(m, IMG) && !str::contains(m, "example.") && !str::contains(m, "sentry") && !str::contains(m, "wixpress")) mails.insert(m);
+        }
+        for (size_t p = b.find("tel:"); p != std::string::npos && p < lim && phones.size() < 5; p = b.find("tel:", p + 4)) {
+            size_t e = b.find_first_of("\"'>", p);
+            std::string t = e == std::string::npos ? "" : str::trim(str::urldec(b.substr(p + 4, e - p - 4)));
+            int dg = (int)std::count_if(t.begin(), t.end(), [](char c) { return isdigit((unsigned char)c); });
+            if (dg >= 6 && dg <= 15) phones.insert(t);
+        }
+        for (size_t p = b.find("href="); p != std::string::npos && p < lim && socials.size() < 16; p = b.find("href=", p + 5)) {
+            char qc = p + 5 < b.size() ? b[p + 5] : 0;
+            if (qc != '"' && qc != '\'') continue;
+            size_t e = b.find(qc, p + 6);
+            if (e == std::string::npos || e - p > 300) continue;
+            std::string u = str::html_unesc(b.substr(p + 6, e - p - 6));
+            if (!str::starts(u, "http")) continue;
+            std::string hh = v5::host_of(u);
+            if (hh == ownb || v5::social_name(hh).empty() || v5::handle_of(u).empty()) continue;
+            while (!u.empty() && u.back() == '/') u.pop_back();
+            socials.insert(u);
+        }
+        for (auto& m : mails) res->kv("Email", m, OK, "omnisight://email/" + m, true);
+        for (auto& t : phones) res->kv("Phone", t, OK, "omnisight://phone/" + str::replace_all(t, " ", ""), true);
+        for (auto& s : socials) res->kv(v5::social_name(v5::host_of(s)), s, OK, s, true);
+        auto ids = tracking_ids(b);
+        for (auto& id : ids)
+            res->kv(str::starts(id, "ca-pub") ? "AdSense ID" : str::starts(id, "GTM") ? "Tag Manager ID" : "Analytics ID", id + "  ·  other sites with it", ACCENT,
+                    "https://builtwith.com/relationships/tag/" + id, true);
+        if (r.status >= 400) res->note("The home page answered " + std::to_string(r.status) + ", so there was nothing to read.", WARN);
+        else if (mails.empty() && phones.empty() && socials.empty() && ids.empty()) res->note("The home page publishes no addresses, phone numbers, accounts or analytics IDs.");
+        else if (!ids.empty()) res->note("Sites that share an analytics or AdSense ID are usually run by the same owner.", ACCENT);
     } else
         res->kv("HTTPS", "unreachable (" + r.error + ")", WARN);
 
@@ -1652,6 +2098,57 @@ ResultPtr ip(const std::string& in, const Opt&) {
         if (g.contains("timezone") && g["timezone"].is_object()) res->kv("Time zone", g["timezone"].value("id", ""));
     } else
         res->note("Geolocation service unavailable.", WARN);
+
+    // v5: what this address exposes to the internet (Shodan InternetDB: free, no key, updated weekly)
+    if (is_ipv4(addr)) {
+        json idb;
+        { Spinner sp("open ports and known vulnerabilities (Shodan InternetDB)");
+          auto r = http::get("https://internetdb.shodan.io/" + addr, 12);
+          idb = r.status == 404 ? json::object({{"detail", "none"}}) : r.status == 200 ? r.js() : json(); }
+        res->section("Exposure (Shodan InternetDB)");
+        auto arr = [&](const char* k) { std::vector<std::string> v; if (idb.is_object() && idb.contains(k) && idb[k].is_array()) for (auto& x : idb[k]) v.push_back(x.is_string() ? x.get<std::string>() : x.dump()); return v; };
+        if (!idb.is_object() || (idb.contains("detail") && !idb.contains("ports"))) {
+            res->note(idb.is_object() ? "Shodan has not seen anything open on this address." : "Shodan InternetDB did not answer.", idb.is_object() ? OK : WARN);
+        } else {
+            static const std::map<std::string, std::pair<const char*, bool>> PORTS = {
+                {"21", {"FTP", true}}, {"22", {"SSH", false}}, {"23", {"Telnet", true}}, {"25", {"SMTP mail", false}}, {"53", {"DNS", false}},
+                {"80", {"HTTP web", false}}, {"110", {"POP3 mail", false}}, {"111", {"RPC", true}}, {"135", {"Windows RPC", true}}, {"139", {"NetBIOS", true}},
+                {"143", {"IMAP mail", false}}, {"161", {"SNMP", true}}, {"443", {"HTTPS web", false}}, {"445", {"SMB file sharing", true}},
+                {"465", {"SMTPS mail", false}}, {"587", {"mail submission", false}}, {"993", {"IMAPS mail", false}}, {"995", {"POP3S mail", false}},
+                {"1433", {"SQL Server", true}}, {"1723", {"PPTP VPN", false}}, {"1883", {"MQTT (IoT)", true}}, {"2375", {"Docker API", true}},
+                {"3306", {"MySQL", true}}, {"3389", {"Remote Desktop", true}}, {"5060", {"SIP phone", false}}, {"5432", {"PostgreSQL", true}},
+                {"5900", {"VNC remote screen", true}}, {"6379", {"Redis", true}}, {"8080", {"HTTP alt", false}}, {"8443", {"HTTPS alt", false}},
+                {"9100", {"printer", true}}, {"9200", {"Elasticsearch", true}}, {"11211", {"Memcached", true}}, {"27017", {"MongoDB", true}},
+                {"51820", {"WireGuard VPN", false}}, {"1194", {"OpenVPN", false}}, {"554", {"RTSP camera stream", true}}, {"37777", {"Dahua camera/DVR", true}}};
+            auto ports = arr("ports"), vulns = arr("vulns"), cpes = arr("cpes"), tags = arr("tags"), hosts = arr("hostnames");
+            int risky = 0;
+            std::vector<std::string> pl;
+            for (auto& p : ports) {
+                auto it = PORTS.find(p);
+                bool bad = it != PORTS.end() && it->second.second;
+                risky += bad;
+                pl.push_back(p + (it != PORTS.end() ? " " + std::string(it->second.first) : ""));
+            }
+            std::string level = !vulns.empty() ? "high: " + std::to_string(vulns.size()) + " known vulnerabilities" : risky ? "elevated: " + std::to_string(risky) + " sensitive services open"
+                              : ports.empty() ? "nothing open seen" : "low: ordinary services only";
+            res->kv("Exposure", level, !vulns.empty() ? BAD : risky ? WARN : OK, "", !ports.empty());
+            res->kv("Open ports" + (ports.empty() ? std::string() : " (" + std::to_string(ports.size()) + ")"), ports.empty() ? "none seen" : str::join(pl, ", "), ports.empty() ? TEXT : ACCENT);
+            for (auto& p : ports) { auto it = PORTS.find(p); if (it != PORTS.end() && it->second.second) res->kv("  sensitive", p + " " + it->second.first + " is reachable from the internet", WARN); }
+            if (!tags.empty()) res->kv("Shodan tags", str::join(tags, ", "), ACCENT);
+            for (size_t i = 0; i < hosts.size() && i < 8; i++) res->kv("Hostname", hosts[i], TEXT, "omnisight://domain/" + hosts[i]);
+            for (size_t i = 0; i < cpes.size() && i < 10; i++) {
+                std::string c = cpes[i];   // cpe:/a:nginx:nginx:1.18.0 → nginx 1.18.0
+                auto f = str::split(c, ':');
+                std::string nice = f.size() >= 4 ? f[3] + (f.size() >= 5 && !f[4].empty() ? " " + f[4] : "") : c;
+                res->kv("Software", str::replace_all(nice, "_", " "), TEXT);
+            }
+            std::sort(vulns.begin(), vulns.end(), [](const std::string& a, const std::string& b) { return a > b; });
+            for (size_t i = 0; i < vulns.size() && i < 15; i++) res->kv("Vulnerability", vulns[i], BAD, "omnisight://cve/" + vulns[i], true);
+            if (vulns.size() > 15) res->note("… and " + std::to_string(vulns.size() - 15) + " more known vulnerabilities.", WARN);
+            res->note("Seen by Shodan's scanners in the last weeks. Vulnerabilities are matched on software versions, so they are likely, not confirmed.");
+            res->data["exposure"] = {{"ports", ports}, {"vulns", vulns}, {"tags", tags}, {"cpes", cpes}, {"hostnames", hosts}, {"risky", risky}};
+        }
+    }
     res->pivots({{"Shodan", "https://www.shodan.io/host/" + addr},
                  {"Censys", "https://search.censys.io/hosts/" + addr},
                  {"AbuseIPDB", "https://www.abuseipdb.com/check/" + addr},
