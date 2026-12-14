@@ -1631,32 +1631,6 @@ body{background:radial-gradient(1200px 700px at 12% -18%,#1c2030 0%,transparent 
 .cc-btns button:hover{background:#ffffff1f}.cc-btns button:active{transform:scale(.94)}
 .cc-btns svg{width:17px;height:17px}
 
-/* ══ 4.9.2: investigation card (in place of the clock) ════════════════ */
-.inv{margin:0 0 14px;padding:15px 16px;border-radius:18px;background:linear-gradient(180deg,#ffffff0b,#ffffff05);box-shadow:inset 0 0 0 1px #ffffff12;position:relative;overflow:hidden}
-.inv-h{display:flex;align-items:center;justify-content:space-between;font-size:10.5px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;color:#8e8e93}
-.inv-st{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:#ffffff0d;color:#d1d1d6;letter-spacing:.06em}
-.inv-st i{width:6px;height:6px;border-radius:50%;background:#8e8e93}
-.inv-st.run{color:#30d158;background:#30d1581a}.inv-st.run i{background:#30d158;box-shadow:0 0 8px #30d158;animation:pulse 1.1s infinite}
-.inv-st.done{color:#d1d1d6}.inv-st.done i{background:#30d158}
-.inv-m{display:flex;align-items:center;gap:12px;margin-top:13px;cursor:pointer}
-.inv-ic{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#ffffff10;box-shadow:inset 0 0 0 1px #ffffff14;flex:none}
-.inv-ic svg{width:22px;height:22px}
-.inv-m b{display:block;font-size:16px;font-weight:650;color:#fff;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
-.inv-m small{display:block;font-size:12px;color:#8e8e93;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
-.inv-pb{height:3px;border-radius:3px;background:#ffffff12;margin-top:12px;overflow:hidden}
-.inv-pb i{display:block;height:100%;width:35%;border-radius:3px;background:#fff;animation:indet 1.2s ease-in-out infinite}
-.inv-k{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:13px}
-.inv-k div{padding:8px 0 7px;border-radius:11px;background:#ffffff07;text-align:center}
-.inv-k b{display:block;font-size:15px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums}
-.inv-k small{font-size:9.5px;color:#8e8e93;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
-.inv-l{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
-.inv-l span{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:4px 9px;border-radius:999px;background:#ffffff0b;box-shadow:inset 0 0 0 1px #ffffff10;
-  font-size:11.5px;color:#d1d1d6;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .15s}
-.inv-l span:hover{background:#ffffff1a;color:#fff}
-.inv-l svg{width:12px;height:12px;flex:none}
-.inv-e{margin-top:10px;font-size:12.5px;color:#8e8e93;line-height:1.5}
-.inv-e button{margin-top:10px}
-
 /* ══ 4.9.2: Breaches, a full exposure report ══════════════════════════ */
 .bx{display:flex;flex-direction:column;gap:16px}
 .bx-hero{display:grid;grid-template-columns:auto 1fr;gap:26px;align-items:center;padding:24px 26px;border-radius:24px;position:relative;overflow:hidden;
@@ -1776,7 +1750,7 @@ body{background:radial-gradient(1200px 700px at 12% -18%,#1c2030 0%,transparent 
 .pfbtn+input,.bigsearch .pfbtn~input{padding-left:8px!important}
 
 /* ══ 4.9.3: activity panel top, as black islands ═══════════════════════ */
-#sideIn .me{height:58px;padding:0 9px 0 8px!important;border-radius:29px!important;background:#000!important;border:0!important;gap:11px;
+#sideIn .me{margin-bottom:14px;height:58px;padding:0 9px 0 8px!important;border-radius:29px!important;background:#000!important;border:0!important;gap:11px;
   box-shadow:inset 0 0 0 1px #ffffff14,inset 0 1px 0 #ffffff12,0 10px 26px -10px #000,0 0 0 1px #00000080!important}
 #sideIn .me .av{width:42px;height:42px}
 #sideIn .me b{font-size:14px;font-weight:650;letter-spacing:-.01em;color:#fff;font-family:-apple-system,"SF Pro Text",InterRX,system-ui,sans-serif}
@@ -1785,54 +1759,6 @@ body{background:radial-gradient(1200px 700px at 12% -18%,#1c2030 0%,transparent 
 #sideIn .me .iconbtn:hover{background:#2c2c2e!important;color:#fff}
 #sideIn .me .live{width:7px;height:7px;border-radius:50%;background:#30d158;box-shadow:0 0 8px #30d158;flex:none}
 
-/* the Live Activity */
-.inv{margin:10px 0 14px!important;padding:14px 15px 13px!important;border-radius:26px!important;background:#000!important;overflow:hidden;cursor:pointer;
-  box-shadow:inset 0 0 0 1px #ffffff14,inset 0 1px 0 #ffffff12,0 12px 30px -12px #000,0 0 0 1px #00000080!important;
-  font-family:-apple-system,"SF Pro Text",InterRX,system-ui,sans-serif;transition:transform .3s cubic-bezier(.32,1.4,.5,1)}
-.inv:active{transform:scale(.98)}
-.la-top{display:grid;grid-template-columns:44px 1fr auto;gap:11px;align-items:center}
-.la-ic{position:relative;width:44px;height:44px;border-radius:13px;display:grid;place-items:center;background:linear-gradient(180deg,#2c2c2e,#1c1c1e);box-shadow:inset 0 0 0 1px #ffffff14}
-.la-ic svg{width:22px;height:22px}
-.la-ic .bd{position:absolute;right:-4px;bottom:-4px;width:18px;height:18px;border-radius:50%;background:#000;display:grid;place-items:center}
-.la-ic .bd i{width:12px;height:12px;border-radius:50%;background:#8e8e93;display:grid;place-items:center}
-.la-ic .bd i svg{width:8px;height:8px;color:#000}
-.inv.run .la-ic .bd i{background:#30d158;animation:pulse 1.1s infinite}
-.inv.done .la-ic .bd i{background:#30d158}
-.la-t{min-width:0}
-.la-t small{display:block;font-size:11px;font-weight:600;color:#8e8e93;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.la-t b{display:block;font-size:15.5px;font-weight:650;color:#fff;letter-spacing:-.015em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
-.la-v{text-align:right}
-.la-v b{display:block;font-size:24px;font-weight:700;letter-spacing:-.03em;line-height:1;color:#fff;font-variant-numeric:tabular-nums}
-.inv.done .la-v b{color:#30d158}
-.la-v small{display:block;font-size:10.5px;font-weight:600;color:#8e8e93;margin-top:3px}
-/* the track, like a delivery Live Activity: Started, Searching, Results */
-.la-tr{position:relative;height:22px;margin:13px 2px 0}
-.la-tr .ln{position:absolute;left:6px;right:6px;top:10px;height:3px;border-radius:3px;background:#2c2c2e}
-.la-tr .fl{position:absolute;left:6px;top:10px;height:3px;border-radius:3px;background:#fff;transition:width .8s cubic-bezier(.3,.9,.3,1)}
-.inv.done .la-tr .fl{background:#30d158}
-.la-tr .st{position:absolute;top:6px;width:11px;height:11px;border-radius:50%;background:#2c2c2e;box-shadow:0 0 0 3px #000;transform:translateX(-50%)}
-.la-tr .st.on{background:#fff}.inv.done .la-tr .st.on{background:#30d158}
-.la-tr .gl{position:absolute;top:0;width:22px;height:22px;border-radius:50%;background:#fff;color:#000;display:grid;place-items:center;transform:translateX(-50%);
-  box-shadow:0 0 0 3px #000,0 0 14px #ffffff66;transition:left .8s cubic-bezier(.3,.9,.3,1)}
-.la-tr .gl svg{width:12px;height:12px}
-.inv.run .la-tr .gl{animation:lagl 1.4s ease-in-out infinite}
-@keyframes lagl{50%{box-shadow:0 0 0 3px #000,0 0 22px #ffffffaa}}
-.inv.done .la-tr .gl{background:#30d158;box-shadow:0 0 0 3px #000,0 0 14px #30d15866}
-.la-lb{display:flex;justify-content:space-between;font-size:10.5px;font-weight:600;color:#636366;margin-top:5px}
-.la-lb span.on{color:#d1d1d6}
-.la-ft{display:flex;align-items:center;gap:6px;margin-top:12px;padding-top:11px;border-top:1px solid #ffffff12;font-size:11.5px;color:#8e8e93;white-space:nowrap;overflow:hidden}
-.la-ft b{color:#fff;font-weight:650;font-variant-numeric:tabular-nums}
-.la-ft i{width:3px;height:3px;border-radius:50%;background:#48484a;flex:none}
-.la-ld{display:flex;gap:6px;margin-top:10px;overflow:hidden;mask:linear-gradient(90deg,#000 85%,transparent);-webkit-mask:linear-gradient(90deg,#000 85%,transparent)}
-.la-ld span{display:inline-flex;align-items:center;gap:5px;flex:none;padding:5px 10px;border-radius:999px;background:#1c1c1e;font-size:11.5px;color:#d1d1d6;cursor:pointer;transition:background .15s}
-.la-ld span:hover{background:#2c2c2e;color:#fff}
-.la-ld svg{width:12px;height:12px}
-.la-idle{display:flex;align-items:center;gap:11px}
-.la-idle .la-t b{font-size:14.5px}
-.la-idle button{margin-left:auto;height:32px;padding:0 13px;border-radius:999px;border:0;background:#fff;color:#000;font-weight:650;font-size:12.5px;cursor:pointer;
-  display:flex;align-items:center;gap:6px;flex:none;transition:transform .2s cubic-bezier(.32,1.4,.5,1)}
-.la-idle button:hover{transform:scale(1.04)}
-.la-idle button svg{width:13px;height:13px}
 </style>
 </head>
 <body>
@@ -3494,13 +3420,13 @@ function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
       "Search boxes: the text no longer runs into the divider or the icon in front of it.",
-      "The top of the activity panel matches the status island: the ReconX header is a black island, and your search shows as a Live Activity with a Started → Searching → Results track, a live timer, the result count, session totals and your latest leads.",
+      "The ReconX header at the top of the activity panel is now a black island, matching the status island.",
       "Breaches is now a full exposure report: a risk score, a timeline of when the breaches happened, what leaked grouped by how much harm it can do, how the leaked passwords were stored, the kinds of sites involved, and a prioritised checklist of what to do (ReconX remembers what you've ticked).",
       "Every breach now shows its full description, whether it's verified or sensitive, how its passwords were stored, how long ago it happened, and when it was made public. Sort by newest, largest or passwords first, and filter.",
       "Email checks also list breaches of the email's own organisation, and with a Have I Been Pwned key, public pastes that contain the address.",
       "Password checks now also rate the password itself: strength, entropy, a time-to-guess estimate and the patterns that make it weak. All of that runs on your computer.",
       "The top bar's right side is an Apple-style status cluster that shows real things: the bars are your searches in the last 20 minutes, the Wi-Fi is your connection, and the battery shows how much ReconX has found today. Click it for a Control Center-style panel.",
-      "The clock in the activity panel is now an Investigation card: what you're looking into, its status, session totals and the latest leads, one click from their next search.",
+      "The clock in the activity panel is gone, leaving more room for your searches.",
       "A new status island: a black Dynamic Island that grows as a search runs, with the module's icon in a spinning ring, then turns green with the number of results. Click it to open them.",
       "Every module's results got a new look: a header with counts, a Leads bar that turns every email, IP, domain or phone found into a one-click next search, section cards you can collapse or copy, links shown as site name and path, Yes/No pills, dates with their age, lists as chips, colour for good and bad findings, a filter and Copy as CSV.",
       "Profile-link results (like Username) show as a grid of site tiles with their icons.",
@@ -4688,40 +4614,14 @@ document.addEventListener("click", e => {
   document.addEventListener("click", e => { if (CC.classList.contains("on") && !e.target.closest("#rxCc")) ccClose(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") ccClose(); });
   addEventListener("online", draw); addEventListener("offline", draw); navigator.connection?.addEventListener?.("change", draw);
-  const _j = jobUi; jobUi = function () { _j.apply(this, arguments); try { draw(); invDraw(); } catch (e) { console.error(e); } };
+  const _j = jobUi; jobUi = function () { _j.apply(this, arguments); try { draw(); } catch (e) { console.error(e); } };
   window.scDraw = draw; setInterval(draw, 15000); draw();
 })();
 
-/* ══ 4.9.2: the investigation card (in place of the clock) ════════════ */
-function invLeads() {
-  const out = [], seen = new Set();
-  for (const r of (S.recent || []).slice().reverse()) {
-    for (const [k, v] of (typeof rxLeads === "function" ? rxLeads(r) : [])) { const key = v.toLowerCase(); if (seen.has(key)) continue; seen.add(key); out.push([k, v]); }
-    if (out.length >= 40) break;
-  }
-  return out;
-}
-function invDraw() {
-  const el = document.getElementById("rxInv"); if (!el) return;
-  const j = S.job || {}, rec = S.recent || [], last = rec.length ? rec[rec.length - 1] : null;
-  const cur = j.running ? {kind: j.kind, target: j.target} : last ? {kind: last.type, target: last.target} : null;
-  const leads = invLeads(), cases = (S.cases?.cases || []).filter(c => c.status !== "closed").length;
-  const found = rec.reduce((a, r) => a + (Array.isArray(r.data?.found) ? r.data.found.length : (r.hits || r.findings?.length || 0)), 0);
-  const stTxt = j.running ? "Searching" : cur ? "Done" : "Idle", stCls = j.running ? "run" : cur ? "done" : "";
-  const nm = k => (typeof modInfo === "function" && modInfo(k)?.name) || k;
-  const leadsHtml = leads.slice(0, 5).map(([k, v]) => `<span title="Run ${esc(RX_KIND?.[k]?.[2] || k)} on ${esc(v)}" onclick="run('${RX_KIND?.[k]?.[1] || k}', ${esc(JSON.stringify(v))})">${ic(RX_KIND?.[k]?.[0] || "search")}${esc(v)}</span>`).join("");
-  el.innerHTML = `<div class="inv-h"><span>Investigation</span><span class="inv-st ${stCls}"><i></i>${stTxt}</span></div>
-    ${cur ? `<div class="inv-m" onclick="go('${cur.kind === "breaches" ? "breaches" : "m/" + cur.kind}')" title="Open">
-        <span class="inv-ic">${MODS[cur.kind] ? ic(MODS[cur.kind].i) : ic("search")}</span>
-        <div style="min-width:0"><b>${esc(cur.target || "")}</b><small>${esc(nm(cur.kind))}${j.running ? " · " + esc(j.status || "") : last ? " · " + esc(hitText(last)) + " · " + ago(last.time) : ""}</small></div></div>
-      ${j.running ? `<div class="inv-pb"><i></i></div>` : ""}
-      <div class="inv-k"><div><b>${rec.length}</b><small>Searches</small></div><div><b>${short(found)}</b><small>Finds</small></div><div><b>${leads.length}</b><small>Leads</small></div><div><b>${cases}</b><small>Cases</small></div></div>
-      ${leadsHtml ? `<div class="inv-l">${leadsHtml}</div>` : ""}`
-    : `<div class="inv-e">Nothing searched yet. Start with a username, email, domain, IP or phone number, and the leads ReconX finds will show up here.<br><button class="btn sm" onclick="palette()">${ic("search")} Start a search</button></div>`}`;
-}
+/* ══ 4.9.2: the activity panel without its clock ══════════════════════ */
 { const _side = side;
-  side = function () { _side.apply(this, arguments); const c = document.getElementById("rxClock"); if (c) { c.outerHTML = `<div class="inv" id="rxInv"></div>`; invDraw(); } };
-  const _sl = sideList; sideList = function () { _sl.apply(this, arguments); invDraw(); window.scDraw?.(); };
+  side = function () { _side.apply(this, arguments); document.getElementById("rxClock")?.remove(); };
+  const _sl = sideList; sideList = function () { _sl.apply(this, arguments); window.scDraw?.(); };
   if (document.getElementById("rxClock")) side(); }
 
 /* ══ 4.9.2: Breaches, a full exposure report ══════════════════════════ */
@@ -4940,37 +4840,6 @@ new MutationObserver(() => { for (const a of document.querySelectorAll(".bx-gaug
   .observe(document.body, {childList: true, subtree: true});
 
 
-/* ══ 4.9.3: the Live Activity in the activity panel ═══════════════════ */
-function laTime(s) { s = Math.max(0, s || 0); return s < 60 ? s.toFixed(1) + "s" : Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"); }
-invDraw = function () {
-  const el = document.getElementById("rxInv"); if (!el) return;
-  const j = S.job || {}, rec = S.recent || [], last = rec.length ? rec[rec.length - 1] : null;
-  const run = !!j.running, cur = run ? {kind: j.kind, target: j.target} : last ? {kind: last.type, target: last.target} : null;
-  el.className = "inv" + (run ? " run" : cur ? " done" : "");
-  if (!cur) {
-    el.onclick = () => palette();
-    el.innerHTML = `<div class="la-idle"><span class="la-ic">${LOGO(26)}</span><div class="la-t"><small>LIVE ACTIVITY</small><b>Ready</b></div>
-      <button onclick="event.stopPropagation();palette()">${ic("search")}Search</button></div>`;
-    return;
-  }
-  const nm = (typeof modInfo === "function" && modInfo(cur.kind)?.name) || cur.kind;
-  const leads = invLeads(), cases = (S.cases?.cases || []).filter(c => c.status !== "closed").length;
-  const finds = rec.reduce((a, r) => a + (Array.isArray(r.data?.found) ? r.data.found.length : (r.hits || r.findings?.length || 0)), 0);
-  let big, unit;
-  if (run) { big = laTime(j.elapsed); unit = "elapsed"; }
-  else { const t = hitText(last); const m = /^([\d,.]+)\s*(.*)$/.exec(t); big = m ? m[1] : /nothing|^no /i.test(t) ? "0" : "✓"; unit = m ? m[2] : t.replace(/^no /, ""); }
-  const step = run ? (j.elapsed > 0.5 ? 1 : 0) : 2, pos = [0, 50, 100][step];
-  el.onclick = e => { if (e.target.closest(".la-ld span")) return; go(cur.kind === "breaches" ? "breaches" : "m/" + cur.kind); };
-  el.innerHTML = `<div class="la-top"><span class="la-ic">${MODS[cur.kind] ? ic(MODS[cur.kind].i) : ic("search")}<span class="bd"><i>${run ? "" : ic("check").replace(/<circle[^>]*\/>/, "")}</i></span></span>
-      <div class="la-t"><small>${esc(nm.toUpperCase())}${run ? "" : " · " + esc(ago(last.time).toUpperCase())}</small><b>${esc(cur.target || "")}</b></div>
-      <div class="la-v"><b>${esc(big)}</b><small>${esc(unit)}</small></div></div>
-    <div class="la-tr"><span class="ln"></span><span class="fl" style="width:calc(${pos}% - 12px * ${pos / 100})"></span>
-      ${[0, 50, 100].map((p, i) => `<span class="st${i <= step ? " on" : ""}" style="left:calc(6px + (100% - 12px) * ${p / 100})"></span>`).join("")}
-      <span class="gl" style="left:calc(6px + (100% - 12px) * ${pos / 100})">${run ? ic("search") : ic("check").replace(/<circle[^>]*\/>/, "")}</span></div>
-    <div class="la-lb"><span class="on">Started</span><span class="${step >= 1 ? "on" : ""}">${run ? esc((j.status || "Searching").slice(0, 26)) : "Searched"}</span><span class="${step >= 2 ? "on" : ""}">Results</span></div>
-    <div class="la-ft"><b>${rec.length}</b> search${rec.length === 1 ? "" : "es"}<i></i><b>${short(finds)}</b> finds<i></i><b>${leads.length}</b> lead${leads.length === 1 ? "" : "s"}<i></i><b>${cases}</b> case${cases === 1 ? "" : "s"}</div>
-    ${leads.length ? `<div class="la-ld">${leads.slice(0, 6).map(([k, v]) => `<span title="Run ${esc(RX_KIND?.[k]?.[2] || k)} on ${esc(v)}" onclick="run('${RX_KIND?.[k]?.[1] || k}', ${esc(JSON.stringify(v))})">${ic(RX_KIND?.[k]?.[0] || "search")}${esc(v)}</span>`).join("")}</div>` : ""}`;
-};
 // the ReconX header: a live dot instead of the text bullet
 { const _side = side;
   side = function () { _side.apply(this, arguments);
