@@ -56,6 +56,7 @@ extern Config CONF;
 struct Finding {
     std::string section, key, value, url;
     bool hit = false;
+    std::string tone;   // ok, warn, bad, accent or empty: how the app colours the value
 };
 
 struct Result {
@@ -74,6 +75,7 @@ struct Result {
     void kv(const std::string& key, const std::string& value, ui::RGB color = ui::TEXT, const std::string& url = "", bool hit = false);
     void link(const std::string& label, const std::string& url, const std::string& note = "");
     void note(const std::string& text, ui::RGB color = ui::DIM);
+    std::vector<std::string> note_tones;   // parallel to notes
     void pivots(const std::vector<std::pair<std::string, std::string>>& items);
     json to_json() const;
 };

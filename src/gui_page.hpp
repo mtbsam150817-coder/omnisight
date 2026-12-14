@@ -1425,6 +1425,109 @@ body{background:radial-gradient(1200px 700px at 12% -18%,#1c2030 0%,transparent 
 #island.run{border-color:#ffffff40!important;box-shadow:inset 0 1px 1px #ffffff80,inset 0 -1px 1px #ffffff1f,inset 0 0 16px #ffffff14,0 0 0 .5px #000000b3,0 0 0 5px #ffffff0a,0 12px 34px -8px #000e!important}
 #island.done{animation:isldone .9s cubic-bezier(.16,1,.3,1)}
 @keyframes isldone{30%{box-shadow:inset 0 1px 1px #ffffffa0,inset 0 0 22px #30d15840,0 0 0 6px #30d1581f,0 12px 34px -8px #000e}}
+
+/* ══ 4.9: result view for every module ════════════════════════════════ */
+.res-h .ttl,.res-h .ttl *{letter-spacing:-.01em!important}
+.rx{padding:0!important;overflow:hidden}
+.rx-h{display:flex;align-items:center;gap:16px;padding:20px 22px 18px;border-bottom:1px solid #ffffff0f;
+  background:radial-gradient(600px 160px at 0% 0%,color-mix(in srgb,var(--mc,#fff) 10%,transparent),transparent 70%)}
+.rx-ic{width:54px;height:54px;border-radius:16px;flex:none;display:grid;place-items:center;overflow:hidden;color:var(--mc,#fff);
+  background:linear-gradient(180deg,#24252e,#141519);border:1px solid #ffffff1c;box-shadow:0 1px 0 #ffffff24 inset,0 12px 24px -10px #000}
+.rx-ic svg{width:26px;height:26px}.rx-ic svg.brand{width:54px;height:54px}.rx-ic img{width:100%;height:100%;object-fit:cover}
+.rx-t{flex:1;min-width:0}
+.rx-t b{display:block;font-size:20px;font-weight:720;letter-spacing:-.022em;color:#fff}
+.rx-t .tg{display:inline-flex;align-items:center;gap:6px;margin-top:5px;font:500 13px var(--mono);color:#d7d9e2;padding:3px 10px;border-radius:8px;background:#ffffff0a;border:1px solid #ffffff14;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.rx-t .tg:hover{border-color:#ffffff30}
+.rx-t small{margin-left:8px;color:#7d7e8a;font-size:12px}
+.rx-stats{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.rx-stat{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:66px;height:52px;padding:0 10px;border-radius:13px;background:#ffffff07;border:1px solid #ffffff12}
+.rx-stat b{font-size:18px;font-weight:720;color:#fff;letter-spacing:-.02em;line-height:1.1}
+.rx-stat small{font-size:10.5px;color:#7d7e8a;text-transform:uppercase;letter-spacing:.06em}
+.rx-stat.ok b{color:#30d158}.rx-stat.bad b{color:#ff6961}
+.rx-acts{display:flex;align-items:center;gap:8px;padding:12px 22px;border-bottom:1px solid #ffffff0b;flex-wrap:wrap}
+.rx-acts .res-actions{margin:0}
+.rx-filter{flex:1;min-width:180px;max-width:340px;display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:999px;background:#08080b;border:1px solid #ffffff14}
+.rx-filter svg{width:14px;height:14px;color:#7d7e8a}
+.rx-filter input{flex:1;min-width:0;background:none;border:0;outline:0;color:#fff;font:500 13px var(--sf)}
+.rx-leads{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:14px 22px;border-bottom:1px solid #ffffff0b;background:#ffffff03}
+.rx-leads>.lbl{font-size:11px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:#7d7e8a;margin-right:4px}
+.rx-lead{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 6px 0 10px;border-radius:999px;font-size:12.5px;color:#e7e8ee;cursor:pointer;
+  background:linear-gradient(180deg,#1a1b22,#121318);border:1px solid #ffffff1a;box-shadow:0 1px 0 #ffffff10 inset;transition:border-color .2s,transform .3s var(--ease-out)}
+.rx-lead:hover{border-color:#9fb4ff66;transform:translateY(-1px)}
+.rx-lead svg{width:14px;height:14px;opacity:.8}
+.rx-lead i{font-style:normal;font-size:11px;color:#0b0b10;background:#e9eaf0;border-radius:999px;padding:2px 8px;font-weight:650}
+.rx-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:18px 22px 22px}
+.rx-sec{background:linear-gradient(180deg,#ffffff06,#ffffff02);border:1px solid #ffffff10;border-radius:16px;overflow:hidden;min-width:0}
+.rx-sec.wide{grid-column:1/-1}
+.rx-sec.wide .rx-row{grid-template-columns:minmax(110px,230px) minmax(0,1fr) 26px}
+.rx-sh{display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;user-select:none}
+.rx-sh .si{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;background:#ffffff0a;border:1px solid #ffffff12;color:#cfd1da}
+.rx-sh .si svg{width:14px;height:14px}
+.rx-sh b{font-size:13.5px;font-weight:650;color:#f0f0f4;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rx-sh .n{font-size:11.5px;color:#8e8e98;padding:2px 8px;border-radius:999px;background:#ffffff0a}
+.rx-sh .cp{opacity:0;transition:opacity .2s;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;color:#9a9ca6}
+.rx-sh .cp:hover{background:#ffffff10;color:#fff}.rx-sh .cp svg{width:13px;height:13px}
+.rx-sh:hover .cp{opacity:1}
+.rx-sh .chev{width:14px;height:14px;color:#7d7e8a;transition:transform .3s var(--ease-out)}
+.rx-sec.shut .chev{transform:rotate(-90deg)}
+.rx-sec.shut .rx-rows,.rx-sec.shut .rx-tiles,.rx-sec.shut .rx-more{display:none}
+.rx-rows{padding:0 6px 8px}
+.rx-row{display:grid;grid-template-columns:minmax(100px,34%) minmax(0,1fr) 26px;gap:12px;align-items:start;padding:8px 8px;border-radius:10px;position:relative}
+.rx-row:hover{background:#ffffff07}
+.rx-row>span:first-child{font-size:12.5px;color:#8e8e98;padding-top:1px;display:flex;gap:7px;align-items:baseline;min-width:0;overflow-wrap:anywhere}
+.rx-row>span:first-child i{width:6px;height:6px;border-radius:50%;flex:none;background:#30d158;box-shadow:0 0 8px #30d158;transform:translateY(-1px)}
+.rx-row .v{font-size:13px;color:#ecedf2;min-width:0;overflow-wrap:anywhere;line-height:1.5;white-space:pre-line}
+.rx-row .v.ok{color:#5ee08a}.rx-row .v.bad{color:#ff7a72}.rx-row .v.warn{color:#ffc45c}.rx-row .v.accent{color:#b9c8ff}
+.rx-row .cpy{opacity:0;width:24px;height:24px;border-radius:7px;display:grid;place-items:center;color:#8e8e98;cursor:pointer;transition:opacity .15s}
+.rx-row .cpy svg{width:12px;height:12px}
+.rx-row:hover .cpy{opacity:1}.rx-row .cpy:hover{background:#ffffff12;color:#fff}
+.rx-row.hide,.rx-tile.hide,.rx-sec.hide{display:none}
+.rx-url{display:inline-flex;align-items:center;gap:6px;max-width:100%;cursor:pointer;color:#dfe5ff}
+.rx-url b{font-weight:600;color:#fff}.rx-url em{font-style:normal;color:#8e95b3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rx-url svg{width:12px;height:12px;flex:none;opacity:.55}
+.rx-url:hover b{text-decoration:underline;text-underline-offset:3px}
+.rx-pill{display:inline-flex;align-items:center;height:22px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:600;background:#ffffff0d;border:1px solid #ffffff17;color:#c7c9d2}
+.rx-pill.yes{background:#30d1581a;border-color:#30d15845;color:#7ee2a0}
+.rx-ent{display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:#fff;font-family:var(--mono);font-size:12.5px}
+.rx-ent svg{width:13px;height:13px;opacity:.7}
+.rx-ent .go{font-family:var(--sf);font-size:10.5px;font-weight:650;color:#9fb4ff;opacity:0;transition:opacity .2s}
+.rx-row:hover .rx-ent .go{opacity:1}
+.rx-age{color:#7d7e8a;font-size:11.5px;margin-left:8px}
+.rx-chips{display:flex;flex-wrap:wrap;gap:5px}
+.rx-chips span{font-size:11.5px;padding:2px 9px;border-radius:999px;background:#ffffff0b;border:1px solid #ffffff14;color:#d9dbe3}
+.rx-more{display:block;width:calc(100% - 28px);margin:0 14px 12px;height:32px;border-radius:10px;border:1px dashed #ffffff1f;background:none;color:#a4a6b2;font:550 12.5px var(--sf);cursor:pointer}
+.rx-more:hover{border-color:#ffffff40;color:#fff}
+.rx-sec .rx-row.over{display:none}
+.rx-sec.all .rx-row.over{display:grid}
+.rx-sec.all .rx-more{display:none}
+.rx-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;padding:0 14px 14px}
+.rx-tile{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:#ffffff06;border:1px solid #ffffff10;cursor:pointer;min-width:0;transition:border-color .2s,transform .3s var(--ease-out),background .2s}
+.rx-tile:hover{border-color:#ffffff2e;background:#ffffff0a;transform:translateY(-2px)}
+.rx-tile .favw,.rx-tile>svg{width:28px;height:28px;flex:none}
+.rx-tile .favw img{width:20px;height:20px}
+.rx-tile div{min-width:0}
+.rx-tile b{display:block;font-size:12.5px;font-weight:620;color:#f0f0f4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rx-tile small{display:block;font-size:11px;color:#7d7e8a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rx-tile.hit{border-color:#30d15840;background:#30d1580a}
+.rx-tile.hit b::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#30d158;margin-left:7px;transform:translateY(-1px);box-shadow:0 0 6px #30d158}
+.rx-notes{display:flex;flex-direction:column;gap:8px;padding:0 22px 20px}
+.rx-note{display:flex;gap:10px;align-items:flex-start;padding:11px 14px;border-radius:12px;background:#ffffff06;border:1px solid #ffffff10;font-size:12.5px;color:#c4c6d0;line-height:1.5}
+.rx-note svg{width:15px;height:15px;flex:none;margin-top:1px;opacity:.8}
+.rx-note.bad{background:#ff453a0d;border-color:#ff453a33;color:#ffb3ad}
+.rx-note.warn{background:#ff9f0a0d;border-color:#ff9f0a33;color:#ffd59a}
+.rx-note.ok{background:#30d1580b;border-color:#30d15830;color:#a9ebbd}
+.rx-empty{padding:40px 22px;text-align:center;color:#8e8e98}
+.rx-empty svg{width:34px;height:34px;opacity:.5;display:block;margin:0 auto 10px}
+@media (max-width:1100px){.rx-grid{grid-template-columns:1fr}.rx-h{flex-wrap:wrap}}
+
+.mcap{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:18px}
+.mcap .row1{display:flex;flex-wrap:wrap;justify-content:center;gap:7px;align-items:center;max-width:760px}
+.mcap .lb{font-size:11px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:#6f707c;margin-right:4px}
+.mcap .cap{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:999px;font-size:12.5px;color:#d5d7df;background:#ffffff08;border:1px solid #ffffff12}
+.mcap .cap svg{width:12px;height:12px;color:#30d158}
+.mcap .rec{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 12px;border-radius:999px;font-size:12.5px;color:#fff;cursor:pointer;
+  background:linear-gradient(180deg,#1a1b22,#121318);border:1px solid #ffffff1a;transition:border-color .2s}
+.mcap .rec:hover{border-color:#ffffff40}.mcap .rec svg{width:14px;height:14px;opacity:.8}.mcap .rec svg.brand{width:16px;height:16px;opacity:1}
 </style>
 </head>
 <body>
@@ -3083,6 +3186,8 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "Every module's results got a new look: a header with counts, a Leads bar that turns every email, IP, domain or phone found into a one-click next search, section cards you can collapse or copy, links shown as site name and path, Yes/No pills, dates with their age, lists as chips, colour for good and bad findings, a filter and Copy as CSV.",
+      "Profile-link results (like Username) show as a grid of site tiles with their icons.",
       "A new Home, built like an investigation dashboard: a live canvas that shows how a lead fans out (or your own session's link graph once you search), your activity and cases at a glance, and every kind of entity one click away.",
       "A refined look across the app, inspired by Apple's design: system type, rounder cards and pill buttons, frosted pop-ups and larger, crisper titles. Same layout and same black glass.",
       "Platforms now covers 28 sites. New: Instagram, X (Twitter), Snapchat, Reddit, Pinterest, Telegram, Bluesky, Mastodon, Linktree, YouTube, Twitch, Kick, Spotify, Chess.com, Lichess, Duolingo, GitHub, GitLab, Hacker News, DEV and Keybase, each with everything it shows the public: follower counts, join dates, last activity, ratings, linked accounts, old names and more.",
@@ -4054,6 +4159,139 @@ async function hxStart() {
 }
 // keep Home's feed in step with new results
 { const _sl = sideList; sideList = function () { _sl(); if (S.route === "home") { hxFeed(); hxCases(); } }; }
+
+
+/* ══ 4.9: result view for every module ════════════════════════════════ */
+const RX_RE = {email: /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/, ip: /^(?:\d{1,3}\.){3}\d{1,3}$/, ip6: /^[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7}$/i,
+  domain: /^(?!-)[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})*\.[a-z]{2,24}$/i, phone: /^\+\d[\d\s().-]{6,18}\d$/, date: /^(\d{4}-\d{2}-\d{2})([ T]\d{2}:\d{2}(:\d{2})?)?/};
+const RX_KIND = {email: ["mail", "email", "Email"], ip: ["pin", "ip", "IP"], ip6: ["pin", "ip", "IP"], domain: ["globe", "domain", "Domain"], phone: ["phone", "phone", "Phone"]};
+function rxKind(s) { s = String(s || "").trim().replace(/\.$/, ""); for (const k of ["email", "ip", "ip6", "phone", "domain"]) if (RX_RE[k].test(s)) return k; return ""; }
+function rxSecIcon(n) {
+  n = (n || "").toLowerCase();
+  const T = [[/breach|leak|paste|pwn/, "shield"], [/dns|record|mx|nameserver|server|host|port|service/, "server"], [/whois|regist|owner|company|org/, "doc"],
+    [/geo|locat|place|map|address|country|city/, "pin"], [/mail/, "mail"], [/phone|carrier|number/, "phone"], [/pivot|link|url|web|site/, "link"],
+    [/cert|ssl|tls|secur|threat|risk|abuse|reput/, "lock"], [/network|asn|ip|route|bgp/, "globe"], [/profile|account|user|name|people|person|social/, "user"],
+    [/image|photo|avatar|picture/, "image"], [/time|date|history|activity|archive/, "clock"], [/crypto|wallet|balance|transact/, "coin"], [/tech|stack|header/, "tool"]];
+  for (const [re, i] of T) if (re.test(n)) return i;
+  return "list";
+}
+function rxAge(d) {
+  const t = Date.parse(d.length <= 10 ? d + "T00:00:00Z" : d.replace(" ", "T")); if (isNaN(t)) return "";
+  const s = (Date.now() - t) / 1000; if (s < 0) return "in " + rxAgo(-s); return rxAgo(s) + " ago";
+}
+function rxAgo(s) { return s < 3600 ? Math.max(1, Math.round(s / 60)) + "m" : s < 86400 ? Math.round(s / 3600) + "h" : s < 86400 * 60 ? Math.round(s / 86400) + "d" : s < 86400 * 730 ? Math.round(s / 2629800) + "mo" : (s / 31557600).toFixed(s < 31557600 * 10 ? 1 : 0) + "y"; }
+function rxUrl(u, label) {
+  let h = "", p = ""; try { const x = new URL(u); h = x.hostname.replace(/^www\./, ""); p = (x.pathname + x.search).replace(/\/$/, ""); } catch { return esc(label || u); }
+  const same = !label || label === u || label.replace(/\/$/, "") === u.replace(/\/$/, "");
+  return `<span class="rx-url lnk" data-url="${esc(u)}" title="${esc(u)}">${same ? `<b>${esc(h)}</b><em>${esc(p)}</em>` : `<b>${esc(label)}</b><em>${esc(h)}</em>`}${ic("ext")}</span>`;
+}
+function rxVal(f, target) {
+  const s = String(f.value ?? ""), u = String(f.url || "");
+  if (/^omnisight:\/\//i.test(u) || /^omnisight:\/\//i.test(s)) return val(f);
+  if (/^https?:\/\//i.test(u)) return rxUrl(u, /^https?:\/\//i.test(s) ? s : s);
+  if (/^https?:\/\/\S+$/i.test(s)) return rxUrl(s);
+  if (/^(yes|true|enabled|on|valid|active)$/i.test(s)) return `<span class="rx-pill yes">${esc(s[0].toUpperCase() + s.slice(1))}</span>`;
+  if (/^(no|false|disabled|off|none|n\/a)$/i.test(s)) return `<span class="rx-pill">${esc(s[0].toUpperCase() + s.slice(1))}</span>`;
+  const k = rxKind(s);
+  if (k && s.toLowerCase() !== String(target || "").toLowerCase()) { const [i, kind, nm] = RX_KIND[k], sv = s.replace(/\.$/, "");
+    return `<span class="rx-ent" data-run="${kind}" data-val="${esc(sv)}" title="Run ${nm} on ${esc(s)}">${ic(i)}${esc(s)}<span class="go">Run ${nm} →</span></span>`; }
+  const dm = RX_RE.date.exec(s);
+  if (dm && s.length <= 30) { const a = rxAge(dm[0]); return esc(s) + (a ? `<span class="rx-age">${a}</span>` : ""); }
+  const parts = s.split(/,\s+/);
+  if (parts.length >= 4 && parts.every(x => x.length && x.length < 42) && s.length < 1400) return `<div class="rx-chips">${parts.map(x => `<span>${esc(x)}</span>`).join("")}</div>`;
+  return esc(s).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+}
+function rxLeads(r) {
+  const seen = new Set([String(r.target || "").toLowerCase()]), out = [];
+  const add = s => { s = String(s || "").trim().replace(/[.,;)"']+$/, "").replace(/^["'(]+/, ""); const k = rxKind(s); if (!k || k === "ip6") return;
+    if (k === "domain" && /\.(png|jpe?g|gif|svg|webp|js|css|html?|php|json)$/i.test(s)) return;
+    const key = s.toLowerCase(); if (seen.has(key)) return; seen.add(key); out.push([k, s]); };
+  for (const f of r.findings || []) {
+    const v = String(f.value || "");
+    if (v.length < 120) { add(v); for (const t of v.split(/[\s,;|]+/)) if (t.length > 5 && t.length < 90) add(t); }
+  }
+  const ord = {email: 0, phone: 1, ip: 2, domain: 3};
+  return out.sort((a, b) => ord[a[0]] - ord[b[0]]).slice(0, 14);
+}
+function rxTiles(s) {
+  const fs = s.f; if (fs.length < 6) return false;
+  const withUrl = fs.filter(f => /^https?:\/\//i.test(f.url || "") || /^https?:\/\/\S+$/.test(f.value || ""));
+  return withUrl.length / fs.length >= .8 && fs.every(f => String(f.key || "").length < 40);
+}
+function rxHost(u) { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } }
+
+renderGeneric = function (r) {
+  const m = M(r.type), secs = [];
+  for (const f of r.findings || []) { let s = secs.find(x => x.n === f.section); if (!s) secs.push(s = {n: f.section, f: []}); s.f.push(f); }
+  const nf = (r.findings || []).length, hits = r.hits || 0, notes = r.notes || [];
+  const id = "rx" + r.index, leads = rxLeads(r);
+  const bad = notes.some(n => n.tone === "bad") || (r.findings || []).some(f => f.tone === "bad");
+  const head = `<div class="rx-h" style="--mc:${m.c}"><div class="rx-ic">${r.avatar ? `<img src="${r.avatar}" title="${esc(r.avatar_from || "")}">` : ic(m.i)}</div>
+      <div class="rx-t"><b>${esc(r.title || r.type)}</b><span class="tg" data-copy="${esc(r.target)}" title="Copy">${esc(r.target)}</span><small>${ago(r.time)}</small></div>
+      <div class="rx-stats">${hits ? `<div class="rx-stat ok"><b>${fmt(hits)}</b><small>found</small></div>` : ""}
+        <div class="rx-stat"><b>${fmt(nf)}</b><small>facts</small></div><div class="rx-stat"><b>${secs.length}</b><small>sections</small></div>
+        ${leads.length ? `<div class="rx-stat"><b>${leads.length}</b><small>leads</small></div>` : ""}${bad ? `<div class="rx-stat bad"><b>!</b><small>alerts</small></div>` : ""}</div></div>`;
+  const acts = `<div class="rx-acts">${nf > 10 ? `<label class="rx-filter">${ic("search")}<input placeholder="Filter ${fmt(nf)} facts…" oninput="rxFilter('${id}',this.value)"></label>` : ""}
+      <span class="grow"></span>${secs.length > 2 ? `<button class="btn sm ghost" onclick="rxAll('${id}')">${ic("list")} Expand / collapse</button>` : ""}
+      ${nf ? `<button class="btn sm ghost" onclick="rxCsv(${r.index})">${ic("copy")} Copy as CSV</button>` : ""}${resActions(r)}</div>`;
+  const leadBar = leads.length ? `<div class="rx-leads"><span class="lbl">Leads</span>${leads.map(([k, v]) => `<span class="rx-lead" data-run="${RX_KIND[k][1]}" data-val="${esc(v)}" title="Run ${RX_KIND[k][2]} on ${esc(v)}">${ic(RX_KIND[k][0])}${esc(v)}<i>${RX_KIND[k][2]}</i></span>`).join("")}</div>` : "";
+  // a section on its own in a row would leave a hole: let it take the whole row
+  secs.forEach(s => { s.tiles = rxTiles(s); s.wide = s.tiles || s.f.length > 12 || s.f.some(f => String(f.value || "").length > 90); });
+  { let run = []; const flush = () => { if (run.length % 2) run[run.length - 1].wide = true; run = []; };
+    for (const s of secs) { if (s.wide) flush(); else run.push(s); } flush(); }
+  const body = secs.map(s => {
+    const tiles = s.tiles, many = s.f.length > 12, wide = s.wide;
+    const inner = tiles
+      ? `<div class="rx-tiles">${s.f.map(f => { const u = f.url || f.value, h = rxHost(u);
+          const inapp = /^omnisight:/i.test(u), mk = inapp ? (u.match(/^omnisight:\/\/([a-z0-9_]+)/i) || [])[1] : "";
+          return `<div class="rx-tile lnk${f.hit ? " hit" : ""}" data-url="${esc(u)}" title="${esc(u)}" data-q="${esc((f.key + " " + u).toLowerCase())}">${inapp ? ic(M(mk).i) : ic("fav:" + h)}<div><b>${esc(String(f.key).replace(/^→\s*/, ""))}</b><small>${inapp ? "Run in ReconX →" : esc(h)}</small></div></div>`; }).join("")}</div>`
+      : `<div class="rx-rows">${s.f.map((f, k) => `<div class="rx-row${k >= 12 ? " over" : ""}" data-q="${esc((f.key + " " + f.value).toLowerCase())}"><span>${f.hit ? "<i></i>" : ""}${esc(f.key)}</span>
+          <div class="v ${esc(f.tone || "")}">${rxVal(f, r.target)}</div><span class="cpy" data-copy="${esc(f.url || f.value)}" title="Copy">${ic("copy")}</span></div>`).join("")}</div>
+        ${many ? `<button class="rx-more" onclick="this.closest('.rx-sec').classList.add('all')">Show all ${s.f.length}</button>` : ""}`;
+    return `<div class="rx-sec${wide ? " wide" : ""}"><div class="rx-sh" onclick="if(!event.target.closest('.cp'))this.parentNode.classList.toggle('shut')"><span class="si">${ic(rxSecIcon(s.n))}</span><b>${esc(s.n || "Result")}</b>
+        <span class="n">${s.f.length}</span><span class="cp" title="Copy section" data-copy="${esc(s.f.map(f => f.key + ": " + (f.url || f.value)).join("\n"))}">${ic("copy")}</span>${ic("chev").replace("<svg", '<svg class="chev"')}</div>${inner}</div>`;
+  }).join("");
+  const noteIc = {bad: "warn", warn: "warn", ok: "check"};
+  const notesHtml = notes.length ? `<div class="rx-notes">${notes.slice(0, 30).map(n => `<div class="rx-note ${esc(n.tone || "")}">${ic(noteIc[n.tone] || "sparkle")}<span>${esc(String(n.text || "").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ""))}</span></div>`).join("")}</div>` : "";
+  return `<div class="card res rx" id="${id}">${head}${acts}${leadBar}
+    ${nf ? `<div class="rx-grid">${body}</div>` : `<div class="rx-empty">${ic("search")}Nothing found for ${esc(r.target)}.</div>`}${notesHtml}</div>`;
+};
+function rxFilter(id, q) {
+  const box = document.getElementById(id); if (!box) return; q = q.trim().toLowerCase();
+  $$(".rx-sec", box).forEach(sec => { let any = false;
+    $$("[data-q]", sec).forEach(el => { const ok = !q || el.dataset.q.includes(q); el.classList.toggle("hide", !ok); any ||= ok; });
+    sec.classList.toggle("hide", !any); if (q) sec.classList.add("all"); });
+}
+function rxAll(id) { const ss = $$("#" + id + " .rx-sec"); const shut = ss.some(s => !s.classList.contains("shut")); ss.forEach(s => s.classList.toggle("shut", shut)); }
+function rxCsv(i) {
+  const r = S.recent.find(x => x.index === i); if (!r) return;
+  const q = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+  copy(["section,key,value,url"].concat((r.findings || []).map(f => [f.section, f.key, f.value, f.url].map(q).join(","))).join("\n"));
+}
+document.addEventListener("click", e => {
+  const c = e.target.closest && e.target.closest("[data-copy]");
+  if (c && c.closest(".rx")) { e.stopPropagation(); copy(c.dataset.copy); return; }
+  const g = e.target.closest && e.target.closest(".rx [data-run]");
+  if (g) { e.stopPropagation(); const k = g.dataset.run, v = g.dataset.val; go(k === "breaches" ? "breaches" : "m/" + k);
+    setTimeout(() => { const inp = $("#modQ") || $("#brQ"); if (inp) { inp.value = v; (window.modRun || window.brRun)?.(); } }, 80); }
+}, true);
+
+
+{ const _pm49 = pModule;
+  pModule = function (pg) {
+    _pm49(pg);
+    const key = S.param || "bot"; if (key === "bot") return;
+    const top = $("#modTop", pg); if (!top || $(".mcap", top)) return;
+    const mi = modInfo(key) || {}, d = String(mi.desc || ""), arrow = d.indexOf("→");
+    const caps = (arrow >= 0 ? d.slice(arrow + 1) : "").split(/,| and /).map(x => x.trim()).filter(x => x && x.length < 40).slice(0, 8);
+    const recent = S.recent.filter(r => r.type === key).slice(-5).reverse();
+    const cat = M(key).cat, rel = Object.keys(MODS).filter(k => k !== key && MODS[k].cat === cat && modInfo(k)).slice(0, 7);
+    top.insertAdjacentHTML("beforeend", `<div class="mcap">
+      ${caps.length ? `<div class="row1"><span class="lb">Finds</span>${caps.map(c => `<span class="cap">${ic("check")}${esc(c)}</span>`).join("")}</div>` : ""}
+      ${rel.length ? `<div class="row1"><span class="lb">Related</span>${rel.map(k => `<span class="rec" onclick="go('${k === "breaches" ? "breaches" : "m/" + k}')">${ic(M(k).i)}${esc(modInfo(k).name)}</span>`).join("")}</div>` : ""}
+      ${recent.length ? `<div class="row1"><span class="lb">Recent</span>${recent.map(r => `<span class="rec" onclick="showRecent(${r.index})">${ic("clock")}${esc(r.target)}</span>`).join("")}</div>` : ""}</div>`);
+  };
+}
 
 </script>
 </body>

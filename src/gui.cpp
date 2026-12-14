@@ -171,7 +171,8 @@ json result_json(const Result& r, size_t index) {
     json j = r.to_json();
     j["index"] = index;
     json notes = json::array();
-    for (auto& n : r.notes) notes.push_back({{"section", n.first}, {"text", n.second}});
+    for (size_t k = 0; k < r.notes.size(); k++)
+        notes.push_back({{"section", r.notes[k].first}, {"text", r.notes[k].second}, {"tone", k < r.note_tones.size() ? r.note_tones[k] : ""}});
     j["notes"] = notes;
     j["title"] = mod::title_of(r.kind);
     return j;

@@ -94,9 +94,13 @@ void Result::section(const std::string& name) {
     out("  " + acc("▸ ", true) + wht(str::upper(name), true));
 }
 
+static std::string tone_of(RGB c) {
+    auto same = [&](RGB o) { return c.r == o.r && c.g == o.g && c.b == o.b; };
+    return same(OK) ? "ok" : same(BAD) ? "bad" : same(WARN) ? "warn" : same(ACCENT) ? "accent" : "";
+}
 void Result::kv(const std::string& key, const std::string& value, RGB color, const std::string& url, bool hit) {
     if (str::trim(value).empty()) return;
-    findings.push_back({sec, key, value, url, hit});
+    findings.push_back({sec, key, value, url, hit, tone_of(color)});
     if (hit) hits++;
     std::string tag;
     if (!url.empty()) {
@@ -119,7 +123,7 @@ void Result::link(const std::string& label, const std::string& url, const std::s
 }
 
 void Result::note(const std::string& text, RGB color) {
-    if (notes.size() < 200) notes.push_back({sec, text});
+    if (notes.size() < 200) { notes.push_back({sec, text}); note_tones.push_back(tone_of(color)); }
     if (QUIET) return;
     out("    " + c(text, color));
 }
@@ -170,7 +174,7 @@ static json rdap_ip(const std::string& addr) {
 json Result::to_json() const {
     json f = json::array();
     for (auto& x : findings)
-        f.push_back({{"section", x.section}, {"key", x.key}, {"value", x.value}, {"url", x.url}, {"hit", x.hit}});
+        f.push_back({{"section", x.section}, {"key", x.key}, {"value", x.value}, {"url", x.url}, {"hit", x.hit}, {"tone", x.tone}});
     json out = {{"type", kind}, {"target", target}, {"time", time}, {"hits", hits}, {"findings", f}};
     if (avatar.size() > 32) {   // the real picture travels with the report, as a data URI
         const unsigned char* b = (const unsigned char*)avatar.data();
