@@ -20,3 +20,8 @@ tools/
 data/cases/
 data/sanctions/
 data/install.log
+
+# ReconX databases (the Intel database ships as a release asset)
+data/reconx.db*
+data/reconx-db.json*
+data/reconx-intel.db*

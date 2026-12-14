@@ -48,6 +48,7 @@
 #include "lookup.hpp"
 #include "modules.hpp"
 #include "vault.hpp"
+#include "intel.hpp"
 #include "report.hpp"
 #include "case.hpp"
 #include "recon.hpp"
@@ -1285,6 +1286,13 @@ void handle(SOCKET s) {
     if (api == "db") return reply(s, json{{"stats", vault::stats()}, {"recent", vault::recent(70)}});
     if (api == "db-search") return reply(s, vault::search(r.query.count("q") ? r.query["q"] : jstr(in, "q")));
     if (api == "db-clear" && r.method == "POST") { vault::clear(); return reply(s, json{{"ok", true}}); }
+    if (api == "intel") return reply(s, json{{"info", intel::info()}, {"update", intel::update_status()}});
+    if (api == "intel-search") return reply(s, intel::search(r.query.count("q") ? r.query["q"] : jstr(in, "q"), 60));
+    if (api == "intel-update" && r.method == "POST") {
+        std::string err;
+        bool ok = intel::start_update(err);
+        return reply(s, json{{"ok", ok}, {"error", err}, {"update", intel::update_status()}});
+    }
     if (api == "graph") {
         report::Graph gr;
         {

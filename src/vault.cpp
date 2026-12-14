@@ -1,66 +1,101 @@
-// ReconX Database: records live in data/reconx-db.json next to the cases. Loaded on first use, saved after each change.
+// ReconX Database: records live in data/reconx.db (SQLite, full-text indexed) next to the cases.
+// Older versions kept data/reconx-db.json; it is imported once on first use and renamed *.migrated.
 #include "vault.hpp"
 #include "common.hpp"
+#include "sqlite_db.hpp"
 
 #include <algorithm>
 #include <ctime>
 #include <map>
 #include <mutex>
-#include <regex>
-#include <algorithm>
+#include <filesystem>
 #include <set>
-#include <thread>
-#include <unordered_set>
 
 namespace vault {
 namespace {
+
+std::mutex mx;
+bool opened = false;
+sql::Db db;
+const long long CAP = 500'000;   // oldest records go first past this
+
+std::string dir() { return fsx::join(fsx::app_dir(), "data"); }
+std::string path() { return fsx::join(fsx::app_dir(), "data\\reconx.db"); }
+std::string old_path() { return fsx::join(fsx::app_dir(), "data\\reconx-db.json"); }
+
+const char* SCHEMA = R"(
+CREATE TABLE IF NOT EXISTS rec(id INTEGER PRIMARY KEY, kind TEXT, ident TEXT, li TEXT, module TEXT, target TEXT, lt TEXT,
+  section TEXT, key TEXT, value TEXT, url TEXT, t INTEGER, dk TEXT UNIQUE);
+CREATE INDEX IF NOT EXISTS rec_ident ON rec(kind, li);
+CREATE INDEX IF NOT EXISTS rec_target ON rec(lt);
+CREATE INDEX IF NOT EXISTS rec_t ON rec(t);
+CREATE VIRTUAL TABLE IF NOT EXISTS rec_fts USING fts5(value, ident, key, target, content='rec', content_rowid='id',
+  tokenize='unicode61 remove_diacritics 2');
+CREATE TRIGGER IF NOT EXISTS rec_ai AFTER INSERT ON rec BEGIN
+  INSERT INTO rec_fts(rowid, value, ident, key, target) VALUES (new.id, new.value, new.ident, new.key, new.target); END;
+CREATE TRIGGER IF NOT EXISTS rec_ad AFTER DELETE ON rec BEGIN
+  INSERT INTO rec_fts(rec_fts, rowid, value, ident, key, target) VALUES('delete', old.id, old.value, old.ident, old.key, old.target); END;
+)";
 
 struct Rec {
     std::string kind, ident, module, target, section, key, value, url;
     long long t = 0;
 };
-
-std::mutex mx;
-bool loaded = false;
-std::vector<Rec> recs;
-std::unordered_set<std::string> keys;
-const size_t CAP = 150'000;   // oldest records go first past this
-
-std::string path() { return fsx::join(fsx::app_dir(), "data\\reconx-db.json"); }
 std::string dkey(const Rec& r) { return r.module + "\x1f" + str::lower(r.target) + "\x1f" + r.section + "\x1f" + r.key + "\x1f" + r.value; }
 
-void load() {
-    if (loaded) return;
-    loaded = true;
-    std::string s = fsx::read(path());
+int put_all(const std::vector<Rec>& v) {
+    int n = 0;
+    db.exec("BEGIN");
+    auto st = db.prep("INSERT OR IGNORE INTO rec(kind,ident,li,module,target,lt,section,key,value,url,t,dk) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)");
+    for (auto& r : v) {
+        st.all(r.kind, r.ident, str::lower(r.ident), r.module, r.target, str::lower(r.target), r.section, r.key, r.value, r.url, r.t, dkey(r));
+        if (st.run() && sqlite3_changes(db.raw()) > 0) n++;
+        st.reset();
+    }
+    db.exec("COMMIT");
+    return n;
+}
+
+void migrate() {
+    std::string s = fsx::read(old_path());
     if (s.empty()) return;
     json j = json::parse(s, nullptr, false);
-    if (!j.is_object() || !j.contains("r") || !j["r"].is_array()) return;
-    for (auto& a : j["r"]) {
-        if (!a.is_array() || a.size() < 9) continue;
-        Rec r;
-        r.kind = a[0].get<std::string>(); r.ident = a[1].get<std::string>(); r.module = a[2].get<std::string>(); r.target = a[3].get<std::string>();
-        r.section = a[4].get<std::string>(); r.key = a[5].get<std::string>(); r.value = a[6].get<std::string>(); r.url = a[7].get<std::string>();
-        r.t = a[8].is_number() ? a[8].get<long long>() : 0;
-        if (keys.insert(dkey(r)).second) recs.push_back(std::move(r));
-    }
+    std::vector<Rec> v;
+    if (j.is_object() && j.contains("r") && j["r"].is_array())
+        for (auto& a : j["r"]) {
+            if (!a.is_array() || a.size() < 9) continue;
+            Rec r;
+            auto g = [&](int i) { return a[i].is_string() ? a[i].get<std::string>() : std::string(); };
+            r.kind = g(0); r.ident = g(1); r.module = g(2); r.target = g(3); r.section = g(4); r.key = g(5); r.value = g(6); r.url = g(7);
+            r.t = a[8].is_number() ? a[8].get<long long>() : 0;
+            v.push_back(std::move(r));
+        }
+    put_all(v);
+    std::error_code ec;
+    std::filesystem::rename(std::filesystem::u8path(old_path()), std::filesystem::u8path(old_path() + ".migrated"), ec);
 }
 
-std::string dump_locked() {
-    json arr = json::array();
-    for (auto& r : recs) arr.push_back(json::array({r.kind, r.ident, r.module, r.target, r.section, r.key, r.value, r.url, r.t}));
-    return json{{"v", 1}, {"r", arr}}.dump(-1, ' ', false, json::error_handler_t::replace);
-}
-
-void save_locked() {
-    fsx::mkdirs(fsx::join(fsx::app_dir(), "data"));
-    fsx::write(path(), dump_locked());
+bool open_locked() {
+    if (opened) return (bool)db;
+    opened = true;
+    fsx::mkdirs(dir());
+    if (!db.open(path())) return false;
+    db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
+    db.exec(SCHEMA);
+    migrate();
+    return true;
 }
 
 bool skip_section(const std::string& s) {
     std::string l = str::lower(s);
     return l == "pivot links" || str::contains(l, "to try") || str::contains(l, "variants") || str::contains(l, "footprint searches");
 }
+
+json row_json(const sql::Stmt& q, bool exact) {
+    return {{"kind", q.s(0)}, {"ident", q.s(1)}, {"module", q.s(2)}, {"target", q.s(3)}, {"section", q.s(4)},
+            {"key", q.s(5)}, {"value", q.s(6)}, {"url", q.s(7)}, {"t", q.i(8)}, {"exact", exact}};
+}
+const char* COLS = "kind,ident,module,target,section,key,value,url,t";
 
 }   // namespace
 
@@ -116,12 +151,10 @@ std::string ident_kind(const Finding& f, std::string& value) {
 
 void ingest(const Result& res) {
     if (res.kind.empty() || res.target.empty()) return;
-    if (str::starts(str::lower(res.target), "password:") || res.kind == "hash") return;
-    if (res.kind == "trace" || res.kind == "multi") return;   // their lookups are stored one by one already   // never keep a password around
+    if (str::starts(str::lower(res.target), "password:") || res.kind == "hash") return;   // never keep a password around
+    if (res.kind == "trace" || res.kind == "multi" || res.kind == "intel") return;   // their lookups are stored one by one already
     long long now = (long long)std::time(nullptr);
-    std::lock_guard<std::mutex> g(mx);
-    load();
-    size_t before = recs.size();
+    std::vector<Rec> v;
     for (auto& f : res.findings) {
         if (skip_section(f.section) || (f.value.empty() && f.url.empty())) continue;
         Rec r;
@@ -130,71 +163,74 @@ void ingest(const Result& res) {
         r.url = f.url.size() > 400 ? "" : f.url;
         r.kind = ident_kind(f, r.ident);
         r.t = now;
-        if (keys.insert(dkey(r)).second) recs.push_back(std::move(r));
+        v.push_back(std::move(r));
     }
-    if (recs.size() > CAP) {
-        size_t drop = recs.size() - CAP;
-        for (size_t i = 0; i < drop; i++) keys.erase(dkey(recs[i]));
-        recs.erase(recs.begin(), recs.begin() + (long)drop);
-    }
-    if (recs.size() != before) save_locked();
+    std::lock_guard<std::mutex> g(mx);
+    if (!open_locked() || v.empty()) return;
+    put_all(v);
+    long long n = db.one_i("SELECT COUNT(*) FROM rec");
+    if (n > CAP) db.exec("DELETE FROM rec WHERE id IN (SELECT id FROM rec ORDER BY id LIMIT " + std::to_string(n - CAP) + ")");
 }
 
 json stats() {
     std::lock_guard<std::mutex> g(mx);
-    load();
-    std::set<std::string> idents, targets, modules;
-    std::map<std::string, int> by_kind;
-    long long first = 0, last = 0;
-    for (auto& r : recs) {
-        if (!r.kind.empty() && idents.insert(r.kind + ":" + str::lower(r.ident)).second) by_kind[r.kind]++;
-        targets.insert(r.module + ":" + str::lower(r.target));
-        modules.insert(r.module);
-        if (!first || r.t < first) first = r.t;
-        last = std::max(last, r.t);
+    json by_kind = json::object();
+    if (!open_locked()) return {{"records", 0}, {"identifiers", 0}, {"searches", 0}, {"modules", 0}, {"by_kind", by_kind}, {"first", 0}, {"last", 0}, {"cap", CAP}};
+    long long idents = 0;
+    for (auto q = db.prep("SELECT kind, COUNT(DISTINCT li) FROM rec WHERE kind<>'' GROUP BY kind"); q.step();) {
+        by_kind[q.s(0)] = q.i(1);
+        idents += q.i(1);
     }
-    return {{"records", recs.size()}, {"identifiers", idents.size()}, {"searches", targets.size()}, {"modules", modules.size()},
-            {"by_kind", by_kind}, {"first", first}, {"last", last}, {"cap", CAP}};
+    std::error_code ec;
+    long long size = (long long)std::filesystem::file_size(std::filesystem::u8path(path()), ec);
+    if (ec) size = 0;
+    return {{"records", db.one_i("SELECT COUNT(*) FROM rec")}, {"identifiers", idents},
+            {"searches", db.one_i("SELECT COUNT(*) FROM (SELECT DISTINCT module, lt FROM rec)")},
+            {"modules", db.one_i("SELECT COUNT(DISTINCT module) FROM rec")}, {"by_kind", by_kind},
+            {"first", db.one_i("SELECT MIN(t) FROM rec")}, {"last", db.one_i("SELECT MAX(t) FROM rec")}, {"cap", CAP},
+            {"bytes", size}, {"engine", "SQLite " SQLITE_VERSION " + FTS5"}};
 }
 
 json search(const std::string& q0, size_t limit) {
     std::string q = str::lower(str::trim(q0));
-    json out = json::array();
-    if (q.size() < 2) return {{"q", q0}, {"records", out}, {"total", 0}};
+    json out = json::array(), searches = json::array();
+    if (q.size() < 2) return {{"q", q0}, {"records", out}, {"total", 0}, {"searches", searches}};
     std::lock_guard<std::mutex> g(mx);
-    load();
-    size_t total = 0;
-    for (size_t i = recs.size(); i-- > 0;) {   // newest first
-        auto& r = recs[i];
-        bool exact = !r.ident.empty() && str::lower(r.ident) == q;
-        if (!exact && !str::contains(str::lower(r.value), q) && !str::contains(str::lower(r.ident), q) &&
-            !str::contains(str::lower(r.key), q))
-            continue;
-        total++;
-        if (out.size() < limit)
-            out.push_back({{"kind", r.kind}, {"ident", r.ident}, {"module", r.module}, {"target", r.target}, {"section", r.section},
-                           {"key", r.key}, {"value", r.value}, {"url", r.url}, {"t", r.t}, {"exact", exact}});
+    if (!open_locked()) return {{"q", q0}, {"records", out}, {"total", 0}, {"searches", searches}};
+    std::set<long long> ids;
+    long long total = 0;
+    // exact identifier matches first, then full-text matches (every word as a prefix), newest first
+    {
+        auto st = db.prep(std::string("SELECT ") + COLS + ",id FROM rec WHERE li=? ORDER BY id DESC LIMIT ?");
+        st.all(q, (long long)limit);
+        while (st.step()) { ids.insert(st.i(9)); out.push_back(row_json(st, true)); }
     }
-    json searches = json::array();
-    std::set<std::string> st;
-    for (size_t i = recs.size(); i-- > 0 && searches.size() < 40;) {
-        auto& r = recs[i];
-        if (!str::contains(str::lower(r.target), q) || !st.insert(r.module + "\x1f" + str::lower(r.target)).second) continue;
-        searches.push_back({{"module", r.module}, {"target", r.target}, {"t", r.t}});
+    std::string fq = sql::fts_query(q);
+    if (!fq.empty()) {
+        auto c = db.prep("SELECT COUNT(*) FROM rec_fts WHERE rec_fts MATCH ?");
+        c.bind(1, fq);
+        if (c.step()) total = c.i(0);
+        auto st = db.prep(std::string("SELECT ") + COLS + ",id FROM rec WHERE id IN (SELECT rowid FROM rec_fts WHERE rec_fts MATCH ?) ORDER BY id DESC LIMIT ?");
+        st.all(fq, (long long)limit);
+        while (st.step() && out.size() < limit)
+            if (!ids.count(st.i(9))) out.push_back(row_json(st, false));
     }
+    total = std::max<long long>(total, (long long)out.size());
+    auto st = db.prep("SELECT module, target, MAX(t) FROM rec WHERE lt LIKE ? ESCAPE '\\' GROUP BY module, lt ORDER BY MAX(t) DESC LIMIT 40");
+    std::string like;
+    for (char c : q) { if (c == '%' || c == '_' || c == '\\') like += '\\'; like += c; }
+    st.bind(1, "%" + like + "%");
+    while (st.step()) searches.push_back({{"module", st.s(0)}, {"target", st.s(1)}, {"t", st.i(2)}});
     return {{"q", q0}, {"records", out}, {"total", total}, {"searches", searches}};
 }
 
 json recent(size_t n) {
     std::lock_guard<std::mutex> g(mx);
-    load();
     json out = json::array();
-    std::set<std::string> seen;
-    for (size_t i = recs.size(); i-- > 0 && out.size() < n;) {
-        auto& r = recs[i];
-        if (r.kind.empty() || !seen.insert(r.kind + ":" + str::lower(r.ident)).second) continue;
-        out.push_back({{"kind", r.kind}, {"v", r.ident}});
-    }
+    if (!open_locked()) return out;
+    auto st = db.prep("SELECT kind, ident FROM rec WHERE kind<>'' GROUP BY kind, li ORDER BY MAX(id) DESC LIMIT ?");
+    st.bind(1, (long long)n);
+    while (st.step()) out.push_back({{"kind", st.s(0)}, {"v", st.s(1)}});
     return out;
 }
 
@@ -202,25 +238,19 @@ std::vector<Seen> about(const std::string& kind, const std::string& value, size_
     std::vector<Seen> out;
     std::string v = str::lower(value);
     std::lock_guard<std::mutex> g(mx);
-    load();
-    std::set<std::string> seen;
-    for (size_t i = recs.size(); i-- > 0 && out.size() < limit;) {
-        auto& r = recs[i];
-        if (before_t && r.t >= before_t) continue;
-        bool hit = (r.kind == kind && str::lower(r.ident) == v) || str::lower(r.target) == v;
-        if (!hit || !seen.insert(r.module + ":" + str::lower(r.target)).second) continue;
-        out.push_back({r.module, r.target, r.section, r.key});
-    }
+    if (!open_locked()) return out;
+    auto st = db.prep("SELECT module, target, section, key FROM rec WHERE ((kind=? AND li=?) OR lt=?) AND (?=0 OR t<?) "
+                      "GROUP BY module, lt ORDER BY MAX(id) DESC LIMIT ?");
+    st.all(kind, v, v, before_t, before_t, (long long)limit);
+    while (st.step()) out.push_back({st.s(0), st.s(1), st.s(2), st.s(3)});
     return out;
 }
 
 bool clear() {
     std::lock_guard<std::mutex> g(mx);
-    loaded = true;
-    recs.clear();
-    keys.clear();
-    save_locked();
-    return true;
+    if (!open_locked()) return false;
+    bool ok = db.exec("DELETE FROM rec; INSERT INTO rec_fts(rec_fts) VALUES('rebuild'); VACUUM;");
+    return ok;
 }
 
 }   // namespace vault

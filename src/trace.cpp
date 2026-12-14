@@ -62,6 +62,7 @@ double weight(const Finding& f) {
     for (const char* bad : {"to try", "variant", "pivot", "footprint", "report", "lead "})
         if (str::contains(s, bad)) return 0;
     if (str::contains(k, "old username") || str::contains(s, "past") || str::contains(k, "previous")) return 0.9;
+    if (str::contains(s, "offline intel")) return f.hit ? 0.9 : 0;   // Wikidata lists these as the same person's official accounts
     if (str::contains(k, "github account")) return 0.85;
     if (f.tone == "bad") return 0.3;
     if (str::contains(s, "lead") || str::contains(s, "linked") || str::contains(s, "identity") || str::contains(s, "contacts")) return 0.75;

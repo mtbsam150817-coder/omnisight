@@ -1,5 +1,6 @@
 // ReconX — core search modules (each merges what many single-purpose tools do).
 #include "modules.hpp"
+#include "intel.hpp"
 #include "recon.hpp"
 
 #include "platform.hpp"
@@ -89,7 +90,7 @@ Result::Result(std::string k, std::string t) : kind(std::move(k)), target(std::m
 
 void Result::section(const std::string& name) {
     sec = name;
-    if (QUIET) return;
+    if (QUIET || mute) return;
     out("");
     out("  " + acc("▸ ", true) + wht(str::upper(name), true));
 }
@@ -107,7 +108,7 @@ void Result::kv(const std::string& key, const std::string& value, RGB color, con
         links.push_back({key, url});
         tag = faint(" [" + std::to_string(links.size()) + "]");
     }
-    if (QUIET) return;
+    if (QUIET || mute) return;
     int w = width() - 26;
     std::string shown = c(trunc(value, w), color);
     out("    " + dim(pad(trunc(key, 16), 17)) + (url.empty() ? shown : href(url, shown)) + tag);
@@ -116,7 +117,7 @@ void Result::kv(const std::string& key, const std::string& value, RGB color, con
 void Result::link(const std::string& label, const std::string& url, const std::string& note_) {
     links.push_back({label, url});
     findings.push_back({sec, label, note_.empty() ? url : note_, url, false});
-    if (QUIET) return;
+    if (QUIET || mute) return;
     char n[16];
     snprintf(n, sizeof n, "[%2zu]", links.size());
     out("    " + acc(n) + " " + c(pad(trunc(label, 21), 22), TEXT) + href(url, faint(trunc(url, width() - 34))));
@@ -124,7 +125,7 @@ void Result::link(const std::string& label, const std::string& url, const std::s
 
 void Result::note(const std::string& text, RGB color) {
     if (notes.size() < 200) { notes.push_back({sec, text}); note_tones.push_back(tone_of(color)); }
-    if (QUIET) return;
+    if (QUIET || mute) return;
     out("    " + c(text, color));
 }
 
@@ -1401,9 +1402,13 @@ ResultPtr username(const std::string& in, const Opt& opt) {
             if (!p.name.empty()) { auto& t = nm[str::lower(p.name)]; if (t.shown.empty()) t.shown = p.name; t.sites.push_back(p.site); }
             if (!p.loc.empty()) { auto& t = lc[str::lower(p.loc)]; if (t.shown.empty()) t.shown = p.loc; t.sites.push_back(p.site); }
             if (avatar.empty() && !p.avatar.empty() && str::starts(p.avatar, "http")) { avatar = p.avatar; avatar_site = p.site; }
+            // a site's own accounts (its "follow us" and source-code links) sit on every profile page, not just this person's
+            static const std::set<std::string> SITE_OWN = {"otwcode", "transformativeworks", "otw_news", "ao3_status", "ao3org", "github", "twitter", "x",
+                "instagram", "facebook", "youtube", "tiktok", "discord", "reddit", "telegram", "medium", "patreon", "share", "intent", "home", "login", "signup"};
             for (auto& l : p.links) {
-                auto& e = links[l.second]; e.first = l.first; e.second.push_back(p.site);
                 std::string hd = v5::handle_of(l.second);
+                if (!hd.empty() && SITE_OWN.count(str::lower(hd))) continue;
+                auto& e = links[l.second]; e.first = l.first; e.second.push_back(p.site);
                 if (!hd.empty() && str::lower(hd) != str::lower(user) && l.first != "Website") handles[hd].push_back(p.site);
             }
             for (auto& m : p.emails) mails[m].push_back(p.site);
@@ -3598,8 +3603,23 @@ ResultPtr hitta(const std::string& in, const Opt& opt) {
 }
 
 // ── registry ─────────────────────────────────────────────────────────────────
+// Modules that a local Intel lookup can add to get it after they finish: an "Offline intel" section.
+static std::vector<Module> with_intel(std::vector<Module> v) {
+    for (auto& m : v) {
+        if (!::intel::enriches(m.key)) continue;
+        auto f = m.fn;
+        std::string k = m.key;
+        m.fn = [f, k](const std::string& t, const Opt& o) {
+            ResultPtr r = f(t, o);
+            if (r) ::intel::enrich(k, t, *r);
+            return r;
+        };
+    }
+    return v;
+}
+
 const std::vector<Module>& all() {
-    static const std::vector<Module> M = {
+    static const std::vector<Module> M = with_intel({
         {"web", "Web search", "DuckDuckGo / Bing results", web, {"search engines", "universal search"}},
         {"username", "Username", "Sherlock + Maigret + Consensus", username, {"nicknames", "universal contact"}},
         {"email", "Email", "MX, Gravatar, registrations", email, {"emails", "gravatar", "universal contact"}},
@@ -3663,7 +3683,8 @@ const std::vector<Module>& all() {
         {"steam", "Steam", "Profile → SteamIDs, bans, games", steam, {"gaming", "nicknames"}},
         {"fivem", "FiveM", "Cfx.re user or server code", fivem, {"gaming"}},
         {"facebook", "Facebook", "Profile link and searches", facebook, {"social networks"}},
-    };
+        {"intel", "Intel database", "Offline: IPs, domains, CVEs, sanctions, people, places", intel, {"universal search", "domain/ip", "threat intelligence", "sanctions"}},
+    });
     return M;
 }
 

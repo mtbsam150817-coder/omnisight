@@ -68,6 +68,7 @@ struct Result {
     std::string sec;
     std::string avatar, avatar_from;   // raw image bytes of the profile picture, for the HTML report
     std::vector<std::pair<std::string, std::string>> notes;   // (section, text): printed remarks, kept for the app
+    bool mute = false;   // collect rows without printing them (enrichment drafts)
     json data;   // a module's structured payload, for the desktop app's own views (Minecraft, Discord …)
 
     Result(std::string k, std::string t);

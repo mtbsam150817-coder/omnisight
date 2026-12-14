@@ -36,8 +36,8 @@ endif
 OMNI_CXXFLAGS := -std=c++17 -Isrc -Ibuild -DOMNISIGHT_DATADIR='"$(DATADIR)"' $(VERSION_DEF) $(WEBP_DEF) $(PKG_CFLAGS) -pthread
 OMNI_LIBS     := $(PKG_LIBS) -pthread
 
-MODULES := common http anim lookup modules tools livemap satview wireview case board ticker extra library bot report update gui main recon osint5 trace vault platform_posix
-OBJS    := $(MODULES:%=build/%.o) build/resources.o
+MODULES := common http anim lookup modules tools livemap satview wireview case board ticker extra library bot report update gui main recon osint5 trace vault intel platform_posix
+OBJS    := $(MODULES:%=build/%.o) build/sqlite3.o build/resources.o
 
 # Rebuild when the flags change (say `make` then `make install PREFIX=/usr`): the data path is compiled in.
 FLAGS_NOW := $(CXX) $(OMNI_CXXFLAGS) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) $(OMNI_LIBS)
@@ -51,6 +51,12 @@ all: reconx
 
 reconx: $(OBJS) build/flags.txt
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $(OBJS) $(OMNI_LIBS)
+
+# SQLite (public domain amalgamation) with full-text search, for the ReconX and Intel databases.
+SQLITE_FLAGS := -DSQLITE_ENABLE_FTS5 -DSQLITE_THREADSAFE=1 -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DEFAULT_MEMSTATUS=0
+CC         ?= cc
+build/sqlite3.o: src/vendor/sqlite3.c build/flags.txt | build
+	$(CC) $(CFLAGS) -O2 $(SQLITE_FLAGS) -c $< -o $@
 
 build/%.o: src/%.cpp $(wildcard src/*.hpp) build/flags.txt | build
 	$(CXX) $(OMNI_CXXFLAGS) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
@@ -78,6 +84,7 @@ install: reconx
 	install -m 0755 reconx $(DESTDIR)$(BINDIR)/reconx
 	cp -R data/sherlock data/maigret data/consensus $(DESTDIR)$(DATADIR)/data/
 	install -m 0644 data/tools.json data/source_README.md $(DESTDIR)$(DATADIR)/data/
+	if [ -f data/reconx-intel.db ]; then install -m 0644 data/reconx-intel.db $(DESTDIR)$(DATADIR)/data/; fi
 	install -m 0755 install.sh $(DESTDIR)$(DATADIR)/install.sh
 	install -m 0644 README.md $(DESTDIR)$(DOCDIR)/
 	install -m 0644 linux/reconx.desktop $(DESTDIR)$(APPDIR)/reconx.desktop
