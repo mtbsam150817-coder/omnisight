@@ -3684,6 +3684,9 @@ const std::vector<Module>& all() {
         {"fivem", "FiveM", "Cfx.re user or server code", fivem, {"gaming"}},
         {"facebook", "Facebook", "Profile link and searches", facebook, {"social networks"}},
         {"intel", "Intel database", "Offline: IPs, domains, CVEs, sanctions, people, places", intel, {"universal search", "domain/ip", "threat intelligence", "sanctions"}},
+        {"subdomains", "Subdomains", "Domain → every subdomain from certificate logs, live check, hosting, takeover hints", subdomains, {"domain/ip", "subdomains", "certificate transparency"}},
+        {"github", "GitHub investigation", "Username/email → commit identities, time zone, keys, orgs, linked accounts", github_deep, {"code", "github", "emails"}},
+        {"fedi", "Fediverse & Bluesky", "Handle → Bluesky DID history, Mastodon verified links, posting pattern, network", fediverse, {"social networks", "mastodon", "bluesky"}},
     });
     return M;
 }

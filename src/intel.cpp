@@ -974,6 +974,26 @@ const Ds DATASETS[] = {
 bool has_table(const char* t) { return db.one_i(std::string("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='") + t + "'") > 0; }
 }   // namespace
 
+json ip_brief(const std::string& ip) {
+    std::lock_guard<std::mutex> g(mx);
+    json o = json::object();
+    if (!open_locked()) return o;
+    Result r("intel", ip);
+    r.mute = true;
+    ip_facts(r, ip, false);
+    for (auto& f : r.findings) {
+        if (f.key == "Network owner") {
+            o["org"] = f.value;
+            size_t sp = f.value.find(' ');
+            o["asn"] = f.value.substr(0, sp);
+        } else if (f.key == "Location (approximate)") o["city"] = f.value.substr(0, f.value.find(" · "));
+        else if (f.key == "Cloud / hosting") o["cloud"] = f.value;
+        else if (f.key == "Tor relay") o["tor"] = true;
+        else if (f.tone == "bad") o["bad"] = f.key + ": " + f.value;
+    }
+    return o;
+}
+
 json datasets() {
     std::lock_guard<std::mutex> g(mx);
     json out = json::array();
@@ -1106,9 +1126,7 @@ bool start_update(std::string& err) {
         }
         http::Resp got = http::get(url, 1800, (size_t)2'000'000'000);
         if (!got.ok()) return fail("download failed (" + (got.status ? std::to_string(got.status) : got.error) + ")");
-        std::string raw = hashing::sha256(got.body), hex;
-        static const char* X = "0123456789abcdef";
-        for (unsigned char c : raw) { hex += X[c >> 4]; hex += X[c & 15]; }
+        std::string hex = str::lower(hashing::sha256(got.body));   // hashing::sha256 already returns lower-case hex
         if (hex != want) return fail("the download did not match its published SHA-256: discarded");
         if (got.body.compare(0, 15, "SQLite format 3") != 0) return fail("the download is not a database");
         std::string dst = fsx::join(fsx::app_dir(), "data\\reconx-intel.db");

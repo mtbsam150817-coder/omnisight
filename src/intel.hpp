@@ -18,6 +18,8 @@ json bulk(const std::string& text, size_t max_lines = 500);
 // Page through one dataset (newest exploited CVEs, biggest breaches, Tor exits, …), optionally filtered.
 json browse(const std::string& dataset, const std::string& filter, int offset, int limit);
 json datasets();
+// Who runs an address, offline: {asn, org, cc, cloud, city, tor, bad}; empty object when unknown.
+json ip_brief(const std::string& ip);
 
 // Other accounts of the notable person or organisation behind an account (Wikidata).
 struct Linked { std::string platform, handle, url, qid, name, about; };

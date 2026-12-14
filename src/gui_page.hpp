@@ -2097,6 +2097,43 @@ body.navc .sess .sbar{flex-direction:column;border:0;padding:0}
 .ixs.go{cursor:pointer}.ixs.go:hover{transform:translateY(-2px)}
 @media (max-width:900px){.ixbulk,.ixbrowse{grid-template-columns:1fr}.ixds{position:static;flex-direction:row;flex-wrap:wrap}.ixbulk .in{position:static}}
 
+
+/* ══ 5.6: subdomain explorer + case report ═════════════════════════ */
+.sdv{margin:14px 0 4px;padding:16px;border-radius:18px;background:linear-gradient(180deg,#ffffff0a,#ffffff03);box-shadow:inset 0 0 0 1px #ffffff12}
+.sdv-top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+.sdv-k{display:flex;flex-wrap:wrap;gap:8px}
+.sdv-k div{min-width:92px;padding:9px 13px;border-radius:13px;background:#ffffff07;box-shadow:inset 0 0 0 1px #ffffff10}
+.sdv-k b{display:block;font:700 19px Inter,system-ui,sans-serif;color:#fff;letter-spacing:-.02em}
+.sdv-k small{font-size:11px;color:#8a8f9c;text-transform:uppercase;letter-spacing:.06em}
+.sdv-k .ok b{color:#5eead4}.sdv-k .bad b{color:#f87171}.sdv-k .warn b{color:#fbbf24}
+.sdv-f{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}
+.sdv-f button{height:28px;padding:0 11px;border:0;border-radius:999px;background:#ffffff08;box-shadow:inset 0 0 0 1px #ffffff12;color:#c8ccd6;font:600 12px Inter,system-ui,sans-serif;cursor:pointer;transition:background .2s,color .2s}
+.sdv-f button:hover{background:#ffffff12}.sdv-f button.on{background:#5eead41f;color:#ccfbf1;box-shadow:inset 0 0 0 1px #5eead455}
+.sdv-f button i{font-style:normal;color:#8a8f9c;margin-left:5px;font-weight:500}
+.sdv-f button.t-bad.on{background:#f871711f;color:#fecaca;box-shadow:inset 0 0 0 1px #f8717155}
+.sdv-q{flex:1;min-width:200px;display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border-radius:11px;background:#0b0d12;box-shadow:inset 0 0 0 1px #ffffff14}
+.sdv-q input{flex:1;border:0;background:none;color:#e7e9ee;font:500 13px Inter,system-ui,sans-serif;outline:none}
+.sdv-q svg{width:15px;height:15px;color:#8a8f9c}
+.sdv-tb{overflow:auto;max-height:620px;border-radius:12px;box-shadow:inset 0 0 0 1px #ffffff0e}
+.sdv table{width:100%;border-collapse:collapse;font-size:12.5px}
+.sdv th{position:sticky;top:0;z-index:1;padding:9px 10px;background:#12141a;color:#8a8f9c;font:600 11px Inter,system-ui,sans-serif;text-transform:uppercase;letter-spacing:.06em;text-align:left;cursor:pointer;white-space:nowrap}
+.sdv th:hover{color:#e7e9ee}
+.sdv td{padding:8px 10px;border-top:1px solid #ffffff0a;color:#c8ccd6;vertical-align:top}
+.sdv tr:hover td{background:#ffffff05}
+.sdv td.h{font:600 12.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:#fff;word-break:break-all;min-width:200px}
+.sdv td.h a{color:inherit;text-decoration:none;cursor:pointer}.sdv td.h a:hover{color:#5eead4}
+.sdv td.h .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:8px;background:#4b5060;vertical-align:1px}
+.sdv td.h .dot.on{background:#5eead4;box-shadow:0 0 8px #5eead488}.sdv td.h .dot.tk{background:#f87171;box-shadow:0 0 8px #f8717188}
+.sdv td.ip{font:500 12px ui-monospace,SFMono-Regular,Menlo,monospace;color:#aeb4c2}
+.sdv td.ip span{display:block}.sdv td.ip em{font-style:normal;color:#6b7080;display:block;font-size:11px}
+.sdv td small{display:block;color:#6b7080;font-size:11px}
+.sdv .tg{display:inline-block;margin:0 4px 3px 0;padding:2px 7px;border-radius:6px;background:#ffffff0a;font-size:11px;color:#c8ccd6;white-space:nowrap}
+.sdv .tg.bad{background:#f871711c;color:#fecaca}.sdv .tg.cl{background:#60a5fa18;color:#bfdbfe}
+.sdv .more{display:block;margin:10px auto 0}
+.sdv .none{padding:24px;text-align:center;color:#8a8f9c}
+.casemeta .btn.rep{background:linear-gradient(135deg,#5eead4,#60a5fa)!important;color:#06121a!important;font-weight:700;opacity:1!important;box-shadow:0 6px 20px #5eead42e}
+.casemeta .btn.rep svg{color:#06121a!important;stroke:#06121a}
+.casemeta .btn.rep:hover{filter:brightness(1.08)}
 </style>
 </head>
 <body>
@@ -5819,6 +5856,265 @@ async function ixBrowseLoad() {
 { const _si = rxSecIcon; rxSecIcon = function (name) { const n = String(name || "").toLowerCase();
     if (/public exploit/.test(n)) return "bolt"; return _si(name); }; }
 
+
+/* ══ 5.6: Subdomains, GitHub investigation, Fediverse & Bluesky, case reports ══ */
+Object.assign(MODS, {
+  subdomains:{i:"globe",c:"#5eead4",cat:"Infrastructure",ph:"Domain, e.g. example.com",ex:["example.com","tesla.com"]},
+  github:{i:"user",c:"#e4e4ea",cat:"People & accounts",ph:"GitHub username, profile link or email…",ex:["torvalds","gaearon"]},
+  fedi:{i:"user",c:"#6d8cff",cat:"People & accounts",ph:"Bluesky or Mastodon handle, or a plain name…",ex:["jay.bsky.team","@Gargron@mastodon.social","gargron"]}
+});
+Object.assign(LOGOS, {github:"github", fedi:"bluesky"});
+
+const SDV = {};
+function sdvRows(id) {
+  const st = SDV[id]; if (!st) return [];
+  const q = st.q.toLowerCase();
+  let rows = st.d.rows.filter(x => {
+    if (st.f === "live" && !x.live) return false;
+    if (st.f === "takeover" && !x.takeover) return false;
+    if (st.f === "historic" && (x.live || !x.checked)) return false;
+    if (st.f.startsWith("tag:") && !(x.tags || []).includes(st.f.slice(4))) return false;
+    if (st.f.startsWith("own:") && (x.cloud || x.owner || "") !== st.f.slice(4)) return false;
+    if (q && !(x.host + " " + (x.ips || []).join(" ") + " " + (x.owner || "") + " " + (x.cname || "") + " " + (x.tags || []).join(" ")).toLowerCase().includes(q)) return false;
+    return true; });
+  const k = st.s, dir = st.dir;
+  const val = x => k === "host" ? x.host.split(".").reverse().join(".") : k === "first" ? (x.first || "9") : k === "last" ? (x.last || "") : k === "owner" ? (x.cloud || x.owner || "~") : k === "src" ? -(x.sources || []).length : (x.takeover ? 0 : x.live ? 1 : x.checked ? 3 : 2);
+  rows.sort((a, b) => { const va = val(a), vb = val(b); return (va < vb ? -1 : va > vb ? 1 : a.host < b.host ? -1 : 1) * dir; });
+  return rows;
+}
+function sdvDraw(id) {
+  const st = SDV[id], el = document.getElementById("sdv" + id); if (!st || !el) return;
+  const rows = sdvRows(id), shown = rows.slice(0, st.n);
+  el.querySelectorAll(".sdv-f button").forEach(b => b.classList.toggle("on", b.dataset.f === st.f));
+  el.querySelector(".sdv-tb").innerHTML = rows.length ? `<table><thead><tr>${[["host","Subdomain"],["owner","Address · host"],["first","First certificate"],["tags","What it looks like"],["src","Seen in"]].map(([k, n]) => `<th onclick="sdvSort(${id},'${k}')">${n}${st.s === k ? (st.dir > 0 ? " ↑" : " ↓") : ""}</th>`).join("")}</tr></thead><tbody>
+    ${shown.map(x => `<tr><td class="h"><span class="dot${x.takeover ? " tk" : x.live ? " on" : ""}" title="${x.takeover ? "Possible takeover" : x.live ? "Resolves now" : x.checked ? "Does not resolve any more" : "Not checked"}"></span><a onclick="sdvOpen(${id},'${esc(x.host)}')" title="${x.live ? "Open https://" + esc(x.host) : "Look up this name"}">${esc(x.host)}</a>${x.cname ? `<small>→ ${esc(x.cname)}</small>` : ""}${x.takeover ? `<small style="color:#fca5a5">⚠ ${esc(x.takeover)}</small>` : ""}</td>
+      <td class="ip">${(x.ips || []).slice(0, 3).map(ip => `<span>${esc(ip)}</span>`).join("")}${(x.ips || []).length > 3 ? `<em>+${x.ips.length - 3} more</em>` : ""}${x.cloud || x.owner ? `<em>${esc(x.cloud || x.owner)}${x.city ? " · " + esc(x.city) : ""}</em>` : ""}${!x.checked ? `<em>not checked</em>` : !x.live ? `<em>no longer resolves</em>` : ""}</td>
+      <td>${esc((x.first || "").slice(0, 10)) || "—"}${x.last ? `<small>last ${esc(x.last.slice(0, 10))}</small>` : ""}${x.issuer ? `<small>${esc(x.issuer)}</small>` : ""}</td>
+      <td>${(x.tags || []).map(t => `<span class="tg${/admin|internal|backup|database|remote/.test(t) ? " bad" : ""}">${esc(t)}</span>`).join("")}${x.cloud ? `<span class="tg cl">${esc(x.cloud)}</span>` : ""}</td>
+      <td><small style="color:#aeb4c2;font-size:11.5px">${(x.sources || []).map(esc).join(", ")}</small></td></tr>`).join("")}</tbody></table>
+    ${rows.length > shown.length ? `<button class="btn sm ghost more" onclick="SDV[${id}].n+=300;sdvDraw(${id})">Show ${Math.min(300, rows.length - shown.length)} more of ${fmt(rows.length - shown.length)}</button>` : ""}`
+    : `<div class="none">Nothing matches.</div>`;
+  el.querySelector(".sdv-cnt").textContent = `${fmt(rows.length)} shown`;
+}
+function sdvSort(id, k) { const st = SDV[id]; if (st.s === k) st.dir = -st.dir; else { st.s = k; st.dir = 1; } sdvDraw(id); }
+function sdvSet(id, f) { const st = SDV[id]; st.f = st.f === f ? "all" : f; st.n = 300; sdvDraw(id); }
+function sdvOpen(id, h) { const x = SDV[id].d.rows.find(r => r.host === h); if (x && x.live) openUrl("https://" + h); else run("domain", h); }
+function sdvCopy(id, csv) {
+  const rows = sdvRows(id);
+  if (!csv) return copy(rows.map(x => x.host).join("\n"));
+  const q = v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  copy(["subdomain,live,ips,cname,owner,cloud,first_seen,last_seen,tags,takeover,sources"].concat(rows.map(x => [x.host, x.live ? "yes" : x.checked ? "no" : "", (x.ips || []).join(" "), x.cname || "", x.owner || "", x.cloud || "", x.first || "", x.last || "", (x.tags || []).join(" "), x.takeover || "", (x.sources || []).join(" ")].map(v => q(String(v))).join(","))).join("\n"));
+}
+function sdvCard(r) {
+  const d = r.data; if (!d || d.view !== "subdomains" || !(d.rows || []).length) return "";
+  const id = r.index >= 0 ? r.index : 9000 + Math.floor(Math.random() * 999);
+  SDV[id] = {d, f: "all", q: "", s: "status", dir: 1, n: 300};
+  const rows = d.rows, cnt = f => rows.filter(f).length;
+  rows.forEach(x => { if (Array.isArray(x.cname)) x.cname = x.cname[x.cname.length - 1] || ""; });
+  const tk = cnt(x => x.takeover), live = cnt(x => x.live), hist = cnt(x => x.checked && !x.live);
+  const tags = {}, own = {};
+  rows.forEach(x => { (x.tags || []).forEach(t => tags[t] = (tags[t] || 0) + 1); const o = x.cloud || x.owner; if (o && x.live) own[o] = (own[o] || 0) + 1; });
+  const topT = Object.entries(tags).sort((a, b) => b[1] - a[1]).slice(0, 9), topO = Object.entries(own).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  setTimeout(() => sdvDraw(id), 0);
+  return `<div class="sdv" id="sdv${id}">
+    <div class="sdv-top"><div class="sdv-k"><div><b>${fmt(rows.length)}</b><small>names found</small></div><div class="ok"><b>${fmt(live)}</b><small>resolve now</small></div>
+      <div><b>${fmt(hist)}</b><small>gone</small></div>${tk ? `<div class="bad"><b>${tk}</b><small>takeover risk</small></div>` : ""}${d.wildcard ? `<div class="warn"><b>*</b><small>wildcard DNS</small></div>` : ""}</div>
+      <span class="grow"></span><button class="btn sm ghost" onclick="sdvCopy(${id})">${ic("copy")} Copy names</button><button class="btn sm ghost" onclick="sdvCopy(${id},1)">${ic("copy")} Copy CSV</button></div>
+    <div class="sdv-f"><button data-f="all" onclick="sdvSet(${id},'all')">All<i>${fmt(rows.length)}</i></button><button data-f="live" onclick="sdvSet(${id},'live')">Live<i>${fmt(live)}</i></button>
+      ${hist ? `<button data-f="historic" onclick="sdvSet(${id},'historic')">Gone<i>${fmt(hist)}</i></button>` : ""}${tk ? `<button class="t-bad" data-f="takeover" onclick="sdvSet(${id},'takeover')">Takeover risk<i>${tk}</i></button>` : ""}
+      ${topT.map(([t, n]) => `<button data-f="tag:${esc(t)}" onclick="sdvSet(${id},'tag:${esc(t)}')">${esc(t)}<i>${n}</i></button>`).join("")}
+      ${topO.map(([t, n]) => `<button data-f="own:${esc(t)}" onclick="sdvSet(${id},'own:${esc(t).replace(/'/g, "")}')">${esc(t)}<i>${n}</i></button>`).join("")}</div>
+    <div class="row" style="margin-bottom:10px;gap:10px"><label class="sdv-q">${ic("search")}<input placeholder="Filter by name, address, host or tag…" oninput="SDV[${id}].q=this.value;SDV[${id}].n=300;sdvDraw(${id})"></label><small class="sdv-cnt" style="color:#8a8f9c"></small></div>
+    <div class="sdv-tb"></div></div>`;
+}
+{ const _rg = renderGeneric;
+  renderGeneric = function (r) { const h = _rg(r), c = sdvCard(r); return c ? h.replace('<div class="rx-acts">', c + '<div class="rx-acts">') : h; }; }
+{ const _si = rxSecIcon;
+  rxSecIcon = function (n) { const l = (n || "").toLowerCase();
+    if (/takeover/.test(l)) return "warn"; if (/worth a look/.test(l)) return "eye"; if (/identit/.test(l)) return "key";
+    if (/time zone|working hours|posting pattern/.test(l)) return "clock"; if (/^keys/.test(l)) return "key"; if (/repositor|gist/.test(l)) return "cube";
+    return _si(n); }; }
+
+/* ── Case report: one printable page with everything in the case ───────── */
+const RPT_RX = {
+  email: /(?<![@\w.%+-])[a-z0-9._%+-]{1,64}@[a-z0-9.-]+\.[a-z]{2,24}\b/gi,
+  ip: /\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b/g,
+  phone: /\+\d[\d ()-]{7,18}\d/g,
+  url: /https?:\/\/[^\s"'<>]+/gi
+};
+function rptIds(c) {
+  const ids = {email: new Map(), ip: new Map(), phone: new Map(), domain: new Map(), account: new Map()};
+  const add = (t, v, src) => { v = v.trim().replace(/[.,;)]+$/, ""); if (!v || v.length > 200) return; const m = ids[t]; if (!m.has(v)) m.set(v, new Set()); m.get(v).add(src); };
+  c.results.forEach((r, i) => {
+    const t = (r.type || "").toLowerCase(), tg = r.target || "";
+    if (t === "email" && tg.includes("@")) add("email", tg, i); else if (t === "ip") add("ip", tg, i);
+    else if (t === "phone") add("phone", tg, i); else if (/^(domain|subdomains|url|whois|dns)$/.test(t)) add("domain", tg.replace(/^https?:\/\//, "").split("/")[0], i);
+    else if (/^(username|github|fedi|platforms|tiktok|minecraft|discord|roblox)$/.test(t)) add("account", (r.title || t) + ": " + tg, i);
+    for (const f of r.findings || []) {
+      if (!f.hit && !/mail|ip|phone|address|account|profile/i.test(f.key + f.section)) continue;
+      const v = String(f.value || "");
+      if (!/posting|talks|interact|mention|boost|follow|network|server/i.test(f.section + " " + f.key)) (v.match(RPT_RX.email) || []).forEach(x => { if (!/noreply|example\.|\.png$|\.jpg$/i.test(x)) add("email", x.toLowerCase(), i); });
+      if (/\bip\b|address/i.test(f.key)) (v.match(RPT_RX.ip) || []).forEach(x => add("ip", x, i));
+      if (/phone|tel|mobile/i.test(f.key)) (v.match(RPT_RX.phone) || []).forEach(x => add("phone", x, i));
+      if (f.hit && f.url && /^https?:/i.test(f.url) && /profile|account|found|→/i.test(f.section + f.key)) add("account", f.url, i);
+    }
+  });
+  return ids;
+}
+function rptGeo(c) {
+  const pts = [];
+  c.results.forEach((r, i) => (r.findings || []).forEach(f => {
+    const s = String(f.key) + " " + String(f.section), v = String(f.value || "") + " " + String(f.url || "");
+    if (!/coord|lat|location|geo|map|place|where/i.test(s + " " + f.url)) return;
+    let m = v.match(/(-?\d{1,2}\.\d{2,})\s*[,;\s]\s*(-?\d{1,3}\.\d{2,})/) || v.match(/[?&]mlat=(-?[\d.]+)&mlon=(-?[\d.]+)/) || v.match(/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/);
+    if (!m) return; const la = +m[1], lo = +m[2];
+    if (Math.abs(la) > 90 || Math.abs(lo) > 180 || (la === 0 && lo === 0)) return;
+    if (!pts.some(p => Math.abs(p.la - la) < .01 && Math.abs(p.lo - lo) < .01)) pts.push({la, lo, label: `${f.key}${f.value && String(f.value).length < 60 ? ": " + f.value : ""}`, src: i});
+  }));
+  return pts.slice(0, 60);
+}
+function rptMap(pts) {
+  if (!pts.length) return "";
+  const W = 900, H = 450, X = lo => (lo + 180) / 360 * W, Y = la => (90 - la) / 180 * H;
+  let g = "";
+  for (let lo = -180; lo <= 180; lo += 30) g += `<line x1="${X(lo)}" y1="0" x2="${X(lo)}" y2="${H}"/>`;
+  for (let la = -60; la <= 90; la += 30) g += `<line x1="0" y1="${Y(la)}" x2="${W}" y2="${Y(la)}"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" class="map"><rect width="${W}" height="${H}" rx="10"/><g class="gr">${g}</g><line class="eq" x1="0" y1="${Y(0)}" x2="${W}" y2="${Y(0)}"/>
+    ${pts.map((p, k) => `<g><circle cx="${X(p.lo).toFixed(1)}" cy="${Y(p.la).toFixed(1)}" r="9" class="halo"/><circle cx="${X(p.lo).toFixed(1)}" cy="${Y(p.la).toFixed(1)}" r="4.5"/><text x="${(X(p.lo) + 9).toFixed(1)}" y="${(Y(p.la) - 8).toFixed(1)}">${k + 1}</text></g>`).join("")}</svg>
+    <table class="t"><tr><th>#</th><th>Place</th><th>Coordinates</th><th>From</th></tr>${pts.map((p, k) => `<tr><td>${k + 1}</td><td>${esc(p.label)}</td><td><a href="https://www.openstreetmap.org/?mlat=${p.la}&mlon=${p.lo}#map=13/${p.la}/${p.lo}">${p.la.toFixed(5)}, ${p.lo.toFixed(5)}</a></td><td>E${p.src + 1}</td></tr>`).join("")}</table>`;
+}
+function rptGraph(c, ids) {
+  // two columns: what was searched on the left, what it turned up on the right; an item found by several searches pulls their lines together
+  const tg = [], tIdx = new Map(), items = [], iIdx = new Map(), edges = [];
+  const T = (key, label) => { if (!tIdx.has(key)) { tIdx.set(key, tg.length); tg.push({label, y: 0}); } return tIdx.get(key); };
+  c.results.forEach((r, i) => T("r" + i, r.target));
+  const order = ["email", "account", "domain", "ip", "phone"];
+  for (const t of order) for (const [v, srcs] of ids[t]) {
+    if (t === "account" && !/^https?:/.test(v)) continue;
+    const hit = [...srcs].filter(s => c.results[s] && c.results[s].target !== v); if (!hit.length) continue;
+    if (items.length >= 40) break;
+    const k = items.length; iIdx.set(t + ":" + v, k);
+    items.push({label: t === "account" ? v.replace(/^https?:\/\/(www\.)?/, "") : v, kind: t, y: 0, n: hit.length});
+    hit.forEach(s => edges.push([T("r" + s, c.results[s].target), k]));
+  }
+  for (const l of c.links || []) { const a = T("x:" + l.from, l.from), b = T("x:" + l.to, l.to); if (a !== b) edges.push([a, -1 - b]); }
+  if (!items.length && !(c.links || []).length) return "";
+  // shared items first, then grouped by search, so lines barely cross
+  const firstT = k => Math.min(...edges.filter(e => e[1] === k).map(e => e[0]));
+  const ord = items.map((x, k) => k).sort((a, b) => (items[b].n > 1) - (items[a].n > 1) || firstT(a) - firstT(b) || order.indexOf(items[a].kind) - order.indexOf(items[b].kind));
+  const RH = 22, top = 30;
+  ord.forEach((k, r) => items[k].y = top + r * RH);
+  const H = Math.max(top * 2 + Math.max(items.length, tg.length) * RH, 200), W = 900, XL = 250, XR = 520;
+  tg.forEach((t, i) => { const ys = edges.filter(e => e[0] === i && e[1] >= 0).map(e => items[e[1]].y); t.y = ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : top + i * 44; });
+  const sorted = tg.map((t, i) => i).sort((a, b) => tg[a].y - tg[b].y);
+  let last = -1e9; for (const i of sorted) { tg[i].y = Math.max(tg[i].y, last + 44); last = tg[i].y; }
+  const over = last - (H - top); if (over > 0) for (const i of sorted) tg[i].y -= over * (tg[i].y / last);
+  const COL = {target: "#0f766e", email: "#2563eb", ip: "#7c3aed", phone: "#16a34a", domain: "#0891b2", account: "#c2410c"};
+  const cut = s => { s = String(s); return s.length > 44 ? s.slice(0, 43) + "…" : s; };
+  const curve = (x1, y1, x2, y2) => `M${x1},${y1.toFixed(1)} C${(x1 + x2) / 2},${y1.toFixed(1)} ${(x1 + x2) / 2},${y2.toFixed(1)} ${x2},${y2.toFixed(1)}`;
+  return `<svg viewBox="0 0 ${W} ${H}" class="graph"><rect width="${W}" height="${H}" rx="10"/>
+    ${edges.map(([a, b]) => b >= 0 ? `<path d="${curve(XL, tg[a].y, XR, items[b].y)}"${items[b].n > 1 ? ' class="sh"' : ""}/>` : `<path d="M${XL},${tg[a].y.toFixed(1)} C${XL - 90},${tg[a].y.toFixed(1)} ${XL - 90},${tg[-1 - b].y.toFixed(1)} ${XL},${tg[-1 - b].y.toFixed(1)}" class="sh"/>`).join("")}
+    ${tg.map(t => `<g><circle cx="${XL}" cy="${t.y.toFixed(1)}" r="7" fill="${COL.target}"/><text x="${XL - 14}" y="${(t.y + 4).toFixed(1)}" class="b" text-anchor="end">${esc(cut(t.label))}</text></g>`).join("")}
+    ${items.map(x => `<g><circle cx="${XR}" cy="${x.y.toFixed(1)}" r="${x.n > 1 ? 6 : 4.5}" fill="${COL[x.kind]}"/><text x="${XR + 12}" y="${(x.y + 4).toFixed(1)}" text-anchor="start"${x.n > 1 ? ' class="b"' : ""}>${esc(cut(x.label))}${x.n > 1 ? ` · found by ${x.n} searches` : ""}</text></g>`).join("")}</svg>
+    <div class="legend">${Object.entries(COL).map(([k, v]) => `<span><i style="background:${v}"></i>${k === "target" ? "searched" : k}</span>`).join("")}<span>bold lines: found by more than one search</span></div>`;
+}
+async function rptHash(s) {
+  try { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join(""); } catch { return ""; }
+}
+async function caseReportHtml(c) {
+  const ids = rptIds(c), pts = rptGeo(c), now = new Date(), D = s => esc(String(s || "").slice(0, 16).replace("T", " "));
+  const mods = [...new Set(c.results.map(r => r.title || r.type))];
+  const evid = JSON.stringify(c.results.map(r => ({type: r.type, target: r.target, time: r.time, findings: r.findings})));
+  const fp = await rptHash(evid);
+  const times = c.results.map(r => r.time).concat(c.notes.map(n => n.time)).filter(Boolean).sort();
+  const tl = c.results.map((r, i) => ({t: r.time, k: "s", h: `<b>${esc(r.title || r.type)}</b> on <code>${esc(r.target)}</code> — ${r.hits ? r.hits + " hits, " : ""}${(r.findings || []).length} facts <a href="#e${i + 1}">E${i + 1}</a>`}))
+    .concat(c.notes.map(n => ({t: n.time, k: "n", h: `Note${n.node ? " about <code>" + esc(n.node) + "</code>" : ""}: ${esc(n.text.slice(0, 220))}${n.text.length > 220 ? "…" : ""}`}))).sort((a, b) => (a.t || "") < (b.t || "") ? -1 : 1);
+  const idBlock = Object.entries({email: "Email addresses", account: "Accounts and profiles", domain: "Domains", ip: "IP addresses", phone: "Phone numbers"})
+    .filter(([k]) => ids[k].size).map(([k, n]) => `<div class="idg"><h4>${n} <span>${ids[k].size}</span></h4><ul>${[...ids[k]].slice(0, 40).map(([v, s]) => `<li>${/^https?:/.test(v) ? `<a href="${esc(v)}">${esc(v.replace(/^https?:\/\/(www\.)?/, ""))}</a>` : `<code>${esc(v)}</code>`} <small>${[...s].map(x => `<a href="#e${x + 1}">E${x + 1}</a>`).join(" ")}</small></li>`).join("")}${ids[k].size > 40 ? `<li><small>+${ids[k].size - 40} more in the evidence</small></li>` : ""}</ul></div>`).join("");
+  const ev = c.results.map((r, i) => {
+    const secs = []; for (const f of r.findings || []) { let s = secs.find(x => x.n === f.section); if (!s) secs.push(s = {n: f.section, f: []}); s.f.push(f); }
+    const alerts = (r.notes || []).filter(n => n.text);
+    const av = r.avatar && r.avatar.length < 400000 ? `<img class="av" src="${r.avatar}" alt="">` : "";
+    return `<section class="ev" id="e${i + 1}"><div class="evh">${av}<div><span class="eid">E${i + 1}</span><h3>${esc(r.title || r.type)} · <code>${esc(r.target)}</code></h3><small>Searched ${D(r.time)} UTC · ${r.hits || 0} hits · ${(r.findings || []).length} facts${r.avatar_from ? " · picture from " + esc(r.avatar_from) : ""}</small></div></div>
+      ${alerts.length ? `<div class="notes">${alerts.slice(0, 12).map(n => `<p class="${esc(n.tone || "")}">${esc(n.text)}</p>`).join("")}</div>` : ""}
+      ${secs.map(s => `<h5>${esc(s.n || "Details")}</h5><table class="t f">${s.f.slice(0, 60).map(f => `<tr class="${f.hit ? "hit" : ""}${f.tone ? " " + esc(f.tone) : ""}"><td>${esc(f.key)}</td><td>${f.url && /^https?:/i.test(f.url) ? `<a href="${esc(f.url)}">${esc(String(f.value || f.url).slice(0, 400))}</a>` : esc(String(f.value || "").slice(0, 600))}</td></tr>`).join("")}${s.f.length > 60 ? `<tr><td></td><td><small>+${s.f.length - 60} more rows in the ReconX case file</small></td></tr>` : ""}</table>`).join("")}</section>`; }).join("");
+  const graph = rptGraph(c, ids);
+  const css = `*{box-sizing:border-box}body{margin:0;background:#eef1f5;color:#0f172a;font:14px/1.55 Inter,"Segoe UI",system-ui,sans-serif}
+  .page{max-width:1000px;margin:24px auto;background:#fff;border-radius:14px;box-shadow:0 10px 40px #0f172a14;padding:56px 64px}
+  .bar{position:sticky;top:0;z-index:5;display:flex;gap:10px;justify-content:center;padding:10px;background:#0b0d12;color:#cbd5e1;font-size:13px}
+  .bar button{border:0;border-radius:9px;padding:8px 16px;font:600 13px inherit;cursor:pointer;background:linear-gradient(135deg,#5eead4,#60a5fa);color:#06121a}
+  .cover{border-bottom:3px solid #0f172a;padding-bottom:28px;margin-bottom:28px}.brand{display:flex;align-items:center;gap:10px;font:700 13px inherit;letter-spacing:.18em;text-transform:uppercase;color:#0f766e}
+  .brand i{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#5eead4,#2563eb)}
+  h1{font-size:38px;line-height:1.1;letter-spacing:-.03em;margin:22px 0 10px}h2{font-size:21px;letter-spacing:-.01em;margin:44px 0 14px;padding-bottom:8px;border-bottom:1px solid #e2e8f0}
+  h3{font-size:16px;margin:0}h4{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#475569}h4 span{color:#94a3b8;font-weight:500}
+  h5{margin:18px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:#0f766e}
+  .meta{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:18px}.meta div{padding:10px 12px;border-radius:10px;background:#f1f5f9}.meta small{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:#64748b}.meta b{font-size:14px}
+  .desc{margin-top:16px;white-space:pre-wrap;color:#334155}
+  .kpi{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.kpi div{padding:14px;border-radius:12px;border:1px solid #e2e8f0}.kpi b{display:block;font-size:26px;letter-spacing:-.03em}.kpi small{color:#64748b;font-size:12px}
+  .ids{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}.idg ul{margin:0;padding:0;list-style:none}.idg li{padding:4px 0;border-bottom:1px dashed #e2e8f0;word-break:break-all}.idg li small a{font-size:11px;color:#64748b;margin-left:4px}
+  code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#f1f5f9;padding:1px 5px;border-radius:4px}
+  a{color:#1d4ed8;text-decoration:none}a:hover{text-decoration:underline}
+  .tl{list-style:none;margin:0;padding:0 0 0 18px;border-left:2px solid #e2e8f0}.tl li{position:relative;padding:6px 0 10px 10px}.tl li:before{content:"";position:absolute;left:-25px;top:12px;width:10px;height:10px;border-radius:50%;background:#0f766e;box-shadow:0 0 0 3px #fff}
+  .tl li.n:before{background:#f59e0b}.tl time{display:block;font-size:11.5px;color:#64748b}
+  .t{width:100%;border-collapse:collapse;font-size:13px}.t th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#64748b;padding:6px 8px;border-bottom:1px solid #cbd5e1}
+  .t td{padding:6px 8px;border-bottom:1px solid #f1f5f9;vertical-align:top;word-break:break-word}.t.f td:first-child{width:32%;color:#475569}
+  .t tr.hit td:first-child{font-weight:600;color:#0f172a}.t tr.hit td:first-child:before{content:"● ";color:#0f766e}.t tr.bad td{background:#fef2f2}.t tr.warn td{background:#fffbeb}
+  .ev{margin-top:30px;padding-top:20px;border-top:1px solid #e2e8f0;break-inside:auto}.evh{display:flex;gap:14px;align-items:center}.evh small{color:#64748b}
+  .av{width:56px;height:56px;border-radius:12px;object-fit:cover;border:1px solid #e2e8f0}.eid{display:inline-block;font:700 11px inherit;color:#fff;background:#0f172a;border-radius:5px;padding:1px 6px;margin-bottom:4px}
+  .notes p{margin:10px 0 0;padding:8px 12px;border-radius:8px;background:#f1f5f9;border-left:3px solid #94a3b8}.notes p.bad{background:#fef2f2;border-color:#ef4444}.notes p.warn{background:#fffbeb;border-color:#f59e0b}.notes p.ok{background:#f0fdf4;border-color:#22c55e}
+  .an{padding:12px 16px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;margin-bottom:10px}.an small{color:#92400e}.an p{margin:4px 0 0;white-space:pre-wrap}
+  svg.map,svg.graph{width:100%;height:auto;display:block}svg.map rect{fill:#f8fafc;stroke:#e2e8f0}svg.map .gr line{stroke:#e2e8f0}svg.map .eq{stroke:#cbd5e1;stroke-dasharray:4 4}
+  svg.map circle{fill:#dc2626}svg.map .halo{fill:#dc262622}svg.map text{font:700 11px inherit;fill:#0f172a}
+  svg.graph rect{fill:#f8fafc;stroke:#e2e8f0}svg.graph path{fill:none;stroke:#94a3b8;stroke-width:1;opacity:.55}svg.graph path.sh{stroke:#0f766e;stroke-width:2;opacity:.8}svg.graph text{font:12px inherit;fill:#334155}svg.graph text.b{font-weight:700;fill:#0f172a;font-size:11.5px}
+  svg.graph circle{stroke:#fff;stroke-width:1.5}.legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:#475569}.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+  .foot{margin-top:44px;padding-top:16px;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b}.foot code{word-break:break-all}
+  @media print{body{background:#fff}.bar{display:none}.page{box-shadow:none;margin:0;max-width:none;padding:0}h2{break-after:avoid}.ev{break-inside:auto}.evh,h5{break-after:avoid}tr{break-inside:avoid}a{color:#0f172a}
+    @page{margin:16mm 14mm;size:A4}}`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(c.name)} — ReconX case report</title><style>${css}</style></head><body>
+  <div class="bar">Case report · ${esc(c.name)}<button onclick="print()">Print / Save as PDF</button></div>
+  <div class="page">
+  <div class="cover"><div class="brand"><i></i>ReconX · Case report</div><h1>${esc(c.name)}</h1>
+    <div class="meta"><div><small>Status</small><b>${esc((STAT[c.status] || {}).n || c.status)}</b></div><div><small>Priority</small><b>${esc(c.priority)}</b></div><div><small>Category</small><b>${esc(CATN[c.category] || c.category)}</b></div><div><small>Report made</small><b>${esc(now.toISOString().slice(0, 16).replace("T", " "))} UTC</b></div>
+      <div><small>Case opened</small><b>${D(c.created)}</b></div><div><small>Last activity</small><b>${D(c.updated)}</b></div><div><small>First search</small><b>${D(times[0]) || "—"}</b></div><div><small>Last search</small><b>${D(times[times.length - 1]) || "—"}</b></div></div>
+    ${c.description ? `<div class="desc">${esc(c.description)}</div>` : ""}</div>
+  <h2>Summary</h2>
+  <div class="kpi"><div><b>${c.results.length}</b><small>pieces of evidence</small></div><div><b>${c.hits}</b><small>hits</small></div><div><b>${c.results.reduce((a, r) => a + (r.findings || []).length, 0)}</b><small>facts recorded</small></div><div><b>${Object.values(ids).reduce((a, m) => a + m.size, 0)}</b><small>identifiers</small></div><div><b>${c.notes.length}</b><small>analyst notes</small></div></div>
+  ${idBlock ? `<div class="ids">${idBlock}</div>` : ""}
+  ${graph ? `<h2>How it connects</h2>${graph}` : ""}
+  ${pts.length ? `<h2>Places</h2>${rptMap(pts)}` : ""}
+  <h2>Timeline</h2><ul class="tl">${tl.map(x => `<li class="${x.k}"><time>${D(x.t)} UTC</time>${x.h}</li>`).join("") || "<li>Nothing yet.</li>"}</ul>
+  ${c.notes.length ? `<h2>Analyst notes</h2>${c.notes.map(n => `<div class="an"><small>${D(n.time)} UTC${n.node ? " · about " + esc(n.node) : ""}</small><p>${esc(n.text)}</p></div>`).join("")}` : ""}
+  <h2>Evidence</h2>${ev || "<p>No evidence in this case yet.</p>"}
+  <h2>Sources and method</h2>
+  <table class="t"><tr><th>Module</th><th>Searches</th></tr>${mods.map(m => `<tr><td>${esc(m)}</td><td>${c.results.filter(r => (r.title || r.type) === m).map(r => `<code>${esc(r.target)}</code>`).join(" ")}</td></tr>`).join("")}</table>
+  <div class="foot">Made with ReconX ${esc((S.info && S.info.version) || "")}. Every fact here came from public, openly available sources at the time shown; breach entries name the breach and the kinds of data only. Facts can change after they were collected, so check anything important at its source before acting on it.
+    ${fp ? `<br><br>Evidence fingerprint (SHA-256 of the searches and facts above): <code>${fp}</code>` : ""}</div>
+  </div></body></html>`;
+}
+async function caseReport(btn) {
+  const c = window.CASE; if (!c) return;
+  if (!c.results.length && !c.notes.length) return toast("Add some evidence or notes first");
+  if (btn) { btn.disabled = true; btn.dataset.t = btn.innerHTML; btn.innerHTML = "Writing report…"; }
+  try { let html = await caseReportHtml(c);
+    if (html.length > 15e6) html = html.replace(/<img class="av" src="data:[^"]+" alt="">/g, "");
+    const r = await api("case/report", {slug: c.slug, html}); toast("Report saved in your reports folder"); openUrl(r.html); }
+  catch (e) { toast(e.message); }
+  finally { if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.t; } }
+}
+{ const _rl = rxLeads;   // "@user@server" is a fediverse handle, not an email address
+  rxLeads = function (r) { const all = (r.findings || []).map(f => String(f.value || "")).join(" ").toLowerCase();
+    return _rl(r).filter(([k, v]) => k !== "email" || !all.includes("@" + String(v).toLowerCase())); }; }
+{ const _pc = pCase;
+  pCase = async function (pg) { await _pc(pg);
+    const del = pg.querySelector('.casemeta button[onclick="caseDel()"]');
+    if (del && !pg.querySelector(".casemeta .rep")) del.insertAdjacentHTML("beforebegin", `<button class="btn rep" onclick="caseReport(this)" title="One printable page with the summary, timeline, graph, places and every piece of evidence">${ic("doc")} Case report</button>`); }; }
+{ const _hn = hxNews;
+  hxNews = function () { _hn(); const el = $("#hxNew"); if (!el) return;
+    const add = ["ReconX 5.6: Subdomains reads seven certificate and DNS sources, checks which names are live, who hosts them and which could be taken over.",
+      "New GitHub investigation: commit identities, time zone and working hours, SSH and GPG keys, organisations and linked accounts.",
+      "New Fediverse & Bluesky: handle history from the PLC log, verified Mastodon links, posting pattern and who someone talks to.",
+      "Cases now make a full printable report: summary, identifiers, link graph, places, timeline and every piece of evidence."];
+    el.insertAdjacentHTML("afterbegin", add.map(t => `<div class="hx-new"><span class="n">★</span><p>${esc(t)}</p></div>`).join("")); }; }
 </script>
 </body>
 </html>

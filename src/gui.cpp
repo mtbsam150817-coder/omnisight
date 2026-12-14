@@ -519,7 +519,7 @@ bool read_req(SOCKET s, Req& r) {
     }
     size_t len = 0;
     if (r.headers.count("content-length")) len = (size_t)std::strtoull(r.headers["content-length"].c_str(), nullptr, 10);
-    if (len > 4 * 1024 * 1024) return false;
+    if (len > 16 * 1024 * 1024) return false;
     r.body = buf.substr(hdr_end + 4);
     while (r.body.size() < len) {
         int n = recv(s, tmp, sizeof tmp, 0);
@@ -1439,6 +1439,15 @@ void handle(SOCKET s) {
         if (!slug_ok(slug)) return fail(s, 400, "bad case id");
         if (op == "delete") return cases::remove(slug) ? reply(s, json{{"ok", true}}) : fail(s, 404, "No such case.");
         if (op == "open") return cases::open(slug) ? reply(s, json{{"ok", true}}) : fail(s, 404, "No such case.");
+        if (op == "report") {   // a case report the page put together: saved in the reports folder, under a name ReconX picks
+            std::string html = jstr(in, "html");
+            if (html.size() < 64 || !str::starts(str::lower(html.substr(0, 15)), "<!doctype html")) return fail(s, 400, "Empty report.");
+            { cases::Case probe; if (!cases::peek(slug, probe)) return fail(s, 404, "No such case."); }
+            fsx::mkdirs(CONF.reports);
+            std::string path = fsx::join(CONF.reports, slug + "-report-" + str::now_stamp() + ".html");
+            fsx::write(path, html);
+            return reply(s, json{{"html", path}});
+        }
         bool ok = false;
         std::string err = "No such case.";
         if (op == "update") ok = cases::edit(slug, [&](cases::Case& c) { apply_case_meta(c, in); });

@@ -24,6 +24,8 @@
 #include "common.hpp"
 #include "modules.hpp"
 #include "recon.hpp"
+#include "intel.hpp"
+#include "pool.hpp"
 
 using namespace ui;
 
@@ -1761,6 +1763,7 @@ ResultPtr fivem(const std::string& in, const Opt&) {
 // Facebook shows nothing to visitors who are not signed in, so this checks the profile link
 // and hands over the searches that work in a browser.
 #include "social.inc"
+#include "deep.inc"
 
 ResultPtr facebook(const std::string& in, const Opt&) {
     std::string t = clean_handle(unquote(in));
