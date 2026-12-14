@@ -961,6 +961,39 @@ void toggle_max(HWND w) {
     edge_kick();
 }
 // Follow the mouse until its button comes up: moving (edge empty) or resizing from an edge.
+// Wait for the next frame the screen shows, so the window moves in step with the display. DwmFlush
+// is loaded at run time; without it, a short sleep.
+static void frame_wait() {
+    using Fn = HRESULT(WINAPI*)();
+    static Fn flush = [] { HMODULE m = LoadLibraryW(L"dwmapi.dll"); return m ? (Fn)(void*)GetProcAddress(m, "DwmFlush") : (Fn) nullptr; }();
+    if (flush && SUCCEEDED(flush())) return;
+    std::this_thread::sleep_for(std::chrono::milliseconds(4));
+}
+static bool button_down() { return GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000; }
+
+// Hand the drag to Windows' own move loop, the one a normal title bar uses: it is as smooth as
+// moving any window, and snapping works. True when the window follows the mouse.
+static bool native_move(HWND w, POINT p0) {
+    RECT a;
+    GetWindowRect(w, &a);
+    PostMessageW(w, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, MAKELPARAM(p0.x, p0.y));
+    for (int i = 0; i < 400; i++) {   // up to two seconds to see what happens
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        RECT b;
+        GetWindowRect(w, &b);
+        if (b.left != a.left || b.top != a.top) return true;   // it moves by itself
+        if (!button_down()) return true;                       // a click, not a drag
+        POINT p;
+        GetCursorPos(&p);
+        if (std::abs(p.x - p0.x) + std::abs(p.y - p0.y) > 14) {   // the mouse went: give the window a moment to follow
+            std::this_thread::sleep_for(std::chrono::milliseconds(70));
+            GetWindowRect(w, &b);
+            return b.left != a.left || b.top != a.top;
+        }
+    }
+    return false;
+}
+
 void follow_mouse(HWND w, const std::string& edge) {
     if (g_moving.exchange(true)) return;
     std::thread([w, edge] {
@@ -974,21 +1007,42 @@ void follow_mouse(HWND w, const std::string& edge) {
             int rw = g_restore.right - g_restore.left, rh = g_restore.bottom - g_restore.top;
             SetWindowPos(w, nullptr, p0.x - int(fx * rw), cur.top, rw, rh, SWP_NOZORDER | SWP_NOACTIVATE);
         }
+        if (edge.empty() && native_move(w, p0)) {
+            while (button_down()) std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            std::this_thread::sleep_for(std::chrono::milliseconds(60));
+            if (IsZoomed(w)) {   // Windows snapped it to fill the screen: use ReconX's own maximise instead
+                ShowWindow(w, SW_RESTORE);
+                toggle_max(w);
+            } else {
+                POINT p;
+                GetCursorPos(&p);
+                MONITORINFO mi{sizeof mi};
+                GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mi);
+                if (p.y <= mi.rcMonitor.top + 2) toggle_max(w);
+            }
+            g_moving = false;
+            return;
+        }
+        // Our own loop: move once per screen frame, without waiting for the window to answer.
         RECT r0;
         GetWindowRect(w, &r0);
-        while (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) {
+        POINT last{-99999, -99999};
+        while (button_down()) {
             POINT p;
             GetCursorPos(&p);
-            int dx = p.x - p0.x, dy = p.y - p0.y;
-            if (edge.empty()) {
-                SetWindowPos(w, nullptr, r0.left + dx, r0.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-            } else {
-                int nw = r0.right - r0.left, nh = r0.bottom - r0.top;
-                if (edge.find('r') != std::string::npos) nw = std::max(880, nw + dx);
-                if (edge.find('b') != std::string::npos) nh = std::max(560, nh + dy);
-                SetWindowPos(w, nullptr, 0, 0, nw, nh, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            if (p.x != last.x || p.y != last.y) {
+                last = p;
+                int dx = p.x - p0.x, dy = p.y - p0.y;
+                if (edge.empty()) {
+                    SetWindowPos(w, nullptr, r0.left + dx, r0.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+                } else {
+                    int nw = r0.right - r0.left, nh = r0.bottom - r0.top;
+                    if (edge.find('r') != std::string::npos) nw = std::max(880, nw + dx);
+                    if (edge.find('b') != std::string::npos) nh = std::max(560, nh + dy);
+                    SetWindowPos(w, nullptr, 0, 0, nw, nh, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+                }
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(6));
+            frame_wait();
         }
         if (edge.empty()) {   // let go at the top of the screen: fill it, as Windows does
             POINT p;
