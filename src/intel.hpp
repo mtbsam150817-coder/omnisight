@@ -13,6 +13,11 @@ json search(const std::string& q, int limit = 40);   // full-text search over ev
 // Add an "Offline intel" section to a module's result (quiet when there is nothing to add).
 void enrich(const std::string& module, const std::string& target, Result& r);
 bool enriches(const std::string& module);
+// Many targets at once (one per line): kind, worst verdict and the key facts for each.
+json bulk(const std::string& text, size_t max_lines = 500);
+// Page through one dataset (newest exploited CVEs, biggest breaches, Tor exits, …), optionally filtered.
+json browse(const std::string& dataset, const std::string& filter, int offset, int limit);
+json datasets();
 
 // Other accounts of the notable person or organisation behind an account (Wikidata).
 struct Linked { std::string platform, handle, url, qid, name, about; };

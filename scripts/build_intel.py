@@ -39,6 +39,11 @@ CREATE TABLE ip4(s INTEGER PRIMARY KEY, e INTEGER, asn INTEGER) WITHOUT ROWID;
 CREATE TABLE ip6(s BLOB PRIMARY KEY, e BLOB, asn INTEGER) WITHOUT ROWID;
 CREATE TABLE asn(asn INTEGER PRIMARY KEY, cc TEXT, org TEXT, n4 INTEGER, n6 INTEGER, addrs4 INTEGER);
 
+-- IP geolocation (DB-IP lite): ranges are contiguous, so a start address is enough ----
+CREATE TABLE geoplace(id INTEGER PRIMARY KEY, cc TEXT, region TEXT, city TEXT, lat REAL, lon REAL);
+CREATE TABLE geo4(s INTEGER PRIMARY KEY, place INTEGER) WITHOUT ROWID;
+CREATE TABLE geo6(s BLOB PRIMARY KEY, cc TEXT) WITHOUT ROWID;
+
 -- Labelled networks: cloud regions, Spamhaus DROP ---------------------
 CREATE TABLE net4(s INTEGER, e INTEGER, kind TEXT, provider TEXT, label TEXT, cidr TEXT);
 CREATE TABLE net6(s BLOB, e BLOB, kind TEXT, provider TEXT, label TEXT, cidr TEXT);
@@ -61,6 +66,10 @@ CREATE TABLE breach(name TEXT PRIMARY KEY, title TEXT, domain TEXT, date TEXT, a
   spam INTEGER, malware INTEGER, stealer INTEGER, about TEXT);
 
 -- Vulnerabilities ------------------------------------------------------
+CREATE TABLE exploit(eid INTEGER PRIMARY KEY, title TEXT, date TEXT, type TEXT, platform TEXT, verified INTEGER, cves TEXT);
+CREATE TABLE exploit_cve(cve TEXT, eid INTEGER, PRIMARY KEY(cve, eid)) WITHOUT ROWID;
+CREATE TABLE phish(domain TEXT PRIMARY KEY) WITHOUT ROWID;
+CREATE TABLE website(domain TEXT, qid INTEGER, PRIMARY KEY(domain, qid)) WITHOUT ROWID;
 CREATE TABLE kev(cve TEXT PRIMARY KEY, vendor TEXT, product TEXT, name TEXT, added TEXT, due TEXT,
   ransomware TEXT, about TEXT, cwes TEXT) WITHOUT ROWID;
 CREATE TABLE epss(cve TEXT PRIMARY KEY, score REAL, pct REAL) WITHOUT ROWID;
@@ -178,6 +187,33 @@ if has("ip2asn-v4.tsv.gz"):
     fts((f"AS{k} {v[1]}", f"Autonomous system in {v[0]}", "asn", str(k)) for k, v in agg.items())
     source("ip2asn", "IPtoASN", f"{n4:,} IPv4 and {len(rows):,} IPv6 ranges mapped to {len(agg):,} networks",
            "PDDL (public domain)", "https://iptoasn.com", n4 + len(rows), mtime("ip2asn-v4.tsv.gz"))
+
+# ---------------------------------------------------------------- DB-IP lite geolocation
+if has("dbip-city.csv.gz"):
+    places, rows, last = {}, [], None
+    for r in csv.reader(io.TextIOWrapper(gzip.open(p("dbip-city.csv.gz")), encoding="utf-8", errors="replace")):
+        if len(r) < 8 or ":" in r[0]:
+            continue
+        key = (r[3], r[4], r[5], round(float(r[6] or 0), 3), round(float(r[7] or 0), 3))
+        pid = places.get(key)
+        if pid is None:
+            pid = places[key] = len(places) + 1
+        if pid != last:   # neighbouring ranges in the same place merge into one
+            rows.append((int(ipaddress.IPv4Address(r[0])), pid))
+            last = pid
+    db.executemany("INSERT INTO geoplace VALUES(?,?,?,?,?,?)", [(v, k[0], k[1], k[2], k[3], k[4]) for k, v in places.items()])
+    db.executemany("INSERT OR REPLACE INTO geo4 VALUES(?,?)", rows)
+    n6 = 0
+    if has("dbip-country.csv.gz"):
+        r6, last = [], None
+        for r in csv.reader(io.TextIOWrapper(gzip.open(p("dbip-country.csv.gz")), encoding="utf-8", errors="replace")):
+            if len(r) >= 3 and ":" in r[0] and r[2] != last:
+                r6.append((v6b(r[0]), r[2]))
+                last = r[2]
+        db.executemany("INSERT OR REPLACE INTO geo6 VALUES(?,?)", r6)
+        n6 = len(r6)
+    source("dbip", "DB-IP Lite", f"Where an IP address is: city for {len(rows):,} IPv4 blocks ({len(places):,} places), country for IPv6",
+           "CC BY 4.0 (IP Geolocation by DB-IP)", "https://db-ip.com", len(rows) + n6, mtime("dbip-city.csv.gz"))
 
 # ---------------------------------------------------------------- cloud + drop
 net = []
@@ -370,6 +406,35 @@ if has("epss.csv.gz"):
     db.executemany("INSERT OR REPLACE INTO epss VALUES(?,?,?)", rows)
     source("epss", "FIRST EPSS", "Chance each CVE gets exploited in the next 30 days",
            "Free to use (FIRST.org)", "https://www.first.org/epss", len(rows), mtime("epss.csv.gz"))
+
+# ---------------------------------------------------------------- Exploit-DB
+if has("exploits.csv"):
+    ex, links = [], set()
+    for r in csv.DictReader(open(p("exploits.csv"), encoding="utf-8", errors="replace")):
+        try:
+            eid = int(r["id"])
+        except (KeyError, ValueError):
+            continue
+        cves = sorted({c for c in (r.get("codes") or "").split(";") if c.startswith("CVE-")})
+        ex.append((eid, r["description"], r["date_published"], r["type"], r["platform"], int(r.get("verified") or 0), ",".join(cves)))
+        links.update((c, eid) for c in cves)
+    db.executemany("INSERT OR REPLACE INTO exploit VALUES(?,?,?,?,?,?,?)", ex)
+    db.executemany("INSERT OR IGNORE INTO exploit_cve VALUES(?,?)", sorted(links))
+    fts((x[1], f"exploit {x[3]} {x[4]} {x[6]} {x[2]}", "exploit", str(x[0])) for x in ex)
+    source("exploitdb", "Exploit-DB", f"{len(ex):,} public exploits and proofs of concept, {len(links):,} CVE links",
+           "GPL-2.0 (Exploit Database)", "https://www.exploit-db.com", len(ex), mtime("exploits.csv"))
+
+# ---------------------------------------------------------------- phishing domains
+if has("phishing.txt"):
+    okd = re.compile(r"^(?=.{4,253}$)([a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$")
+    rows = sorted({l.strip().lower() for l in open(p("phishing.txt"), encoding="utf-8", errors="replace")
+                   if l.strip() and not l.startswith("#") and okd.match(l.strip().lower())})
+    db.executemany("INSERT OR IGNORE INTO phish VALUES(?)", ((d,) for d in rows))
+    # community lists catch the odd big site (a file host, a URL shortener): never flag a top-50 000 domain itself
+    fp = db.execute("DELETE FROM phish WHERE domain IN (SELECT domain FROM rank WHERE rank<=50000)").rowcount
+    rows = rows[:len(rows) - fp]
+    source("phishing", "Phishing.Database", f"{len(rows):,} domains currently used for phishing (top sites excluded)", "MIT",
+           "https://github.com/Phishing-Database/Phishing.Database", len(rows), mtime("phishing.txt"))
 
 # ---------------------------------------------------------------- OUI
 if has("oui.csv"):
@@ -588,7 +653,9 @@ if has("attack.json"):
 PLAT = {"P2037": "github", "P2002": "x", "P2003": "instagram", "P7085": "tiktok", "P2397": "youtube",
         "P11245": "youtube", "P5797": "twitch", "P4265": "reddit", "P4033": "mastodon", "P12361": "bluesky",
         "P2013": "facebook", "P6634": "linkedin", "P3789": "telegram", "P11892": "threads", "P3185": "vk",
-        "P10858": "truthsocial"}
+        "P10858": "truthsocial", "P2984": "snapchat", "P3040": "soundcloud", "P3267": "flickr",
+        "P3836": "pinterest", "P3899": "medium", "P3943": "tumblr", "P9101": "discord", "P8919": "gab",
+        "P4175": "patreon", "P7171": "hackernews", "P3579": "weibo", "P5163": "ok"}
 wd = p("wd")
 if os.path.isdir(wd):
     people, acc = {}, set()
@@ -612,32 +679,81 @@ if os.path.isdir(wd):
             if q.startswith("Q") and h and len(h) < 120:
                 acc.add((q, PLAT[P], h))
                 people.setdefault(q, ["", "", 0])
-    # wdp/h*.tsv: which of them are people; wdp/l*.tsv: English (or multilingual) name and description
-    wdp = p("wdp")
-    if os.path.isdir(wdp):
-        for fn in sorted(os.listdir(wdp)):
-            if not fn.endswith(".tsv"):
+    # official websites (P856) of notable items: wdw/sl12.tsv lists items with 12+ Wikipedia articles
+    notable, sites, links = set(), {}, {}
+    if has("wdw/sl12.tsv"):
+        for i, line in enumerate(open(p("wdw/sl12.tsv"), encoding="utf-8", errors="replace")):
+            q = unq(line.split("\t", 1)[0])
+            if i and q.startswith("Q"):
+                notable.add(q)
+                try:
+                    links[q] = int(unq(line.rstrip("\n").split("\t")[1]))
+                except (IndexError, ValueError):
+                    pass
+    webs = [os.path.join(wd, fn) for fn in sorted(os.listdir(wd)) if fn.startswith("web_") and fn.endswith(".tsv")]
+    if os.path.isdir(p("wdw")):
+        webs += [os.path.join(p("wdw"), fn) for fn in sorted(os.listdir(p("wdw"))) if fn[0] == "s" and fn[1:5].isdigit() and fn.endswith(".tsv")]
+    for fp in webs:
+        for i, line in enumerate(open(fp, encoding="utf-8", errors="replace")):
+            f = line.rstrip("\n").split("\t")
+            if i == 0 or len(f) < 2:
                 continue
-            for i, line in enumerate(open(os.path.join(wdp, fn), encoding="utf-8", errors="replace")):
+            q = unq(f[0])
+            if q not in notable and q not in people:
+                continue
+            u = f[1].strip().strip("<>").strip('"').lower()
+            m = re.match(r"^[a-z][a-z0-9+.-]*://([^/:?#@]+)(?::\d+)?(/[^?#]*)?", u)
+            if not m:
+                continue
+            host = m.group(1).rstrip(".")
+            host = host[4:] if host.startswith("www.") else host
+            root = (m.group(2) or "/").rstrip("/") in ("", "/index.html", "/index.php", "/en", "/home")
+            if re.match(r"^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$", host) and len(host) < 100:
+                sites.setdefault(host, {})[q] = sites.get(host, {}).get(q, False) or root
+    # the owner of a host: items whose website is the bare domain beat items that link a page deep inside it
+    # (nasa.gov vs. a mission page); then the most notable one when it clearly dominates; a host shared by
+    # many similar items is a platform (sites.google.com …), not an owner
+    picked = {}
+    for h, qs in sites.items():
+        cand = [q for q, r in qs.items() if r] or list(qs)
+        cand.sort(key=lambda q: -links.get(q, 0))
+        if len(cand) > 1 and links.get(cand[0], 0) >= 2 * max(1, links.get(cand[1], 0)) and links.get(cand[0], 0) >= 20:
+            cand = cand[:1]
+        if len(cand) <= 3:
+            picked[h] = set(cand)
+    sites = picked
+    owners = {q for qs in sites.values() for q in qs}
+    for q in owners:
+        people.setdefault(q, ["", "", 0])
+    # h*.tsv: which of them are people; l*.tsv / w*.tsv: English (or multilingual) name and description
+    for sub in ("wdp", "wdn", "wdw"):
+        d = p(sub)
+        if not os.path.isdir(d):
+            continue
+        for fn in sorted(os.listdir(d)):
+            if not fn.endswith(".tsv") or fn[0] not in "hlmnw" or fn == "sl12.tsv":
+                continue
+            for i, line in enumerate(open(os.path.join(d, fn), encoding="utf-8", errors="replace")):
                 f = line.rstrip("\n").split("\t")
                 if i == 0 or not f or not f[0]:
                     continue
                 q = unq(f[0])
                 if q not in people:
                     continue
-                if fn.startswith("h"):
+                if fn[0] in "hn":
                     people[q][2] = 1
-                elif fn.startswith("l") and len(f) >= 2:
+                elif len(f) >= 2:
                     nm = unq(f[1])
-                    if nm and nm != q:
+                    if nm and nm != q and not people[q][0]:
                         people[q][0] = nm
-                    if len(f) >= 3 and f[2]:
+                    if len(f) >= 3 and f[2] and not people[q][1]:
                         people[q][1] = unq(f[2])
     # an organisation or brand without a name only helps when it links two or more accounts
     cnt = {}
     for q, pl, h in acc:
         cnt[q] = cnt.get(q, 0) + 1
     keep = {q for q, v in people.items() if v[2] or v[0] or cnt.get(q, 0) >= 2}
+    keep -= {q for q in owners if q not in cnt and not people[q][0]}
     people = {q: v for q, v in people.items() if q in keep}
     acc = {x for x in acc if x[0] in keep}
     plats = sorted(set(PLAT.values()))
@@ -650,6 +766,8 @@ if os.path.isdir(wd):
         lh = h.lower().lstrip("@")
         rows[(lh, pid[pl], int(q[1:]))] = None if h == lh else h
     db.executemany("INSERT INTO account VALUES(?,?,?,?)", sorted((k[0], k[1], k[2], v) for k, v in rows.items()))
+    wrows = sorted((h, int(q[1:])) for h, qs in sites.items() for q in qs if q in keep)
+    db.executemany("INSERT OR IGNORE INTO website VALUES(?,?)", wrows)
     hand = {}
     for q, pl, h in acc:
         hand.setdefault(q, []).append(f"{pl}:{h}")
@@ -658,6 +776,10 @@ if os.path.isdir(wd):
     source("wikidata", "Wikidata", f"{len(acc):,} official social accounts of {nh:,} notable people and "
            f"{len(people) - nh:,} organisations, bands and brands", "CC0", "https://www.wikidata.org",
            len(acc), mtime("wd"))
+    if wrows:
+        source("wdsites", "Wikidata official websites", f"{len(wrows):,} websites mapped to the notable "
+               "organisation, person or place that runs them", "CC0", "https://www.wikidata.org",
+               len(wrows), mtime("wdw"))
 
 # ---------------------------------------------------------------- WhatsMyName
 if has("wmn.json"):

@@ -119,12 +119,16 @@ std::string clip(const std::string& s, size_t n) {
 const std::map<std::string, std::string> PLATFORM_NAME = {
     {"github", "GitHub"}, {"x", "X"}, {"instagram", "Instagram"}, {"tiktok", "TikTok"}, {"youtube", "YouTube"}, {"twitch", "Twitch"},
     {"reddit", "Reddit"}, {"mastodon", "Mastodon"}, {"bluesky", "Bluesky"}, {"facebook", "Facebook"}, {"linkedin", "LinkedIn"},
-    {"telegram", "Telegram"}, {"threads", "Threads"}, {"vk", "VK"}, {"truthsocial", "Truth Social"}};
+    {"telegram", "Telegram"}, {"threads", "Threads"}, {"vk", "VK"}, {"truthsocial", "Truth Social"}, {"snapchat", "Snapchat"},
+    {"soundcloud", "SoundCloud"}, {"flickr", "Flickr"}, {"pinterest", "Pinterest"}, {"medium", "Medium"}, {"tumblr", "Tumblr"},
+    {"discord", "Discord server"}, {"gab", "Gab"}, {"patreon", "Patreon"}, {"hackernews", "Hacker News"}, {"weibo", "Weibo"},
+    {"ok", "Odnoklassniki"}};
 
 std::string pname(const std::string& p) { auto it = PLATFORM_NAME.find(p); return it == PLATFORM_NAME.end() ? p : it->second; }
 
 std::string url_for(const std::string& kind, const std::string& ref) {
     if (kind == "person") return "https://www.wikidata.org/wiki/" + ref;
+    if (kind == "exploit") return "https://www.exploit-db.com/exploits/" + ref;
     if (kind == "asn") return "https://bgp.he.net/AS" + ref;
     if (kind == "breach") return "https://haveibeenpwned.com/PwnedWebsites#" + ref;
     if (kind == "kev") return "https://nvd.nist.gov/vuln/detail/" + ref;
@@ -141,6 +145,31 @@ std::string url_for(const std::string& kind, const std::string& ref) {
 }
 
 // ── fact builders: each adds rows to the result and returns how many ─────────────────────────────
+
+// approximate location of an address (DB-IP lite): city for IPv4, country for IPv6
+int geo_facts(Result& r, bool is4, unsigned long long x, const unsigned char* b) {
+    if (is4) {
+        auto q = db.prep("SELECT p.cc, p.region, p.city, p.lat, p.lon FROM geo4 g JOIN geoplace p ON p.id=g.place WHERE g.s<=? ORDER BY g.s DESC LIMIT 1");
+        q.bind(1, (long long)x);
+        if (!q.step() || q.s(0).empty() || q.s(0) == "ZZ") return 0;
+        std::vector<std::string> parts;
+        for (int c : {2, 1}) if (!q.s(c).empty() && (parts.empty() || parts.back() != q.s(c))) parts.push_back(q.s(c));
+        parts.push_back(country_name(q.s(0)));
+        double la = q.d(3), lo = q.d(4);
+        char ll[64];
+        snprintf(ll, sizeof ll, "%.3f,%.3f", la, lo);
+        std::string place = str::join(parts, ", ");
+        r.kv("Location (approximate)", place + " · city-level guess from DB-IP, not a street address", ACCENT,
+             std::string("https://www.openstreetmap.org/?mlat=") + std::to_string(la) + "&mlon=" + std::to_string(lo) + "#map=10/" + std::to_string(la) + "/" + std::to_string(lo), true);
+        if (la != 0 || lo != 0) r.places.push_back({place, ll});
+        return 1;
+    }
+    auto q = db.prep("SELECT cc FROM geo6 WHERE s<=? ORDER BY s DESC LIMIT 1");
+    q.blob(1, b, 16);
+    if (!q.step() || q.s(0).empty() || q.s(0) == "ZZ") return 0;
+    r.kv("Location (approximate)", country_name(q.s(0)) + " · country-level guess from DB-IP", ACCENT, "", true);
+    return 1;
+}
 
 int ip_facts(Result& r, const std::string& addr, bool full) {
     int n = 0;
@@ -168,6 +197,7 @@ int ip_facts(Result& r, const std::string& addr, bool full) {
         }
         if (full && !range.empty()) { r.kv("Address block", range); n++; }
     }
+    n += geo_facts(r, is4, x, b);
     bool flagged = false;
     {
         auto q = is4 ? db.prep("SELECT kind, provider, label, cidr FROM net4 WHERE s<=? AND e>=?")
@@ -249,6 +279,23 @@ int breach_rows(Result& r, const std::string& reg, const std::string& label) {
     return n;
 }
 
+// who runs this website: Wikidata "official website" of a notable organisation, person or place
+int owner_rows(Result& r, const Dom& d) {
+    int n = 0;
+    auto q = db.prep("SELECT w.domain, p.qid, p.name, p.about, p.human FROM website w JOIN person p ON p.qid=w.qid WHERE w.domain IN (?,?) ORDER BY w.domain=? DESC LIMIT 4");
+    q.all(d.host, d.reg, d.host);
+    std::string first;
+    while (q.step()) {
+        if (first.empty()) first = q.s(0);
+        else if (q.s(0) != first) break;   // an exact host match wins over the parent domain
+        std::string qid = "Q" + std::to_string(q.i(1));
+        r.kv("Official website of", q.s(2) + (q.s(3).empty() ? "" : " — " + clip(q.s(3), 90)) + (q.s(0) != d.host ? " (for " + q.s(0) + ")" : ""),
+             ACCENT, "omnisight://intel/" + http::q("person:" + qid), true);
+        n++;
+    }
+    return n;
+}
+
 int domain_facts(Result& r, const std::string& host, bool full) {
     int n = 0;
     Dom d = split_domain(host);
@@ -274,6 +321,16 @@ int domain_facts(Result& r, const std::string& host, bool full) {
             n++;
         }
     }
+    {
+        auto q = db.prep("SELECT domain FROM phish WHERE domain IN (?,?,?)");
+        q.all(d.host, d.reg, "www." + d.host);
+        if (q.step()) {
+            r.kv("Phishing", (q.s(0) == d.reg || q.s(0) == d.host ? q.s(0) : d.host) + " is on the active phishing list (Phishing.Database): do not log in here", BAD,
+                 "https://github.com/Phishing-Database/Phishing.Database", true);
+            n++;
+        }
+    }
+    n += owner_rows(r, d);
     n += breach_rows(r, d.reg, "Data breach");
     if (full) {
         std::string tld = d.host.substr(d.host.rfind('.') + 1);
@@ -419,6 +476,18 @@ int cve_facts(Result& r, const std::string& cve, bool full) {
         if (full) { r.kv("  Details", k.s(6), DIM); r.kv("  Patch deadline (US gov)", k.s(4)); if (!k.s(7).empty()) r.kv("  Weakness", k.s(7)); }
         n += 3;
     } else if (full) { r.kv("Exploited in the wild", "not on CISA's known-exploited list", OK); n++; }
+    {
+        auto x = db.prep("SELECT e.eid, e.title, e.date, e.type, e.platform, e.verified FROM exploit_cve c JOIN exploit e ON e.eid=c.eid WHERE c.cve=? ORDER BY e.date DESC LIMIT 12");
+        x.bind(1, c);
+        int ne = 0;
+        while (x.step()) {
+            r.kv(ne ? "  Public exploit" : "Public exploit", x.s(1) + " · " + x.s(3) + "/" + x.s(4) + " · " + x.s(2) + (x.i(5) ? " · verified" : ""),
+                 ne ? WARN : BAD, url_for("exploit", x.s(0)), ne < 3);
+            ne++;
+        }
+        if (ne) n += ne;
+        else if (full) { r.kv("Public exploit", "no exploit code for it in Exploit-DB", OK); n++; }
+    }
     auto e = db.prep("SELECT score, pct FROM epss WHERE cve=?");
     e.bind(1, c);
     if (e.step()) {
@@ -548,6 +617,9 @@ bool record(Result& r, const std::string& kind, const std::string& ref) {
         r.section(p.i(2) ? "Notable person (Wikidata)" : "Organisation / brand (Wikidata)");
         r.kv("Name", p.s(0), ACCENT, url_for("person", ref), true);
         r.kv("Description", p.s(1));
+        auto w = db.prep("SELECT domain FROM website WHERE qid=? LIMIT 6");
+        w.bind(1, qnum(ref));
+        while (w.step()) r.kv("Official website", w.s(0), ACCENT, "omnisight://domain/" + w.s(0), true);
         r.section("Official accounts");
         for (auto& [pl, hd] : accounts_of(qnum(ref))) r.kv(pname(pl), pl == "mastodon" && !hd.empty() && hd[0] != '@' ? "@" + hd : hd, TEXT, account_url(pl, hd), true);
         r.pivots({{"Search the name in the Name module", "omnisight://name/" + http::q(p.s(0))}, {"Wikidata", url_for("person", ref)}});
@@ -626,6 +698,18 @@ bool record(Result& r, const std::string& kind, const std::string& ref) {
         return airport_rows(r, a) > 0;
     }
     if (kind == "asn") { r.section("Network (ASN)"); return asn_facts(r, std::atoll(ref.c_str()), true) > 0; }
+    if (kind == "exploit") {
+        auto x = db.prep("SELECT title, date, type, platform, verified, cves FROM exploit WHERE eid=?");
+        x.bind(1, std::atoll(ref.c_str()));
+        if (!x.step()) return false;
+        r.section("Public exploit (Exploit-DB)");
+        r.kv("Exploit", x.s(0), BAD, url_for("exploit", ref), true);
+        r.kv("Published", x.s(1)); r.kv("Type", x.s(2)); r.kv("Platform", x.s(3));
+        r.kv("Verified by Exploit-DB", x.i(4) ? "yes" : "no");
+        for (auto& c : str::split(x.s(5), ',')) if (!c.empty()) r.kv("CVE", c, WARN, "omnisight://intel/" + http::q(c), true);
+        r.kv("EDB-ID", ref, DIM);
+        return true;
+    }
     if (kind == "kev") { r.section("Vulnerability"); return cve_facts(r, ref, true) > 0; }
     if (kind == "breach") {
         auto b = db.prep("SELECT title, domain, date, added, accounts, classes, verified, sensitive, fabricated, spam, malware, stealer, about FROM breach WHERE name=?");
@@ -730,6 +814,18 @@ std::string account_url(const std::string& p, const std::string& h0) {
     if (p == "threads") return "https://www.threads.net/@" + h;
     if (p == "vk") return "https://vk.com/" + h;
     if (p == "truthsocial") return "https://truthsocial.com/@" + h;
+    if (p == "snapchat") return "https://www.snapchat.com/add/" + h;
+    if (p == "soundcloud") return "https://soundcloud.com/" + h;
+    if (p == "flickr") return "https://www.flickr.com/people/" + h;
+    if (p == "pinterest") return "https://www.pinterest.com/" + h + "/";
+    if (p == "medium") return "https://medium.com/@" + (h[0] == '@' ? h.substr(1) : h);
+    if (p == "tumblr") return "https://" + h + ".tumblr.com/";
+    if (p == "discord") return "https://discord.gg/" + h;
+    if (p == "gab") return "https://gab.com/" + h;
+    if (p == "patreon") return "https://www.patreon.com/" + h;
+    if (p == "hackernews") return "https://news.ycombinator.com/user?id=" + h;
+    if (p == "weibo") return "https://weibo.com/" + h;
+    if (p == "ok") return "https://ok.ru/" + h;
     if (p == "mastodon") {
         std::string x = h[0] == '@' ? h.substr(1) : h;
         size_t at = x.find('@');
@@ -760,7 +856,7 @@ json info() {
     out["engine"] = "SQLite " SQLITE_VERSION " + FTS5";
     json counts = json::object();
     for (const char* t : {"ip4", "ip6", "asn", "rank", "breach", "kev", "epss", "oui", "sanc", "crypto", "city", "airport", "phone_carrier",
-                          "phone_geo", "actor", "person", "account", "tor", "site", "maildom"})
+                          "phone_geo", "actor", "person", "account", "tor", "site", "maildom", "geo4", "geoplace", "exploit", "phish", "website"})
         counts[t] = db.one_i(std::string("SELECT COUNT(*) FROM ") + t);
     out["counts"] = counts;
     return out;
@@ -845,6 +941,128 @@ void enrich(const std::string& m, const std::string& target, Result& r) {
     for (auto& p : tmp.places) r.places.push_back(p);
 }
 
+namespace {
+struct Ds { const char* id; const char* title; const char* about; const char* cols; const char* sql; const char* open; };
+// each query: ?1 = filter text ('' for none), ?2 = limit, ?3 = offset; column 0 is the reference opened on click
+const Ds DATASETS[] = {
+    {"kev", "Exploited right now", "CISA's known-exploited vulnerabilities, newest first", "CVE|Product|Vulnerability|Added|Ransomware",
+     "SELECT cve, cve, vendor||' '||product, name, added, ransomware FROM kev WHERE ?1='' OR (cve||' '||vendor||' '||product||' '||name) LIKE '%'||?1||'%' ORDER BY added DESC LIMIT ?2 OFFSET ?3", "kev:"},
+    {"exploit", "Public exploits", "Exploit-DB proofs of concept, newest first", "EDB-ID|Title|Type|Platform|Published|CVEs",
+     "SELECT eid, eid, title, type, platform, date, cves FROM exploit WHERE ?1='' OR (title||' '||platform||' '||cves) LIKE '%'||?1||'%' ORDER BY date DESC, eid DESC LIMIT ?2 OFFSET ?3", "exploit:"},
+    {"breach", "Biggest breaches", "Have I Been Pwned catalogue by size (which data leaked, never the records)", "Breach|Site|Accounts|Happened|Kinds of data",
+     "SELECT name, title, domain, accounts, date, classes FROM breach WHERE ?1='' OR (title||' '||domain||' '||classes) LIKE '%'||?1||'%' ORDER BY accounts DESC LIMIT ?2 OFFSET ?3", "breach:"},
+    {"breachnew", "Newest breaches", "Most recently published breaches", "Breach|Site|Accounts|Published|Kinds of data",
+     "SELECT name, title, domain, accounts, added, classes FROM breach WHERE ?1='' OR (title||' '||domain||' '||classes) LIKE '%'||?1||'%' ORDER BY added DESC LIMIT ?2 OFFSET ?3", "breach:"},
+    {"tor", "Tor exit nodes", "Relays where Tor traffic leaves onto the internet", "Nickname|Country|Network|Running since|Addresses",
+     "SELECT fp, nick, cc, as_name, substr(first_seen,1,10), addrs FROM tor WHERE exit=1 AND (?1='' OR (nick||' '||cc||' '||as_name||' '||addrs) LIKE '%'||?1||'%') ORDER BY first_seen LIMIT ?2 OFFSET ?3", "tor:"},
+    {"c2", "Botnet servers", "Command-and-control servers tracked by abuse.ch Feodo Tracker", "IP|Malware|Port|Status|Last online|Network",
+     "SELECT ip, ip, malware, port, status, last_online, as_name FROM c2 WHERE ?1='' OR (ip||' '||malware||' '||as_name) LIKE '%'||?1||'%' ORDER BY last_online DESC LIMIT ?2 OFFSET ?3", ""},
+    {"phish", "Phishing domains", "Domains currently used for phishing (Phishing.Database)", "Domain",
+     "SELECT domain, domain FROM phish WHERE ?1='' OR domain LIKE '%'||?1||'%' LIMIT ?2 OFFSET ?3", ""},
+    {"drop", "Hijacked networks", "Spamhaus DROP: address blocks run by spammers and criminals", "Block|Reference",
+     "SELECT cidr, cidr, label FROM net4 WHERE kind='drop' AND (?1='' OR (cidr||' '||label) LIKE '%'||?1||'%') UNION ALL SELECT cidr, cidr, label FROM net6 WHERE kind='drop' AND (?1='' OR (cidr||' '||label) LIKE '%'||?1||'%') LIMIT ?2 OFFSET ?3", ""},
+    {"sanc", "Sanctions lists", "US Treasury OFAC and UN Security Council, newest first", "Name|Type|Programme|Country|Listed",
+     "SELECT src||':'||id, name, type, program, country, listed FROM sanc WHERE ?1='' OR (name||' '||program||' '||country) LIKE '%'||?1||'%' ORDER BY listed DESC LIMIT ?2 OFFSET ?3", "sanc:"},
+    {"crypto", "Sanctioned wallets", "Crypto addresses on the OFAC list", "Address|Coin|List",
+     "SELECT addr, addr, coin, src FROM crypto WHERE ?1='' OR (addr||' '||coin) LIKE '%'||?1||'%' LIMIT ?2 OFFSET ?3", ""},
+    {"actor", "Threat actors", "MITRE ATT&CK groups, malware and campaigns", "ID|Name|Kind|Also called",
+     "SELECT id, id, name, kind, aliases FROM actor WHERE ?1='' OR (id||' '||name||' '||aliases) LIKE '%'||?1||'%' ORDER BY kind DESC, name LIMIT ?2 OFFSET ?3", "actor:"},
+    {"website", "Who runs which website", "Official websites of notable organisations, people and places (Wikidata)", "Website|Owner|About",
+     "SELECT 'person:Q'||p.qid, w.domain, p.name, p.about FROM website w JOIN person p ON p.qid=w.qid WHERE ?1='' OR (w.domain||' '||p.name) LIKE '%'||?1||'%' LIMIT ?2 OFFSET ?3", ""},
+};
+
+bool has_table(const char* t) { return db.one_i(std::string("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='") + t + "'") > 0; }
+}   // namespace
+
+json datasets() {
+    std::lock_guard<std::mutex> g(mx);
+    json out = json::array();
+    if (!open_locked()) return out;
+    for (auto& d : DATASETS) out.push_back({{"id", d.id}, {"title", d.title}, {"about", d.about}});
+    return out;
+}
+
+json browse(const std::string& id, const std::string& filter, int offset, int limit) {
+    std::lock_guard<std::mutex> g(mx);
+    if (!open_locked()) return {{"error", "the Intel database is not installed"}};
+    const Ds* d = nullptr;
+    for (auto& x : DATASETS) if (id == x.id) d = &x;
+    if (!d) return {{"error", "unknown dataset"}};
+    static const std::map<std::string, const char*> NEED = {{"exploit", "exploit"}, {"phish", "phish"}, {"website", "website"}};
+    auto nd = NEED.find(id);
+    if (nd != NEED.end() && !has_table(nd->second)) return {{"error", "this dataset needs a newer database: press Update"}};
+    limit = std::clamp(limit, 1, 200);
+    offset = std::max(0, offset);
+    std::string f = str::trim(filter).substr(0, 100);
+    json rows = json::array();
+    auto q = db.prep(d->sql);
+    q.bind(1, f).bind(2, (long long)limit + 1).bind(3, (long long)offset);
+    int ncol = q.cols();
+    bool more = false;
+    while (q.step()) {
+        if ((int)rows.size() == limit) { more = true; break; }
+        json row = json::array();
+        for (int c = 1; c < ncol; c++) row.push_back(q.s(c));
+        std::string ref = q.s(0), open;
+        if (id == "website") open = "omnisight://intel/" + http::q(ref);
+        else if (*d->open) open = "omnisight://intel/" + http::q(std::string(d->open) + ref);
+        else if (id == "drop") open = "omnisight://intel/" + http::q(ref.substr(0, ref.find('/')));
+        else open = "omnisight://intel/" + http::q(ref);
+        rows.push_back({{"cells", row}, {"open", open}});
+    }
+    return {{"id", d->id}, {"title", d->title}, {"about", d->about}, {"cols", str::split(d->cols, '|')}, {"rows", rows},
+            {"offset", offset}, {"more", more}, {"filter", f}};
+}
+
+json bulk(const std::string& text, size_t max_lines) {
+    std::lock_guard<std::mutex> g(mx);
+    json out = json::array();
+    if (!open_locked()) return {{"error", "the Intel database is not installed"}, {"rows", out}};
+    std::set<std::string> seen;
+    size_t total = 0;
+    for (auto& raw : str::split(text, '\n')) {
+        std::string t = str::trim(raw);
+        if (!t.empty() && t.back() == '\r') t.pop_back();
+        t = str::trim(t);
+        if (t.empty() || t[0] == '#' || !seen.insert(str::lower(t)).second) continue;
+        if (++total > max_lines) break;
+        Result r("intel", t);
+        r.mute = true;
+        std::string k = detect(t);
+        if (k == "ip") ip_facts(r, t, false);
+        else if (k == "domain") domain_facts(r, t, false);
+        else if (k == "email") email_facts(r, t, false);
+        else if (k == "phone") phone_facts(r, t, false);
+        else if (k == "cve") cve_facts(r, t, false);
+        else if (k == "asn") asn_facts(r, std::atoll(t.c_str() + 2), false);
+        else if (k == "mac") mac_facts(r, t, false);
+        else if (k == "sha1") sha1_facts(r, t);
+        else if (k == "port") port_facts(r, std::atoi(t.c_str()));
+        else {
+            std::string h = str::host_of(t);
+            if (!h.empty() && h != t) { k = "url"; if (mod::is_ip(h)) ip_facts(r, h, false); else domain_facts(r, h, false); }
+            else {
+                crypto_facts(r, t);
+                sanction_name_facts(r, t);
+                if (t.find(' ') == std::string::npos && t.size() <= 60) username_facts(r, t, "");
+            }
+        }
+        int worst = 0;   // 0 nothing, 1 info, 2 warn, 3 bad
+        json facts = json::array();
+        std::string loc;
+        for (auto& fd : r.findings) {
+            if (fd.key.empty() || fd.key[0] == ' ') continue;
+            int w = fd.tone == "bad" ? 3 : fd.tone == "warn" ? 2 : 1;
+            worst = std::max(worst, w);
+            if (fd.key == "Location (approximate)") loc = fd.value.substr(0, fd.value.find(" · "));
+            if (facts.size() < 6) facts.push_back({{"k", fd.key}, {"v", clip(fd.value, 160)}, {"tone", fd.tone}, {"url", fd.url}});
+        }
+        out.push_back({{"q", t}, {"kind", k}, {"verdict", worst == 3 ? "bad" : worst == 2 ? "warn" : worst ? "info" : "none"},
+                       {"facts", facts}, {"loc", loc}, {"open", "omnisight://intel/" + http::q(t)}});
+    }
+    return {{"rows", out}, {"truncated", total > max_lines}, {"max", max_lines}};
+}
+
 json update_status() {
     std::lock_guard<std::mutex> g(umx);
     return {{"state", ustate}, {"msg", umsg}, {"bytes", ubytes}};
@@ -924,7 +1142,7 @@ ResultPtr intel(const std::string& in, const Opt&) {
         return res;
     }
     // a record opened from a search hit: kind:ref
-    static const std::set<std::string> KINDS = {"person", "sanc", "actor", "city", "airport", "asn", "kev", "breach", "tor", "site", "country"};
+    static const std::set<std::string> KINDS = {"person", "sanc", "actor", "city", "airport", "asn", "kev", "breach", "tor", "site", "country", "exploit"};
     size_t c = t.find(':');
     if (c != std::string::npos && KINDS.count(t.substr(0, c))) {
         if (!intel::record(*res, t.substr(0, c), t.substr(c + 1))) res->note("That record is not in this version of the database.", WARN);
@@ -963,7 +1181,7 @@ ResultPtr intel(const std::string& in, const Opt&) {
         auto st = intel::db.prep("SELECT title, body, kind, ref FROM fts WHERE fts MATCH ? ORDER BY bm25(fts, 8.0, 1.0) LIMIT 24");
         st.bind(1, fq);
         static const std::map<std::string, std::string> KN = {{"person", "Person/brand"}, {"sanc", "Sanctions"}, {"actor", "Threat actor"}, {"city", "City"},
-            {"airport", "Airport"}, {"asn", "Network"}, {"kev", "Exploited CVE"}, {"breach", "Breach"}, {"tor", "Tor relay"}, {"site", "Username site"}, {"country", "Country"}};
+            {"airport", "Airport"}, {"asn", "Network"}, {"kev", "Exploited CVE"}, {"breach", "Breach"}, {"tor", "Tor relay"}, {"site", "Username site"}, {"country", "Country"}, {"exploit", "Exploit"}};
         bool first = true;
         while (st.step()) {
             if (first) { res->section("Everything matching in the database"); first = false; }

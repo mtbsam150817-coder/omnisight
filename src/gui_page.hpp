@@ -2050,6 +2050,53 @@ body.navc .sess .sbar{flex-direction:column;border:0;padding:0}
 .ixmiss p{margin:0 0 16px;color:#9a9aa5;line-height:1.6;max-width:760px}
 .ixnote{margin:18px 0 4px;padding:14px 16px;border-radius:14px;background:#7ee2a00a;box-shadow:inset 0 0 0 1px #7ee2a022;color:#a9d8b8;font-size:12.5px;line-height:1.6}
 .ixnote b{color:#d9f7e4}
+
+/* ══ 5.5: Intel bulk lookup + dataset browser ══════════════════════ */
+.ixbulk{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:16px;align-items:start}
+.ixbulk .in{position:sticky;top:12px;display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:18px;background:linear-gradient(180deg,#ffffff0a,#ffffff04);box-shadow:inset 0 0 0 1px #ffffff12}
+.ixbulk textarea{width:100%;min-height:320px;resize:vertical;padding:12px 14px;border:0;border-radius:12px;background:#0b0d12;color:#e7e9ee;font:500 12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:inset 0 0 0 1px #ffffff14;outline:none}
+.ixbulk textarea:focus{box-shadow:inset 0 0 0 1px #5eead466,0 0 0 4px #5eead414}
+.ixbulk .in .row{flex-wrap:wrap;gap:8px}
+.ixbulk .hint{font-size:12px;color:#8a8f9c;line-height:1.5}
+.ixsum{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.ixsum span{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 12px;border-radius:999px;background:#ffffff08;box-shadow:inset 0 0 0 1px #ffffff12;font:600 12px Inter,system-ui,sans-serif;color:#c8ccd6;cursor:pointer;transition:background .2s}
+.ixsum span:hover,.ixsum span.on{background:#ffffff14}
+.ixsum i{width:8px;height:8px;border-radius:50%}
+.ixv-bad{background:#f87171;box-shadow:0 0 10px #f8717188}.ixv-warn{background:#fbbf24}.ixv-info{background:#5eead4}.ixv-none{background:#4b5060}
+.ixrows{display:flex;flex-direction:column;gap:8px}
+.ixrow{display:grid;grid-template-columns:14px minmax(130px,200px) 1fr auto;gap:12px;align-items:start;padding:12px 14px;border-radius:14px;background:#ffffff06;box-shadow:inset 0 0 0 1px #ffffff0e;animation:ixIn .35s both}
+.ixrow:hover{background:#ffffff0b}
+.ixrow>i{width:10px;height:10px;border-radius:50%;margin-top:5px}
+.ixrow .q{min-width:0}.ixrow .q b{display:block;font:600 13px ui-monospace,SFMono-Regular,Menlo,monospace;color:#fff;word-break:break-all}
+.ixrow .q small{font-size:11px;color:#8a8f9c;text-transform:uppercase;letter-spacing:.06em}
+.ixrow .f{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.ixrow .f span{max-width:100%;padding:4px 9px;border-radius:8px;background:#ffffff08;font-size:12px;color:#c8ccd6;line-height:1.45}
+.ixrow .f span em{font-style:normal;color:#8a8f9c;margin-right:5px}
+.ixrow .f .t-bad{background:#f8717118;color:#fecaca}.ixrow .f .t-warn{background:#fbbf2414;color:#fde68a}.ixrow .f .t-ok{color:#a7f3d0}.ixrow .f .t-accent{color:#cfe6ff}
+.ixrow .none{font-size:12px;color:#6b7080}
+@keyframes ixIn{from{opacity:0;transform:translateY(4px)}}
+.ixbrowse{display:grid;grid-template-columns:240px 1fr;gap:16px;align-items:start}
+.ixds{display:flex;flex-direction:column;gap:4px;position:sticky;top:12px}
+.ixds button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;border:0;border-radius:12px;background:none;color:#c8ccd6;text-align:left;cursor:pointer;transition:background .2s}
+.ixds button b{font:600 13px Inter,system-ui,sans-serif}
+.ixds button small{font-size:11.5px;color:#7d8291;line-height:1.35}
+.ixds button:hover{background:#ffffff08}
+.ixds button.on{background:linear-gradient(90deg,#5eead41c,#ffffff06);box-shadow:inset 2px 0 0 #5eead4}
+.ixtblw{border-radius:16px;overflow:auto;background:#ffffff05;box-shadow:inset 0 0 0 1px #ffffff10}
+.ixtbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.ixtbl th{position:sticky;top:0;z-index:1;padding:10px 12px;text-align:left;font:600 11px Inter,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#8a8f9c;background:#12151c;border-bottom:1px solid #ffffff12}
+.ixtbl td{padding:9px 12px;border-bottom:1px solid #ffffff08;color:#d3d6de;vertical-align:top;max-width:420px;overflow:hidden;text-overflow:ellipsis}
+.ixtbl td:first-child{color:#fff;font-weight:600;white-space:nowrap}
+.ixtbl tr{cursor:pointer;transition:background .15s}.ixtbl tbody tr:hover{background:#5eead40d}
+.ixtbl td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+.ixbar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.ixbar label{flex:1;display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border-radius:12px;background:#ffffff08;box-shadow:inset 0 0 0 1px #ffffff12}
+.ixbar label svg{width:15px;height:15px;color:#8a8f9c}
+.ixbar input{flex:1;border:0;background:none;color:#fff;font:500 13px Inter,system-ui,sans-serif;outline:none}
+.ixpager{display:flex;align-items:center;justify-content:space-between;margin-top:10px;font-size:12px;color:#8a8f9c}
+.ixs.go{cursor:pointer}.ixs.go:hover{transform:translateY(-2px)}
+@media (max-width:900px){.ixbulk,.ixbrowse{grid-template-columns:1fr}.ixds{position:static;flex-direction:row;flex-wrap:wrap}.ixbulk .in{position:static}}
+
 </style>
 </head>
 <body>
@@ -3722,6 +3769,11 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("close")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "ReconX 5.5: a much bigger Intel database. New: where every IPv4 block is (city level, DB-IP Lite, CC BY 4.0) and every IPv6 block (country), 47 000 public exploits from Exploit-DB linked to their CVEs, 390 000+ active phishing domains, and the official websites of notable organisations, people and places from Wikidata, so a domain lookup says who runs it.",
+      "Wikidata accounts now cover 28 platforms: Snapchat, SoundCloud, Flickr, Pinterest, Medium, Tumblr, Discord servers, Gab, Patreon, Hacker News, Weibo and Odnoklassniki joined X, Instagram, TikTok, YouTube, GitHub and the rest.",
+      "Bulk lookup: paste up to 500 IPs, domains, URLs, emails, phones, CVEs and more, get a verdict for each in one go, filter by verdict and copy the results as CSV.",
+      "Browse datasets: page through exploited CVEs, public exploits, the biggest and newest breaches, Tor exits, botnet servers, phishing domains, hijacked networks, sanctions, sanctioned wallets, threat actors and who runs which website. Dataset cards open their table.",
+      "IP results show an approximate location on the map; CVE results list public exploits; domain and URL results warn about phishing and name the site's owner.",
       "ReconX 5.4: the Intel database. One offline SQLite file with millions of records from 23 open datasets: the owner of every IP range (IPv4 and IPv6), cloud, Tor, botnet and hijacked-network flags, the top million sites, throwaway and free mail domains, the public breach catalogue, CISA's exploited CVEs with EPSS scores, MAC vendors, IANA ports and TLDs, OFAC and UN sanctions with crypto wallets, GeoNames cities, airports, mobile carriers and area codes, MITRE ATT&CK threat groups, WhatsMyName sites, and the official social accounts of notable people and brands from Wikidata.",
       "New Intel module: type anything (IP, domain, email, phone, CVE, MAC, ASN, wallet, airport code, name) and it answers offline in milliseconds. The Database page searches all of it with full-text search.",
       "IP, domain, email, phone, username, crypto, CVE, ASN, URL, threat, breaches, sanctions, name, hash and Wi-Fi results get an Offline intel section automatically.",
@@ -4626,7 +4678,9 @@ function hxCases() {
 }
 function hxNews() {
   const el = $("#hxNew"); if (!el) return;
-  const items = ["ReconX 5.4: the Intel database, millions of open-data records searchable offline.",
+  const items = ["ReconX 5.5: IP locations, public exploits, phishing domains and website owners in the Intel database.",
+    "New: bulk lookup of 500 targets at once, and a browser for every dataset.",
+    "ReconX 5.4: the Intel database, millions of open-data records searchable offline.",
     "New Intel lookup: IPs, domains, CVEs, sanctions, phone prefixes, people, places, without sending anything.",
     "ReconX 5.3: Identity trace follows every identifier it finds, with confidence scores and a graph.",
     "The ReconX Database keeps every finding on your PC and makes it searchable.",
@@ -5541,6 +5595,9 @@ const IX_SRC = {ip2asn:["globe","#fbbf24"], cloud:["server","#7cc4ff"], drop:["s
   tranco:["chart","#5eead4"], maildom:["mail","#7cc4ff"], psl:["globe","#93c5fd"], iana:["globe","#93c5fd"], hibp:["warn","#fbbf24"], kev:["shield","#f97316"],
   epss:["activity","#f97316"], oui:["wifi","#34d399"], ports:["terminal","#a9b4c8"], ofac:["scale","#f87171"], un:["scale","#f87171"], geonames:["pin","#5eead4"],
   airports:["plane","#93c5fd"], libphonenumber:["phone","#34d399"], attack:["skull","#fb7185"], wikidata:["user","#c4b5fd"], wmn:["search","#7cc4ff"]};
+Object.assign(IX_KIND, {exploit:["bolt","#f97316","Exploit"]});
+Object.assign(IX_SRC, {dbip:["pin","#5eead4"], exploitdb:["bolt","#f97316"], phishing:["warn","#f87171"], wdsites:["web","#c4b5fd"]});
+const IX_DS_OF = {kev:"kev", exploitdb:"exploit", hibp:"breach", tor:"tor", feodo:"c2", phishing:"phish", drop:"drop", ofac:"sanc", un:"sanc", attack:"actor", wdsites:"website"};
 const IX_TRY = [["185.220.101.1","IP"],["8.8.8.8","IP"],["CVE-2021-44228","CVE"],["AS13335","ASN"],["mailinator.com","Domain"],["user@guerrillamail.com","Email"],
   ["+46701234567","Phone"],["00:1A:11:00:00:00","MAC"],["Lazarus Group","Actor"],["ARN","Airport"],["torvalds","Account"],["Stockholm","City"]];
 function ixDetect(q) { q = q.trim();
@@ -5581,20 +5638,26 @@ async function pDb(pg) {
   pg.innerHTML = `<div class="spread"><div><h1 class="ttl">ReconX Database</h1><div class="sub">${I.available ? `${fmt(recs)} records from ${I.sources?.length || 0} open datasets, offline on this computer, plus every finding your own searches make.` : "Your own findings, and the offline Intel database of open datasets."}</div></div>
     <div class="row"><button class="btn" onclick="go('m/trace')">${ic("radar")} Identity trace</button><button class="btn" onclick="go('m/intel')">${ic("server")} Intel lookup</button></div></div>
     <div class="dbtabs"><button class="${tab === "intel" ? "on" : ""}" onclick="S.dbTab='intel';route()">${ic("server")} Intel database <b>${I.available ? fmt(recs) : "not installed"}</b></button>
+      <button class="${tab === "bulk" ? "on" : ""}" onclick="S.dbTab='bulk';route()">${ic("list")} Bulk lookup</button>
+      <button class="${tab === "browse" ? "on" : ""}" onclick="S.dbTab='browse';route()">${ic("grid")} Browse datasets</button>
       <button class="${tab === "mine" ? "on" : ""}" onclick="S.dbTab='mine';route()">${ic("folder")} Your findings <b>${fmt(s.records || 0)}</b></button></div>
     <div id="dbBody"></div>`;
   const body = $("#dbBody");
   if (tab === "mine") return dbMine(body, d);
   if (!I.available) return ixMissing(body, ix.update || {});
+  if (tab === "bulk") return ixBulk(body);
+  if (tab === "browse") return ixBrowse(body, I);
   body.innerHTML = `<div class="ixhero"><div class="vis"><canvas id="ixCv"></canvas><div class="badge"><i></i>OFFLINE · ${esc(I.engine || "SQLite")}</div>
       <div class="big"><b id="ixCount">0</b><small>records · ${I.sources.length} sources · ${ixSize(I.bytes || 0)} · built ${esc(I.built || "")}</small></div></div>
     <div class="dbstats">
       <div class="dbstat"><b>${fmt((I.counts?.ip4 || 0) + (I.counts?.ip6 || 0))}</b><small>IP ranges → owner</small></div>
       <div class="dbstat"><b>${fmt(I.counts?.account || 0)}</b><small>Official accounts</small></div>
-      <div class="dbstat"><b>${fmt(I.counts?.rank || 0)}</b><small>Ranked domains</small></div>
+      <div class="dbstat"><b>${fmt(I.counts?.geo4 || 0)}</b><small>IP blocks located</small></div>
       <div class="dbstat"><b>${fmt((I.counts?.phone_carrier || 0) + (I.counts?.phone_geo || 0))}</b><small>Phone prefixes</small></div>
       <div class="dbstat"><b>${fmt(I.counts?.sanc || 0)}</b><small>Sanctioned entities</small></div>
-      <div class="dbstat"><b>${fmt(I.counts?.epss || 0)}</b><small>CVEs scored</small></div>
+      <div class="dbstat"><b>${fmt(I.counts?.exploit || 0)}</b><small>Public exploits</small></div>
+      <div class="dbstat"><b>${fmt(I.counts?.website || 0)}</b><small>Websites → owner</small></div>
+      <div class="dbstat"><b>${fmt(I.counts?.phish || 0)}</b><small>Phishing domains</small></div>
     </div></div>
     <div class="ixsearch"><label>${ic("search")}<input id="ixQ" placeholder="Search everything: IP, domain, email, phone, CVE, MAC, ASN, wallet, airport, person, threat actor…" autocomplete="off"><span class="det" id="ixDet"></span></label>
       <button class="btn pri" onclick="ixRun($('#ixQ').value)">${ic("bolt")} Look up</button></div>
@@ -5602,7 +5665,8 @@ async function pDb(pg) {
     <div class="ixhits" id="ixHits"></div>
     <div class="hx-sec"><h2>Datasets<small>all open data, licensed for redistribution</small></h2><button class="btn ghost sm" onclick="ixUpdate()">${ic("refresh")} Check for a newer database</button></div>
     <div class="ixsrc">${I.sources.map(x => { const [i, c] = IX_SRC[x.id] || ["server", "#5eead4"];
-      return `<div class="ixs" style="--c:${c}"><div class="hd"><span class="mi">${ic(i)}</span><b>${esc(x.name)}</b><code>${fmt(x.rows)}</code></div><p>${esc(x.what)}</p>
+      const ds = IX_DS_OF[x.id];
+      return `<div class="ixs${ds ? " go" : ""}" style="--c:${c}" ${ds ? `onclick="if(!event.target.closest('a')){S.dbTab='browse';S.ixDs='${ds}';S.ixF='';S.ixO=0;route()}" title="Browse this dataset"` : ""}><div class="hd"><span class="mi">${ic(i)}</span><b>${esc(x.name)}</b><code>${fmt(x.rows)}</code></div><p>${esc(x.what)}</p>
         <div class="ft"><span>${esc(x.license)}</span>${x.updated ? `<span>${esc(x.updated)}</span>` : ""}<a onclick="openUrl(${esc(JSON.stringify(x.url.startsWith("http") ? x.url : ""))})">${x.url.startsWith("http") ? "source ↗" : ""}</a></div></div>`; }).join("")}</div>
     <div class="ixnote"><b>No leaked data.</b> Every dataset here is published openly by its owner under a licence that allows sharing. The breach list is the public catalogue of which sites were breached and which kinds of data leaked: never the leaked records, passwords or stealer logs. Lookups run on this computer, so nothing you search is sent anywhere.</div>`;
   ixViz($("#ixCv"), {sources: I.sources});
@@ -5661,7 +5725,7 @@ function dbMine(body, d) {
   val = function (f) {
     const u = String(f.url || ""), m = /^omnisight:\/\/intel\/(.+)$/i.exec(u);
     if (m) { let t = m[1]; try { t = decodeURIComponent(t); } catch (e) {}
-      if (/^(person|sanc|actor|city|airport|asn|kev|breach|tor|site|country):/.test(t)) return `<span class="lnk pivbtn" data-url="${esc(u)}">${esc(f.value)} ${ic("arrow")}</span>`; }
+      if (/^(person|sanc|actor|city|airport|asn|kev|breach|tor|site|country|exploit):/.test(t)) return `<span class="lnk pivbtn" data-url="${esc(u)}">${esc(f.value)} ${ic("arrow")}</span>`; }
     return _val(f);
   };
 }
@@ -5678,6 +5742,82 @@ function dbMine(body, d) {
 
 // account lists from the Intel database stay as rows, so the handles show
 { const _rt = rxTiles; rxTiles = function (s) { return /wikidata|offline intel|official accounts/i.test(s.n || "") ? false : _rt(s); }; }
+
+
+/* ══ 5.5: Intel bulk lookup + dataset browser ══════════════════════ */
+const IX_BULK_EX = "185.220.101.1\n8.8.8.8\n2a00:1450:4001:81c::200e\nCVE-2021-44228\nCVE-2023-4966\nmailinator.com\nnasa.gov\nuser@guerrillamail.com\n+46701234567\nAS13335\n00:1A:11:00:00:00\ntorvalds\nhttps://www.bbc.co.uk/news";
+function ixBulk(body) {
+  body.innerHTML = `<div class="ixbulk"><div class="in">
+      <b style="font-size:14px">Paste a list</b>
+      <div class="hint">One per line, up to 500: IPs, domains, URLs, emails, phone numbers, CVEs, ASNs, MACs, hashes, usernames, wallets. Each is checked against every dataset offline, in one go.</div>
+      <textarea id="ixBin" spellcheck="false" placeholder="185.220.101.1&#10;CVE-2021-44228&#10;mailinator.com">${esc(S.ixBulk || "")}</textarea>
+      <div class="row"><button class="btn pri" onclick="ixBulkRun()">${ic("bolt")} Check all</button><button class="btn ghost" onclick="$('#ixBin').value=IX_BULK_EX;ixBulkRun()">${ic("wand")} Example</button>
+        <button class="btn ghost" onclick="ixBulkCsv()">${ic("copy")} Copy CSV</button></div>
+      <div class="hint">Nothing is sent anywhere. Open any row for the full record.</div></div>
+    <div><div class="ixsum" id="ixSum"></div><div class="ixrows" id="ixOut"><div class="sub">Results show here.</div></div></div></div>`;
+  const ta = $("#ixBin"); ta.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) ixBulkRun(); });
+  if (S.ixBulkRes) ixBulkShow(S.ixBulkRes); else setTimeout(() => ta.focus(), 60);
+}
+async function ixBulkRun() {
+  const text = $("#ixBin")?.value || ""; S.ixBulk = text;
+  if (!text.trim()) { toast("Paste something to check first"); return; }
+  $("#ixOut").innerHTML = `<div class="sub">Checking…</div>`;
+  let r; try { r = await api("intel-bulk", {text}); } catch (e) { toast(e.message); return; }
+  if (r.error) { toast(r.error); return; }
+  S.ixBulkRes = r; S.ixBulkF = ""; ixBulkShow(r);
+}
+function ixBulkShow(r) {
+  const rows = r.rows || [], cnt = {bad: 0, warn: 0, info: 0, none: 0}; rows.forEach(x => cnt[x.verdict]++);
+  const lab = {bad: "flagged", warn: "worth a look", info: "known", none: "nothing found"}, f = S.ixBulkF || "";
+  $("#ixSum").innerHTML = `<span class="${f ? "" : "on"}" onclick="S.ixBulkF='';ixBulkShow(S.ixBulkRes)">${fmt(rows.length)} checked</span>` +
+    ["bad", "warn", "info", "none"].filter(k => cnt[k]).map(k => `<span class="${f === k ? "on" : ""}" onclick="S.ixBulkF='${k}';ixBulkShow(S.ixBulkRes)"><i class="ixv-${k}"></i>${fmt(cnt[k])} ${lab[k]}</span>`).join("") +
+    (r.truncated ? `<span>only the first ${fmt(r.max)} lines</span>` : "");
+  const show = rows.filter(x => !f || x.verdict === f);
+  $("#ixOut").innerHTML = show.map((x, i) => `<div class="ixrow" style="animation-delay:${Math.min(i, 30) * 18}ms"><i class="ixv-${x.verdict}"></i>
+      <div class="q"><b>${esc(x.q)}</b><small>${esc(x.kind)}${x.loc ? " · " + esc(x.loc) : ""}</small></div>
+      <div class="f">${x.facts.length ? ixGroup(x.facts).map(k => `<span class="t-${esc(k.tone || "")}"><em>${esc(k.k)}</em>${esc(k.v)}${k.more ? ` <em>+${k.more} more</em>` : ""}</span>`).join("") : `<span class="none">nothing in the offline datasets</span>`}</div>
+      <button class="btn ghost sm" onclick="ixRun(${esc(JSON.stringify(x.q))})">${ic("arrow")}</button></div>`).join("") || `<div class="sub">Nothing in this group.</div>`;
+}
+function ixGroup(facts) {   // one chip per kind of fact: "Tor relay … +3 more"
+  const out = [], by = {};
+  for (const f of facts) { if (by[f.k]) { by[f.k].more++; continue; }
+    const v = String(f.v || "").replace(/ · (city|country)-level guess.*$/, "");
+    out.push(by[f.k] = {...f, v, more: 0}); }
+  return out;
+}
+function ixBulkCsv() {
+  const r = S.ixBulkRes; if (!r?.rows?.length) { toast("Run a check first"); return; }
+  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = ["input,kind,verdict,location,facts"].concat(r.rows.map(x => [x.q, x.kind, x.verdict, x.loc, x.facts.map(k => k.k + ": " + k.v).join(" | ")].map(q).join(","))).join("\n");
+  navigator.clipboard.writeText(csv).then(() => toast(`Copied ${r.rows.length} rows as CSV`), () => toast("Could not copy"));
+}
+async function ixBrowse(body, I) {
+  let list = []; try { list = await api("intel-datasets"); } catch (e) {}
+  if (!S.ixDs) S.ixDs = "kev";
+  body.innerHTML = `<div class="ixbrowse"><div class="ixds">${list.map(d => `<button class="${S.ixDs === d.id ? "on" : ""}" onclick="S.ixDs='${d.id}';S.ixF='';S.ixO=0;ixBrowse($('#dbBody'))"><b>${esc(d.title)}</b><small>${esc(d.about)}</small></button>`).join("")}</div>
+    <div><div class="ixbar"><label>${ic("search")}<input id="ixF" placeholder="Filter this dataset…" value="${esc(S.ixF || "")}" autocomplete="off"></label></div>
+      <div class="ixtblw" id="ixTbl"><div class="sub" style="padding:14px">Loading…</div></div><div class="ixpager" id="ixPg"></div></div></div>`;
+  const f = $("#ixF"); let tmr; f.addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(() => { S.ixF = f.value; S.ixO = 0; ixBrowseLoad(); }, 250); });
+  ixBrowseLoad();
+}
+async function ixBrowseLoad() {
+  const ds = S.ixDs, o = S.ixO || 0, fl = S.ixF || "";
+  let r; try { r = await api(`intel-browse?ds=${encodeURIComponent(ds)}&f=${encodeURIComponent(fl)}&o=${o}&n=100`); } catch (e) { toast(e.message); return; }
+  if (S.ixDs !== ds || (S.ixF || "") !== fl) return;
+  const el = $("#ixTbl"); if (!el) return;
+  if (r.error) { el.innerHTML = `<div class="sub" style="padding:14px">${esc(r.error)}</div>`; $("#ixPg").innerHTML = ""; return; }
+  S.ixRows = r.rows;
+  const num = v => /^\d{4,}$/.test(v) && !/^(19|20)\d\d$/.test(v), day = v => /^\d{4}-\d\d-\d\d/.test(v);
+  el.innerHTML = `<table class="ixtbl"><thead><tr>${r.cols.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${r.rows.map((x, i) =>
+    `<tr onclick="openUrl(S.ixRows[${i}].open)">${x.cells.map(c => `<td class="${num(c) || day(c) ? "n" : ""}" title="${esc(c)}">${esc(num(c) ? fmt(+c) : c.length > 140 ? c.slice(0, 140) + "…" : c)}</td>`).join("")}</tr>`).join("")}</tbody></table>` +
+    (r.rows.length ? "" : `<div class="sub" style="padding:14px">Nothing matches “${esc(fl)}”.</div>`);
+  $("#ixPg").innerHTML = `<span>${r.rows.length ? `Rows ${fmt(o + 1)}–${fmt(o + r.rows.length)}` : ""}${fl ? ` · filtered by “${esc(fl)}”` : ""} · click a row to open it</span>
+    <span class="row" style="gap:6px"><button class="btn ghost sm" ${o ? "" : "disabled"} onclick="S.ixO=Math.max(0,(S.ixO||0)-100);ixBrowseLoad()">${ic("chev")} Previous</button>
+    <button class="btn ghost sm" ${r.more ? "" : "disabled"} onclick="S.ixO=(S.ixO||0)+100;ixBrowseLoad()">Next ${ic("arrow")}</button></span>`;
+  el.scrollTop = 0;
+}
+{ const _si = rxSecIcon; rxSecIcon = function (name) { const n = String(name || "").toLowerCase();
+    if (/public exploit/.test(n)) return "bolt"; return _si(name); }; }
 
 </script>
 </body>

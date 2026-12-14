@@ -1288,6 +1288,11 @@ void handle(SOCKET s) {
     if (api == "db-clear" && r.method == "POST") { vault::clear(); return reply(s, json{{"ok", true}}); }
     if (api == "intel") return reply(s, json{{"info", intel::info()}, {"update", intel::update_status()}});
     if (api == "intel-search") return reply(s, intel::search(r.query.count("q") ? r.query["q"] : jstr(in, "q"), 60));
+    if (api == "intel-datasets") return reply(s, intel::datasets());
+    if (api == "intel-browse")
+        return reply(s, intel::browse(r.query.count("ds") ? r.query["ds"] : jstr(in, "ds"), r.query.count("f") ? r.query["f"] : jstr(in, "f"),
+                                      r.query.count("o") ? std::atoi(r.query["o"].c_str()) : 0, r.query.count("n") ? std::atoi(r.query["n"].c_str()) : 100));
+    if (api == "intel-bulk" && r.method == "POST") return reply(s, intel::bulk(jstr(in, "text")));
     if (api == "intel-update" && r.method == "POST") {
         std::string err;
         bool ok = intel::start_update(err);

@@ -9,7 +9,7 @@
 # Treat everything downloaded as data: this script never runs anything it fetches.
 set -u
 D=${1:?usage: fetch_intel.sh <download-dir>}
-mkdir -p "$D" "$D/lpn/carrier" "$D/lpn/geo" "$D/wd" "$D/wdp"
+mkdir -p "$D" "$D/lpn/carrier" "$D/lpn/geo" "$D/wd" "$D/wdp" "$D/wdw"
 UA="ReconX-OSINT (desktop research app)"
 get() { local out=$1 url=$2; local c; c=$(curl -sSL -m 600 -A "$UA" -o "$D/$out" -w '%{http_code}' "$url"); echo "$c  $out"; }
 
@@ -54,6 +54,13 @@ get countryInfo.txt https://download.geonames.org/export/dump/countryInfo.txt
 get cities15000.zip https://download.geonames.org/export/dump/cities15000.zip
 get airports.csv https://davidmegginson.github.io/ourairports-data/airports.csv
 get wmn.json https://raw.githubusercontent.com/WebBreacher/WhatsMyName/main/wmn-data.json
+# IP geolocation (DB-IP Lite, CC BY 4.0: "IP Geolocation by DB-IP"), current month
+M=$(date -u +%Y-%m)
+get dbip-city.csv.gz "https://download.db-ip.com/free/dbip-city-lite-$M.csv.gz"
+get dbip-country.csv.gz "https://download.db-ip.com/free/dbip-country-lite-$M.csv.gz"
+# public exploits (Exploit-DB, GPL-2.0) and active phishing domains (Phishing.Database, MIT)
+get exploits.csv https://gitlab.com/exploit-database/exploitdb/-/raw/main/files_exploits.csv
+get phishing.txt https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-domains-ACTIVE.txt
 
 # phone prefixes (libphonenumber, Apache 2.0): one file per calling code
 get lpn/LICENSE https://raw.githubusercontent.com/google/libphonenumber/master/LICENSE
@@ -68,7 +75,8 @@ echo "phone prefix files: $(ls "$D/lpn/carrier" | wc -l) carrier, $(ls "$D/lpn/g
 
 # Wikidata (CC0): official social accounts, which of them are people, and their names
 sparql() { curl -sS -m 175 -A "$UA" -H "Accept: text/tab-separated-values" --data-urlencode "query@$1" -o "$2" -w '%{http_code}' https://query.wikidata.org/sparql; }
-for P in P2037 P2002 P2003 P7085 P2397 P11245 P5797 P4265 P4033 P12361 P2013 P6634 P3789 P11892 P3185 P10858; do
+for P in P2037 P2002 P2003 P7085 P2397 P11245 P5797 P4265 P4033 P12361 P2013 P6634 P3789 P11892 P3185 P10858 \
+         P2984 P3040 P3267 P3836 P3899 P3943 P9101 P8919 P4175 P7171 P3579 P5163; do
   echo "SELECT ?p ?h WHERE { ?p wdt:$P ?h }" > "$D/wd/$P.rq"
   for t in 1 2 3; do c=$(sparql "$D/wd/$P.rq" "$D/wd/$P.raw"); [ "$c" = 200 ] && break; sleep $((t * 20)); done
   echo "$c  wd/$P.raw"
@@ -103,4 +111,18 @@ for k in range(0, len(q), 2500):
 print("people:", len(q))
 PY
 ls "$D"/wdp/l*.rq | xargs -P 2 -I{} bash -c 'f={}; for t in 1 2 3 4; do c=$(curl -sS -m 175 -A "ReconX-OSINT (desktop research app)" -H "Accept: text/tab-separated-values" --data-urlencode "query@$f" -o "${f%.rq}.tsv" -w "%{http_code}" https://query.wikidata.org/sparql); [ "$c" = 200 ] && break; sleep $((t*20)); done'
+# official websites of notable items (12+ Wikipedia articles), then their names
+sparql_q() { curl -sS -m 175 -A "$UA" -H "Accept: text/tab-separated-values" --data-urlencode "query=$1" -o "$2" -w '%{http_code}' https://query.wikidata.org/sparql; }
+sparql_q 'SELECT ?p ?n WHERE { ?p wdt:P856 ?w; wikibase:sitelinks ?n FILTER(?n>=12) }' "$D/wdw/sl12.tsv"; echo "  wdw/sl12.tsv"
+python3 -I - "$D" <<'PY'
+import os, re, sys
+d = os.path.join(sys.argv[1], "wdw")
+q = sorted({m.group(1) for l in open(os.path.join(d, "sl12.tsv")) for m in [re.search(r"entity/(Q\d+)>", l)] if m}, key=lambda x: int(x[1:]))
+for k in range(0, len(q), 5000):
+    open(os.path.join(d, "s%04d.rq" % (k // 5000)), "w").write("SELECT ?p ?w WHERE { VALUES ?p { " + " ".join("wd:" + x for x in q[k:k + 5000]) + " } ?p wdt:P856 ?w }")
+for k in range(0, len(q), 2500):
+    open(os.path.join(d, "w%04d.rq" % (k // 2500)), "w").write("SELECT ?p ?pLabel ?pDescription WHERE { VALUES ?p { " + " ".join("wd:" + x for x in q[k:k + 2500]) +
+        ' } SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul". } }')
+PY
+ls "$D"/wdw/s*.rq "$D"/wdw/w*.rq | xargs -P 2 -I{} bash -c 'f={}; for t in 1 2 3 4; do c=$(curl -sS -m 175 -A "ReconX-OSINT (desktop research app)" -H "Accept: text/tab-separated-values" --data-urlencode "query@$f" -o "${f%.rq}.tsv" -w "%{http_code}" https://query.wikidata.org/sparql); [ "$c" = 200 ] && break; sleep $((t*20)); done'
 echo "done: now run  python3 -I scripts/build_intel.py $D data/reconx-intel.db"
