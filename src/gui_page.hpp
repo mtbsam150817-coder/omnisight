@@ -1912,6 +1912,92 @@ body.frameless.max .wbtns button.x{border-top-right-radius:0}
 .hx-cap .go{position:absolute;top:22px;right:20px;opacity:0;transform:translateX(-4px);transition:opacity .2s,transform .2s;color:#7cc4ff}
 .hx-cap .go svg{width:16px;height:16px}
 .hx-cap:hover .go{opacity:1;transform:none}
+
+/* ══ 5.3: session card ═══════════════════════════════════════════════ */
+.sess{position:relative;overflow:hidden;display:grid!important;grid-template-columns:auto minmax(0,1fr);row-gap:9px;column-gap:10px;padding:11px 11px 10px!important;
+  border-radius:16px!important;background:radial-gradient(130% 120% at 0% 0%,#7cc4ff17,transparent 55%),linear-gradient(180deg,#121218,#0a0a0d)!important;
+  border:1px solid #ffffff12!important;box-shadow:inset 0 1px 0 #ffffff0c,0 14px 30px -20px #000!important}
+.sess::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,#ffffff03 0 1px,transparent 1px 3px);pointer-events:none;opacity:.7}
+.sess .av{width:36px!important;height:36px!important}
+.sess .av::after{width:9px!important;height:9px!important;right:-2px!important;bottom:-2px!important;animation:sessPulse 2.4s ease-in-out infinite}
+@keyframes sessPulse{0%,100%{box-shadow:0 0 0 0 #30d15866,0 0 8px var(--ok)}50%{box-shadow:0 0 0 4px #30d15800,0 0 8px var(--ok)}}
+.sess .who{align-self:center;min-width:0}
+.sess .who b{display:block;font-size:13px;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sess .who .st{display:flex;align-items:center;gap:6px;margin-top:2px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:#7ee2a0;white-space:nowrap;overflow:hidden}
+.sess .who .st i{width:5px;height:5px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor;flex:none}
+.sess .sbar{grid-column:1/3;display:flex;align-items:center;gap:4px;min-width:0;padding-top:9px;border-top:1px solid #ffffff0d}
+.sess #ipChip{flex:1;min-width:0;display:block;height:26px;line-height:26px;padding:0 9px;border-radius:8px;background:#ffffff08;box-shadow:inset 0 0 0 1px #ffffff10;
+  font:500 11px/26px ui-monospace,SFMono-Regular,Menlo,monospace!important;color:#a9b4c8!important;letter-spacing:.02em}
+.sess .sbar .iconbtn{width:28px!important;height:28px!important;border-radius:8px!important;margin:0!important;background:#ffffff06!important;box-shadow:inset 0 0 0 1px #ffffff0e}
+.sess .sbar .iconbtn:hover{background:#ffffff12!important;color:#fff}
+body.navc .sess{display:flex!important;flex-direction:column;padding:8px 0!important;background:none!important;border:0!important;box-shadow:none!important}
+body.navc .sess::before,body.navc .sess #ipChip{display:none}
+body.navc .sess .sbar{flex-direction:column;border:0;padding:0}
+
+/* ══ 5.3: engine cards (Home) ═══════════════════════════════════════ */
+.eng-grid{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:14px;margin-bottom:8px}
+@media (max-width:1150px){.eng-grid{grid-template-columns:1fr 1fr}.eng-grid .eng:first-child{grid-column:1/3}}
+.eng{border-radius:18px;background:linear-gradient(180deg,#0f1014,#0b0b0e);box-shadow:inset 0 0 0 1px #ffffff12;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;transition:box-shadow .2s,transform .2s var(--ease)}
+.eng:hover{box-shadow:inset 0 0 0 1px #7cc4ff40,0 14px 34px -18px #7cc4ff40;transform:translateY(-2px)}
+.eng .vis{position:relative;height:210px;margin:10px 10px 0;border-radius:13px;background:radial-gradient(90% 80% at 50% 100%,#7cc4ff10,transparent 70%),#08090c;box-shadow:inset 0 0 0 1px #ffffff0c;overflow:hidden}
+.eng .vis canvas{position:absolute;inset:0;width:100%;height:100%}
+.eng .txt{padding:16px 18px 18px}
+.eng .num{display:inline-block;padding:3px 7px;border-radius:6px;background:#ffffff08;box-shadow:inset 0 0 0 1px #ffffff16;font:600 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:#c8ccd6}
+.eng h3{margin:12px 0 7px;font-size:18px;font-weight:700;letter-spacing:-.015em;color:#fff}
+.eng p{margin:0;font-size:13px;line-height:1.6;color:#9a9aa5}
+.eng .tl{position:absolute;inset:14px 16px;display:flex;flex-direction:column;gap:7px;font:500 11px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace}
+.eng .tl .hd{display:flex;justify-content:space-between;color:#6b7385;letter-spacing:.14em;font-size:9.5px}
+.eng .tl .hd b{color:#7ee2a0;font-weight:600}
+.eng .tl .rw{display:flex;justify-content:space-between;gap:10px;padding:6px 9px;border-radius:7px;background:#ffffff05;box-shadow:inset 0 0 0 1px #ffffff0a;animation:tlIn .5s var(--ease) both}
+.eng .tl .rw span{color:#6b7385;letter-spacing:.12em;font-size:9.5px;align-self:center}
+.eng .tl .rw em{font-style:normal;color:#a9c8ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@keyframes tlIn{from{opacity:0;transform:translateY(6px)}}
+
+/* ══ 5.3: ReconX Database page ═══════════════════════════════════════ */
+.dbhero{display:grid;grid-template-columns:1.35fr 1fr;gap:16px;margin-bottom:16px}
+@media (max-width:1100px){.dbhero{grid-template-columns:1fr}}
+.dbhero .vis{position:relative;height:330px;border-radius:18px;background:radial-gradient(90% 80% at 50% 100%,#7cc4ff12,transparent 70%),#08090c;box-shadow:inset 0 0 0 1px #ffffff10;overflow:hidden}
+.dbhero .vis canvas{position:absolute;inset:0;width:100%;height:100%}
+.dbstats{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:start}
+.dbstat{padding:16px;border-radius:14px;background:linear-gradient(180deg,#ffffff07,#ffffff03);box-shadow:inset 0 0 0 1px #ffffff10}
+.dbstat b{display:block;font:700 24px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#fff;letter-spacing:-.02em}
+.dbstat small{display:block;margin-top:6px;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#8e8e98}
+.dbkinds{grid-column:1/3;display:flex;flex-wrap:wrap;gap:6px}
+.dbkinds span svg{width:13px;height:13px}
+.dbkinds span{display:inline-flex;gap:6px;align-items:center;height:26px;padding:0 10px;border-radius:999px;background:#ffffff0a;font-size:12px;color:#c8ccd6}
+.dbkinds span b{color:#fff}
+.dbsearch{display:flex;gap:10px;margin:6px 0 14px}
+.dbsearch label{flex:1;display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;border-radius:14px;background:#ffffff08;box-shadow:inset 0 0 0 1px #ffffff14}
+.dbsearch input{flex:1;background:none;border:0;outline:0;color:#fff;font-size:15px}
+.dbres{display:flex;flex-direction:column;gap:10px}
+.dbgrp{border-radius:14px;background:#ffffff05;box-shadow:inset 0 0 0 1px #ffffff0e;overflow:hidden}
+.dbgrp .gh{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid #ffffff0a;cursor:pointer}
+.dbgrp .gh .mi{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:#ffffff0c}
+.dbgrp .gh .mi svg{width:15px;height:15px}
+.dbgrp .gh b{font-size:13.5px}.dbgrp .gh small{color:#8e8e98;font-size:12px}
+.dbgrp .gh .grow{flex:1}
+.dbrow{display:grid;grid-template-columns:190px minmax(0,1fr) auto;gap:12px;padding:8px 14px;font-size:12.5px;border-top:1px solid #ffffff06}
+.dbrow:first-of-type{border-top:0}
+.dbrow .k{color:#8e8e98;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dbrow .v{color:#e6e6ea;overflow-wrap:anywhere}
+.dbrow .v mark{background:#7cc4ff33;color:#fff;border-radius:3px;padding:0 2px}
+.dbrow .t{color:#6b6b75;font-size:11px;white-space:nowrap}
+.dbrow.ex .v{color:#7ee2a0}
+
+/* ══ 5.3: identity trace graph ═══════════════════════════════════════ */
+.trc{margin:2px 18px 14px;border-radius:18px;background:radial-gradient(70% 70% at 50% 50%,#7cc4ff0c,transparent 70%),#08090c;box-shadow:inset 0 0 0 1px #ffffff12;overflow:hidden}
+.trc .th{display:flex;align-items:center;gap:10px;padding:14px 16px 0;flex-wrap:wrap}
+.trc .th .num{padding:3px 7px;border-radius:6px;background:#ffffff08;box-shadow:inset 0 0 0 1px #ffffff16;font:600 11px/1.3 ui-monospace,monospace;color:#c8ccd6}
+.trc .th b{font-size:15px}
+.trc .th .grow{flex:1}
+.trc .th .chip5{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:999px;background:#ffffff0d;font-size:11.5px;color:#d6d6de}
+.trc svg.tg{display:block;width:100%;height:auto}
+.trc .tg text{font:500 11px ui-monospace,SFMono-Regular,Menlo,monospace;fill:#a9c8ff}
+.trc .tg text.cf{fill:#6b7385;font-size:9.5px}
+.trc .tg .nd{cursor:pointer}
+.trc .tg .nd:hover circle.o{stroke-width:2.2}
+.trc .lg{display:flex;flex-wrap:wrap;gap:12px;padding:0 16px 14px;font-size:11px;color:#8e8e98}
+.trc .lg i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 </style>
 </head>
 <body>
@@ -2247,7 +2333,7 @@ const NAV = [
     {r:"m/platforms", i:"layers", n:"Platforms"}, {r:"m/minecraft", i:"minecraft", n:"Minecraft"}, {r:"m/mcserver", i:"mcserver", n:"MC server"},
     {r:"breaches", i:"shield", n:"Breaches"}, {r:"m/username", i:"user", n:"Username"}, {r:"m/email", i:"mail", n:"Email"},
     {r:"m/domain", i:"globe", n:"Domain"}, {r:"m/ip", i:"pin", n:"IP address"}]},
-  {s:"Investigation", k:"inv", items:[{r:"cases", i:"folder", n:"Cases", cnt:"cases"}, {r:"graph", i:"graph", n:"Link graph"}]},
+  {s:"Investigation", k:"inv", items:[{r:"cases", i:"folder", n:"Cases", cnt:"cases"}, {r:"graph", i:"graph", n:"Link graph"}, {r:"m/trace", i:"radar", n:"Identity trace"}, {r:"db", i:"server", n:"Database"}]},
   {s:"Tools", k:"tools", items:[{r:"discover", i:"grid", n:"All modules"}, {r:"library", i:"book", n:"Tool library"}, {r:"tools", i:"terminal", n:"Consoles"}]},
   {s:"Account", k:"acct", items:[{r:"settings", i:"gear", n:"Settings"}, {r:"settings/keys", i:"key", n:"API keys"},
     {a:"upgrade()", i:"refresh", n:"Updates"}, {a:"changelog()", i:"sparkle", n:"Changelog", tag:"New"}]}];
@@ -2258,8 +2344,8 @@ function rail() {
     <div class="sb-scroll" id="sbScroll"><div class="sb-ind" id="sbInd"></div>` + NAV.map(n => n.s ?
       `<div class="sec${shut[n.k] ? " shut" : ""}" data-k="${n.k}"><button class="sec-h" onclick="secToggle('${n.k}')"><span>${n.s}</span>${ic("chev")}</button><div class="sec-b"><div>${n.items.map(navItem).join("")}</div></div></div>`
       : navItem(n)).join("") + `</div>
-    <div class="sess"><div class="av">${LOGO(22)}</div><div class="who"><b>Local session</b><span id="ipChip" title="Your public IP"></span></div>
-      <button class="iconbtn" onclick="go('settings')" title="Settings">${ic("gear")}</button><button class="iconbtn" onclick="navCollapse()" title="Collapse sidebar">${ic("side")}</button></div>`;
+    <div class="sess"><div class="av">${LOGO(22)}</div><div class="who"><b>Local session</b><span class="st"><i></i>Online · private</span></div>
+      <div class="sbar"><span id="ipChip" title="Your public IP"></span><button class="iconbtn" onclick="go('settings')" title="Settings">${ic("gear")}</button><button class="iconbtn" onclick="navCollapse()" title="Collapse sidebar">${ic("side")}</button></div></div>`;
   $("#sbScroll").addEventListener("scroll", moveInd);
   navCounts();
 }
@@ -2292,13 +2378,13 @@ function route() {
   const want = [h, a === "case" ? "cases" : a === "m" ? "m/" + S.param : a, a === "m" ? "discover" : ""].find(x => x && $(`.navi[data-r="${x}"]`));
   $$(".navi").forEach(n => n.classList.toggle("on", n.dataset.r === want));
   requestAnimationFrame(moveInd); S.animUntil = performance.now() + 1500;
-  const names = {home:"Home",discover:"All modules",breaches:"Breaches",cases:"Cases",case:"Case",graph:"Link graph",library:"Tool library",tools:"Tools & consoles",settings:"Settings"};
+  const names = {home:"Home",discover:"All modules",breaches:"Breaches",cases:"Cases",case:"Case",graph:"Link graph",db:"ReconX Database",library:"Tool library",tools:"Tools & consoles",settings:"Settings"};
   const title = a === "m" ? (modInfo(S.param)?.name || S.param) : names[a] || "Home";
   const grp = (NAV.find(g => g.items && g.items.some(i => i.r === want)) || {}).s || "";
   $("#crumb").innerHTML = `${grp ? grp + " <span>›</span> " : ""}<b>${esc(a === "settings" && S.param === "keys" ? "API keys" : title)}</b>`;
   stopHero();
   const pg = $("#page"); pg.className = ""; pg.innerHTML = "";
-  ({home:pHome,discover:pDiscover,m:pModule,breaches:pBreaches,cases:pCases,case:pCase,graph:pGraph,library:pLibrary,tools:pTools,settings:pSettings}[a] || pHome)(pg);
+  ({home:pHome,discover:pDiscover,m:pModule,breaches:pBreaches,cases:pCases,case:pCase,graph:pGraph,db:pDb,library:pLibrary,tools:pTools,settings:pSettings}[a] || pHome)(pg);
   $("#view").scrollTop = 0;
 }
 const modInfo = k => (S.info?.modules || []).find(m => m.key === k);
@@ -3584,6 +3670,11 @@ function clockTick() {
 function changelog() {
   modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("close")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "ReconX 5.3: the Identity trace engine. Give it an email, username, Discord ID, domain or IP: it runs the lookups that fit, reads every identifier they return, and follows those in new rounds. Each find gets a confidence score and the path that found it, shown as a graph.",
+      "The ReconX Database: every finding from every search is saved on this computer, deduplicated and searchable from its own page. The trace engine checks it too, so today's search links to what you found last week. Password checks are never stored, and Clear database empties it.",
+      "A Trace button on every result starts a trace from that target.",
+      "Social profile links are now read as accounts (x.com/someone is the username someone), so traces and leads pick them up.",
+      "New Engines row on Home, and a redesigned session card in the sidebar.",
       "ReconX 5.2: MultiSearch now follows its leads. Every new email or username the first round finds gets its own lookups in a second round, like a recursive lookup engine.",
       "New Name search: a first and last name gives notable people from Wikidata (with the accounts they list), GitHub accounts with that name, ORCID researchers, and usernames to try.",
       "Telegram channels: total posts, media counts, average views, busiest posting hours (a hint at the owner's time zone), the channels it keeps mentioning or forwarding, and the sites it links to.",
@@ -4438,6 +4529,16 @@ pHome = function (pg) {
   <div class="hx-sec"><h2>What ReconX searches<small>six kinds of public source, each one click away</small></h2></div>
   <div class="hx-caps">${HX_CAPS.map(c => `<div class="hx-cap" onclick="hxGo('${c[5]}')"><span class="go">${ic("arrow")}</span><div class="ci">${ic(c[0])}</div><span class="tag">${c[1]} //</span><b>${c[2]}</b><p>${c[3]}</p><div class="ln"></div></div>`).join("")}</div>
 
+  <div class="hx-sec"><h2>Engines<small>what runs underneath every search</small></h2><button class="btn ghost sm" onclick="go('db')">Open the database ${ic("arrow")}</button></div>
+  <div class="eng-grid">
+    <div class="eng" onclick="go('db')"><div class="vis"><canvas id="engDb"></canvas></div><div class="txt"><span class="num">01</span><h3>ReconX Database.</h3>
+      <p>Every finding from every search, indexed and deduplicated on this computer into one searchable store. It grows as you work and never leaves your PC.</p></div></div>
+    <div class="eng" onclick="go('m/trace')"><div class="vis"><div class="tl" id="engTr"></div></div><div class="txt"><span class="num">02</span><h3>Identity trace engine.</h3>
+      <p>Drop an email, username, Discord ID, domain or IP and get back the linked public accounts and identifiers, each with a confidence score and the path that found it.</p></div></div>
+    <div class="eng" onclick="go('m/trace')"><div class="vis"><canvas id="engRc"></canvas></div><div class="txt"><span class="num">03</span><h3>Recursive lookups.</h3>
+      <p>One input walks the graph: every new identifier gets its own lookups, round after round, until nothing new turns up. Weak links are shown but not followed.</p></div></div>
+  </div>
+
   <div class="hx-sec"><h2>Favourites<small>the modules you reach for most</small></h2></div>
   <div class="hx-apps">${HX_APPS.map(k => { const m = M(k), mi = modInfo(k) || {name: k};
       return `<div class="card hx-app glowcard" style="--ac:${m.c}" onclick="hxGo('${k === "breaches" ? "breaches" : "m/" + k}')"><div class="ai">${ic(m.i)}</div><b>${esc(mi.name)}</b><small>${esc(m.cat || "")}</small></div>`; }).join("")}</div>
@@ -4468,7 +4569,9 @@ function hxCases() {
 }
 function hxNews() {
   const el = $("#hxNew"); if (!el) return;
-  const items = ["ReconX 5.2: MultiSearch follows the leads it finds, and there is a new Name search.",
+  const items = ["ReconX 5.3: Identity trace follows every identifier it finds, with confidence scores and a graph.",
+    "The ReconX Database keeps every finding on your PC and makes it searchable.",
+    "ReconX 5.2: MultiSearch follows the leads it finds, and there is a new Name search.",
     "Telegram channels show their network, posting hours and views; links are unwrapped before they are checked.",
     "ReconX 5.1: MultiSearch runs every module that fits your query and writes one report.",
     "New VIN decoder, and Roblox now shows account age, status, linked socials, past names and games made.",
@@ -5175,6 +5278,196 @@ Object.assign(MODS, {
 Object.assign(MODS, {
   name:{i:"user",c:"#e4e4ea",cat:"People & accounts",ph:"First and last name, e.g. Ada Lovelace",ex:["Linus Torvalds","Margaret Hamilton"]},
 });
+
+
+/* ══ 5.3: ReconX Database, Identity trace, engine visuals ═══════════════ */
+Object.assign(MODS, {
+  trace:{i:"radar",c:"#7cc4ff",cat:"People & accounts",ph:"Email, username, Discord ID, domain or IP to trace…",ex:["torvalds@linux-foundation.org","gaearon"]},
+});
+const TR_COL = {email:"#7cc4ff", username:"#c4b5fd", domain:"#5eead4", ip:"#fbbf24", phone:"#34d399", discord:"#818cf8", roblox:"#e5e7eb",
+  minecraft:"#5fd068", tiktok:"#ff5c8a", steam:"#93c5fd", telegram:"#38bdf8", name:"#f0abfc", vin:"#fcd34d"};
+const DB_KIND_RUN = {email:"email", username:"username", domain:"domain", ip:"ip", phone:"phone", discord:"discord", roblox:"roblox", minecraft:"minecraft", tiktok:"tiktok", steam:"steam"};
+
+// identifiers falling into the index: the "database" picture
+function dbViz(cv, opt) {
+  const ctx = cv.getContext("2d"); let W = 0, H = 0, dpr = 1;
+  const fit = () => { dpr = Math.min(2, devicePixelRatio || 1); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  fit(); new ResizeObserver(fit).observe(cv);
+  const labels = (opt.labels && opt.labels.length ? opt.labels : ["email:j***@proton.me", "username:@target", "ip:188.24.•.•", "domain:example.org", "discord:8410…", "phone:+46 7•• •••", "username:LarpGod49"]).slice(0, 40);
+  const N = 22, lines = [];
+  for (let i = 0; i < N; i++) lines.push({x: (i + .5) / N, bend: (Math.random() - .5) * .25});
+  const parts = [], tags = [];
+  let t0 = performance.now(), shown = 0;
+  const target = opt.count || 0;
+  const pt = (l, s) => { // a line from the top edge into the bowl
+    const bx = W / 2 + (l.x - .5) * W * .34, by = H * .80, tx = l.x * W, ty = -10;
+    const cx = (tx + bx) / 2 + l.bend * W, cy = H * .35;
+    const u = 1 - s; return [u * u * tx + 2 * u * s * cx + s * s * bx, u * u * ty + 2 * u * s * cy + s * s * by];
+  };
+  const frame = now => {
+    if (!document.body.contains(cv)) return;
+    const t = (now - t0) / 1000;
+    ctx.clearRect(0, 0, W, H);
+    // faint guide lines
+    ctx.lineWidth = 1;
+    for (const l of lines) { ctx.beginPath(); for (let s = 0; s <= 1.001; s += .05) { const [x, y] = pt(l, s); s ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.strokeStyle = "#7cc4ff0d"; ctx.stroke(); }
+    if (Math.random() < .35) parts.push({l: lines[(Math.random() * N) | 0], s: 0, v: .0025 + Math.random() * .004});
+    if (Math.random() < .03 && tags.length < 9) { const s = labels[(Math.random() * labels.length) | 0]; tags.push({l: lines[(Math.random() * N) | 0], s: 0, v: .0015 + Math.random() * .0015, txt: String(s).split(":").slice(1).join(":") || s}); }
+    for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.s += p.v; if (p.s >= 1) { parts.splice(i, 1); continue; }
+      const [x, y] = pt(p.l, p.s); ctx.fillStyle = `rgba(124,196,255,${.25 + .6 * p.s})`; ctx.beginPath(); ctx.arc(x, y, 1.4 + p.s, 0, 7); ctx.fill(); }
+    ctx.font = "500 10.5px ui-monospace,SFMono-Regular,Menlo,monospace"; ctx.textAlign = "center";
+    for (let i = tags.length - 1; i >= 0; i--) { const p = tags[i]; p.s += p.v; if (p.s >= .9) { tags.splice(i, 1); continue; }
+      const [x, y] = pt(p.l, p.s); ctx.fillStyle = `rgba(150,180,220,${Math.min(.75, p.s * 3) * (1 - p.s)})`; ctx.fillText(p.txt.length > 22 ? p.txt.slice(0, 21) + "…" : p.txt, x, y); }
+    // the bowl
+    const bw = W * .5, bx = W / 2 - bw / 2, by = H * .78, bh = H * .2;
+    const g = ctx.createLinearGradient(0, by, 0, by + bh); g.addColorStop(0, "#9fd4ff2e"); g.addColorStop(1, "#7cc4ff05");
+    ctx.beginPath(); ctx.moveTo(bx - 18, by); ctx.lineTo(bx + bw + 18, by); ctx.quadraticCurveTo(bx + bw, by + bh, bx + bw * .5, by + bh); ctx.quadraticCurveTo(bx, by + bh, bx - 18, by); ctx.closePath();
+    ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = "#9fd4ff66"; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(W / 2, by, bw / 2 + 18, 5, 0, 0, 7); ctx.strokeStyle = "#cfe8ff88"; ctx.stroke();
+    shown += (target - shown) * Math.min(1, .06 * (1 + t));
+    const big = Math.round(shown).toLocaleString("en-US");
+    ctx.textAlign = "center"; ctx.fillStyle = "#9fd4ff"; ctx.font = `700 ${Math.max(18, Math.min(34, W / 14))}px ui-monospace,SFMono-Regular,Menlo,monospace`;
+    ctx.fillText(big, W / 2, by + bh * .52);
+    ctx.font = "600 9px ui-monospace,SFMono-Regular,Menlo,monospace"; ctx.fillStyle = "#6b8fb3"; ctx.fillText(opt.sub || "R E C O R D S  ·  L O C A L  I N D E X", W / 2, by + bh * .85);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+// rings that grow outward: the recursive lookup picture
+function rcViz(cv) {
+  const ctx = cv.getContext("2d"); let W = 0, H = 0;
+  const fit = () => { const d = Math.min(2, devicePixelRatio || 1); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * d; cv.height = H * d; ctx.setTransform(d, 0, 0, d, 0, 0); };
+  fit(); new ResizeObserver(fit).observe(cv);
+  const rnd = (a => () => (a = (a * 16807) % 2147483647) / 2147483647)(7);
+  const nodes = [{d: 0, a: 0}];
+  for (let d = 1; d <= 3; d++) { const n = d === 1 ? 5 : d === 2 ? 9 : 14; for (let i = 0; i < n; i++) nodes.push({d, a: (i + rnd() * .6) / n * Math.PI * 2, p: 0}); }
+  for (const n of nodes) if (n.d) { const prev = nodes.filter(m => m.d === n.d - 1); n.p = prev.reduce((b, m) => Math.abs(m.a - n.a) < Math.abs(b.a - n.a) ? m : b, prev[0]); }
+  const t0 = performance.now();
+  const frame = now => {
+    if (!document.body.contains(cv)) return;
+    const t = (now - t0) / 1000, cx = W / 2, cy = H / 2, R = Math.min(W, H) * .15, cyc = (t % 7) / 7 * 4.2;
+    ctx.clearRect(0, 0, W, H);
+    for (let d = 1; d <= 3; d++) { ctx.beginPath(); ctx.arc(cx, cy, R * d, 0, 7); ctx.strokeStyle = "#ffffff0a"; ctx.stroke(); }
+    const pos = n => [cx + Math.cos(n.a + t * .05) * R * n.d * 1.0, cy + Math.sin(n.a + t * .05) * R * n.d * .82];
+    for (const n of nodes) { if (!n.d) continue; const on = Math.min(1, Math.max(0, cyc - n.d + 1)); if (on <= 0) continue;
+      const [x, y] = pos(n), [px, py] = pos(n.p); ctx.strokeStyle = `rgba(124,196,255,${.35 * on})`; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + (x - px) * on, py + (y - py) * on); ctx.stroke();
+      if (on >= 1) { ctx.fillStyle = n.d === 3 ? "#c4b5fd" : "#7cc4ff"; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.fill(); } }
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(cx, cy, 5, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#7cc4ff55"; ctx.beginPath(); ctx.arc(cx, cy, 9 + Math.sin(t * 3) * 2, 0, 7); ctx.stroke();
+    ctx.font = "600 9.5px ui-monospace,monospace"; ctx.fillStyle = "#6b7385"; ctx.textAlign = "left";
+    ctx.fillText("ROUND " + Math.min(3, Math.max(1, Math.ceil(cyc))) + " / 3", 14, 20); ctx.textAlign = "right"; ctx.fillText("1 QUERY", W - 14, 20);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+async function engStart() {
+  const a = $("#engDb"), b = $("#engRc"), tl = $("#engTr");
+  let d = null; try { d = await api("db"); } catch {}
+  const labels = (d?.recent || []).map(x => x.kind + ":" + x.v);
+  if (a) dbViz(a, {count: d?.stats?.records || 0, labels});
+  if (b) rcViz(b);
+  if (tl) {
+    const rows = (d?.recent || []).slice(0, 5);
+    const demo = [["SEED", "j***@proton.me"], ["USERNAME", "@target_user"], ["DISCORD", "8410293…"], ["DOMAIN", "example.org"], ["IP", "188.24.•.•"]];
+    const list = rows.length >= 3 ? rows.map((r, i) => [i ? r.kind.toUpperCase() : "SEED", r.v]) : demo;
+    tl.innerHTML = `<div class="hd"><span>IDENTITY TRACE</span><b>● LIVE</b></div>` + list.map((r, i) =>
+      `<div class="rw" style="animation-delay:${i * .12}s"><span>${esc(r[0])}</span><em>${esc(r[1])}</em></div>`).join("");
+  }
+}
+{ const _ph = pHome; pHome = function (pg) { const r = _ph(pg); Promise.resolve(r).then(() => setTimeout(engStart, 30)); return r; }; }
+
+// ── the Database page
+function dbHi(s, q) { s = esc(String(s || "")); if (!q) return s; const i = s.toLowerCase().indexOf(esc(q).toLowerCase()); return i < 0 ? s : s.slice(0, i) + "<mark>" + s.slice(i, i + esc(q).length) + "</mark>" + s.slice(i + esc(q).length); }
+function dbWhen(t) { if (!t) return ""; const d = new Date(t * 1000); return d.toLocaleDateString("sv-SE") + " " + d.toLocaleTimeString("sv-SE", {hour: "2-digit", minute: "2-digit"}); }
+async function pDb(pg) {
+  pg.className = "page";
+  let d = {stats: {}, recent: []}; try { d = await api("db"); } catch (e) { toast(e.message); }
+  const s = d.stats || {}, kinds = Object.entries(s.by_kind || {}).sort((a, b) => b[1] - a[1]);
+  pg.innerHTML = `<div class="spread"><div><h1 class="ttl">ReconX Database</h1><div class="sub">Everything your searches have found, kept on this computer. Search it like one big index; every new lookup adds to it.</div></div>
+    <div class="row"><button class="btn" onclick="go('m/trace')">${ic("radar")} Identity trace</button><button class="btn ghost" onclick="dbClear()">${ic("trash")} Clear database</button></div></div>
+    <div class="dbhero"><div class="vis"><canvas id="dbCv"></canvas></div>
+      <div class="dbstats">
+        <div class="dbstat"><b>${fmt(s.records || 0)}</b><small>Records</small></div>
+        <div class="dbstat"><b>${fmt(s.identifiers || 0)}</b><small>Identifiers</small></div>
+        <div class="dbstat"><b>${fmt(s.searches || 0)}</b><small>Searches indexed</small></div>
+        <div class="dbstat"><b>${fmt(s.modules || 0)}</b><small>Modules feeding it</small></div>
+        <div class="dbkinds">${kinds.map(([k, n]) => `<span style="box-shadow:inset 0 0 0 1px ${TR_COL[k] || "#ffffff"}33"><i style="width:7px;height:7px;border-radius:50%;background:${TR_COL[k] || "#fff"}"></i>${esc(k)} <b>${fmt(n)}</b></span>`).join("") || `<span>Run a few searches to fill it.</span>`}</div>
+      </div></div>
+    <div class="dbsearch"><label>${ic("search")}<input id="dbQ" placeholder="Search every record: an email, username, IP, name, word…" autocomplete="off"></label><button class="btn pri" onclick="dbFind()">${ic("search")} Search</button></div>
+    <div class="dbres" id="dbRes"><div class="sub" style="padding:6px 2px">${s.records ? `${fmt(s.records)} records since ${dbWhen(s.first)}. Type at least two characters.` : "The database is empty. It fills itself as you search: every module's findings are saved here."}</div></div>`;
+  dbViz($("#dbCv"), {count: s.records || 0, labels: (d.recent || []).map(x => x.kind + ":" + x.v)});
+  const q = $("#dbQ"); let tmr; q.addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(dbFind, 260); }); q.addEventListener("keydown", e => { if (e.key === "Enter") dbFind(); });
+  if (S.dbq) { q.value = S.dbq; dbFind(); }
+}
+async function dbFind() {
+  const q = ($("#dbQ")?.value || "").trim(); S.dbq = q; const el = $("#dbRes"); if (!el) return;
+  if (q.length < 2) { el.innerHTML = ""; return; }
+  let r; try { r = await api("db-search?q=" + encodeURIComponent(q)); } catch (e) { el.innerHTML = `<div class="sub">${esc(e.message)}</div>`; return; }
+  const sx = (r.searches || []).length ? `<div class="dbkinds" style="margin:0 0 4px">${r.searches.slice(0, 16).map(x => { const m = M(x.module), mi = modInfo(x.module) || {name: x.module};
+      return `<span style="cursor:pointer" onclick="go('m/${x.module}');setTimeout(()=>{const i=$('#modQ');if(i){i.value=${esc(JSON.stringify(x.target))};}},80)"><i style="color:${m.c};display:inline-flex">${ic(m.i)}</i>${esc(mi.name)} · <b>${esc(x.target)}</b></span>`; }).join("")}</div>` : "";
+  if (!r.records.length && sx) { el.innerHTML = `<div class="sub" style="padding:2px">Earlier searches of “${esc(q)}”</div>` + sx; return; }
+  if (!r.records.length) { el.innerHTML = `<div class="sub" style="padding:6px 2px">Nothing in your database matches “${esc(q)}”. <a class="lnk" onclick="go('m/trace');setTimeout(()=>{$('#modQ').value=${esc(JSON.stringify(q))};window.modRun()},80)">Trace it now</a></div>`; return; }
+  const groups = new Map();
+  for (const x of r.records) { const k = x.module + "\u0001" + x.target; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); }
+  el.innerHTML = (sx ? `<div class="sub" style="padding:2px">Earlier searches of “${esc(q)}”</div>` + sx : "") + `<div class="sub" style="padding:2px">${fmt(r.total)} record${r.total === 1 ? "" : "s"} in ${groups.size} search${groups.size === 1 ? "" : "es"}${r.total > r.records.length ? " (newest " + r.records.length + " shown)" : ""}</div>` +
+    [...groups.values()].slice(0, 60).map(list => { const a = list[0], m = M(a.module), mi = modInfo(a.module) || {name: a.module};
+      return `<div class="dbgrp"><div class="gh" onclick="go('m/${a.module}');setTimeout(()=>{const i=$('#modQ');if(i){i.value=${esc(JSON.stringify(a.target))};}},80)"><div class="mi" style="color:${m.c}">${ic(m.i)}</div>
+        <div><b>${esc(mi.name)}</b> <small>· ${esc(a.target)}</small></div><span class="grow"></span><small>${dbWhen(a.t)}</small></div>` +
+        list.slice(0, 12).map(x => `<div class="dbrow${x.exact ? " ex" : ""}"><span class="k" title="${esc(x.section)}">${esc(x.key || x.section)}</span><span class="v">${x.url && /^https?:/.test(x.url) ? `<a href="${esc(x.url)}" target="_blank">${dbHi(x.value || x.url, q)}</a>` : dbHi(x.value, q)}</span>
+          <span class="t">${x.kind && DB_KIND_RUN[x.kind] ? `<a class="lnk" onclick="go('m/trace');setTimeout(()=>{$('#modQ').value=${esc(JSON.stringify(x.ident))};window.modRun()},80)">trace</a>` : ""}</span></div>`).join("") +
+        (list.length > 12 ? `<div class="dbrow"><span class="k"></span><span class="v" style="color:#8e8e98">+ ${list.length - 12} more</span><span></span></div>` : "") + `</div>`; }).join("");
+}
+async function dbClear() {
+  if (!confirm("Delete every record in the ReconX Database on this computer? Cases and the current session are not touched.")) return;
+  try { await api("db-clear", {}); toast("Database cleared"); route(); } catch (e) { toast(e.message); }
+}
+
+// ── the trace graph on top of a trace result
+function trCard(r) {
+  const d = r.data || {}; if (r.type !== "trace" || !d.nodes) return "";
+  const N = d.nodes, E = d.edges || [], W = 920, H = 460, cx = W / 2, cy = H / 2;
+  const maxD = Math.max(1, ...N.map(n => n.depth));
+  const pos = {}; pos[0] = [cx, cy, 0];
+  for (let dep = 1; dep <= maxD; dep++) {
+    const ring = N.filter(n => n.depth === dep);
+    ring.sort((a, b) => ((pos[a.parent] || [0, 0, 0])[2] - (pos[b.parent] || [0, 0, 0])[2]));
+    ring.forEach((n, i) => { const par = pos[n.parent] || pos[0];
+      const a = dep === 1 ? (i / ring.length) * Math.PI * 2 - Math.PI / 2 : par[2] + ((i % 5) - 2) * .22 * (3 - Math.min(2, dep)) / dep;
+      const rr = Math.min(W, H * 2) * (.17 + .15 * (dep - 1)); pos[n.id] = [cx + Math.cos(a) * rr * 1.45, cy + Math.sin(a) * rr * .78, a]; });
+  }
+  const edge = e => { const a = pos[e.from], b = pos[e.to]; if (!a || !b) return ""; const mx = (a[0] + b[0]) / 2 + (b[1] - a[1]) * .12, my = (a[1] + b[1]) / 2 - (b[0] - a[0]) * .12;
+    return `<path d="M${a[0]} ${a[1]} Q${mx} ${my} ${b[0]} ${b[1]}" fill="none" stroke="${e.via === "ReconX Database" ? "#fbbf24" : "#7cc4ff"}" stroke-opacity="${.15 + .5 * e.w}" stroke-width="${.8 + e.w * 1.4}"${e.via === "ReconX Database" ? ' stroke-dasharray="4 4"' : ""}/>`; };
+  const node = n => { const p = pos[n.id]; if (!p) return ""; const c = TR_COL[n.kind] || "#ffffff", r0 = n.id ? 6 + 6 * n.conf : 13, lab = n.value.length > 24 ? n.value.slice(0, 23) + "…" : n.value;
+    const below = p[1] >= cy; const run = DB_KIND_RUN[n.kind] || "trace";
+    return `<g class="nd" onclick="go('m/${run}');setTimeout(()=>{const i=$('#modQ');if(i){i.value=${esc(JSON.stringify(n.value))};window.modRun()}},80)"><title>${esc(n.kind + " " + n.value + (n.id ? " · " + Math.round(n.conf * 100) + "% via " + n.via : " (start)") + (n.line ? "\n" + n.line : ""))}</title>
+      <circle cx="${p[0]}" cy="${p[1]}" r="${r0 + 7}" fill="${c}" fill-opacity="${n.id ? .06 : .14}"/><circle class="o" cx="${p[0]}" cy="${p[1]}" r="${r0}" fill="#0b0c10" stroke="${c}" stroke-width="${n.ran || !n.id ? 1.6 : 1}" stroke-opacity="${n.id ? .45 + .55 * n.conf : 1}"${n.ran || !n.id ? "" : ' stroke-dasharray="3 2"'}/>
+      <circle cx="${p[0]}" cy="${p[1]}" r="${n.id ? 2.4 : 4}" fill="${c}"/>
+      <text x="${p[0]}" y="${p[1] + (below ? r0 + 16 : -r0 - 14)}" text-anchor="middle">${esc(lab)}</text>
+      ${n.id ? `<text class="cf" x="${p[0]}" y="${p[1] + (below ? r0 + 28 : -r0 - 3)}" text-anchor="middle">${esc(n.kind)} · ${Math.round(n.conf * 100)}%</text>` : ""}</g>`; };
+  const kinds = [...new Set(N.map(n => n.kind))];
+  const strong = N.filter(n => n.id && n.conf >= .6).length;
+  return `<div class="trc"><div class="th"><span class="num">02</span><b>Identity trace</b><span class="grow"></span>
+      <span class="chip5"><b>${N.length - 1}</b> identifiers</span><span class="chip5"><b>${strong}</b> strong</span><span class="chip5"><b>${d.runs}</b> looked up</span><span class="chip5">${Math.round(d.secs || 0)} s</span></div>
+    <svg class="tg" viewBox="0 0 ${W} ${H}">${[1, 2, 3].slice(0, maxD).map(k => `<ellipse cx="${cx}" cy="${cy}" rx="${Math.min(W, H * 2) * (.17 + .15 * (k - 1)) * 1.45}" ry="${Math.min(W, H * 2) * (.17 + .15 * (k - 1)) * .78}" fill="none" stroke="#ffffff" stroke-opacity=".05"/>`).join("")}
+      ${E.map(edge).join("")}${N.slice().sort((a, b) => b.depth - a.depth).map(node).join("")}</svg>
+    <div class="lg">${kinds.map(k => `<span><i style="background:${TR_COL[k] || "#fff"}"></i>${esc(k)}</span>`).join("")}<span><i style="background:#fbbf24"></i>link from your database (dashed)</span><span>dashed ring: found, not followed · click a node to look it up</span></div></div>`;
+}
+{ const _rg = renderGeneric;
+  renderGeneric = function (r) { const h = _rg(r), c = trCard(r); return c ? h.replace('<div class="rx-acts">', c + '<div class="rx-acts">') : h; }; }
+
+// ── a "Trace" button on every result that has an identifier to start from
+const TRACEABLE = new Set(["username", "email", "phone", "domain", "ip", "discord", "roblox", "minecraft", "tiktok", "steam", "multi", "name", "platforms", "activity", "breaches", "url", "hitta", "holehe", "eyes", "pgp", "telegram"]);
+{ const _ra = resActions;
+  resActions = function (r) { const h = _ra(r);
+    if (!TRACEABLE.has(r.type) || /^password:/i.test(r.target || "")) return h;
+    let t = r.target || ""; if (r.type === "url") { try { t = new URL(/^https?:/.test(t) ? t : "https://" + t).hostname; } catch {} }
+    return `<button class="btn sm ghost" title="Follow every identifier this leads to" onclick="go('m/trace');setTimeout(()=>{$('#modQ').value=${esc(JSON.stringify(t))};window.modRun()},80)">${ic("radar")} Trace</button>` + h; }; }
+
+{ const _si = rxSecIcon; rxSecIcon = function (name) { const n = String(name || "").toLowerCase();
+    if (/^identity trace/.test(n)) return "radar"; if (/^identifiers/.test(n)) return "user"; if (/how they connect/.test(n)) return "link"; if (/reconx database/.test(n)) return "server";
+    return _si(name); }; }
 
 </script>
 </body>

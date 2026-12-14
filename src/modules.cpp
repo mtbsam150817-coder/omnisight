@@ -3643,6 +3643,7 @@ const std::vector<Module>& all() {
         {"plate", "Swedish plate", "Plate → vehicle, registers", plate, {"vehicles", "transport"}},
         {"multi", "MultiSearch", "One query → every module that fits", multi, {"universal search", "universal contact", "nicknames", "emails"}},
         {"vin", "VIN decoder", "VIN → make, model, plant, recalls", vin, {"vehicles", "transport"}},
+        {"trace", "Identity trace", "Recursive: identifier → linked identifiers → theirs", trace, {"universal search", "nicknames", "emails"}},
         {"name", "Name search", "Full name → notable people, devs, researchers", name, {"people search", "name"}},
         {"wigle", "WiGLE Wi-Fi", "SSID/BSSID → where seen", wigle, {"wifi", "maps, geolocation"}},
         {"asn", "ASN & BGP", "Network owner, prefixes, peers", asn, {"domain/ip", "ip address"}},

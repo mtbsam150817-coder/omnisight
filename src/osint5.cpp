@@ -4,6 +4,7 @@
 #include "common.hpp"
 #include "modules.hpp"
 #include "pool.hpp"
+#include "vault.hpp"
 
 #include <algorithm>
 #include <future>
@@ -16,9 +17,8 @@
 using namespace ui;
 
 namespace mod {
-namespace {
-
 using http::q;
+namespace m5 {
 
 std::string kind_of(const std::string& t) {
     static const std::regex VIN(R"(^[A-HJ-NPR-Z0-9]{17}$)", std::regex::icase);
@@ -112,10 +112,12 @@ std::string summary_line(const std::string& key, const Result& r) {
     }
     if (key == "sanctions") return hits ? std::to_string(hits) + " possible match" + (hits == 1 ? "" : "es") + " on sanctions or public-office lists: check the details, many people share a name."
                                         : "Not on the sanctions or public-office lists checked.";
-    return std::to_string(hits) + " findings.";
+    if (key == "steam") return hits ? "Steam profile found: " + v({"Name", "Persona name", "Profile"}) + "." : "No Steam profile with this name.";
+    return hits ? std::to_string(hits) + " findings." : "Nothing found.";
 }
 
-}   // namespace
+}   // namespace m5
+using namespace m5;
 
 namespace {
 
@@ -209,6 +211,7 @@ ResultPtr multi(const std::string& in, const Opt& opt) {
         Spinner sp("round 1: running " + std::to_string(names.size()) + " modules at once: " + str::join(names, ", "));
         parts = run_all(t, plan, sub);
     }
+    for (auto& [m, r] : parts) if (!failed(r)) vault::ingest(*r);   // the ReconX Database keeps every lookup
     // round 2, like a recursive lookup engine: every new e-mail or username found above gets its own quick lookups
     auto leads = leads_of(parts, t, 4);
     std::vector<std::pair<Lead, Parts>> round2(leads.size());
@@ -220,6 +223,7 @@ ResultPtr multi(const std::string& in, const Opt& opt) {
                 return run_all(l.value, l.kind == "email" ? std::vector<std::string>{"email"} : std::vector<std::string>{"activity", "roblox"}, sub);
             }));
         for (size_t i = 0; i < leads.size(); i++) round2[i] = {leads[i], fut[i].get()};
+        for (auto& [l, ps] : round2) for (auto& [m, r] : ps) if (!failed(r)) vault::ingest(*r);
     }
     // the written report first, then every module's findings under its own name
     res->section("Report");

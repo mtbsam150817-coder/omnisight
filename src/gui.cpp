@@ -47,6 +47,7 @@
 #include "library.hpp"
 #include "lookup.hpp"
 #include "modules.hpp"
+#include "vault.hpp"
 #include "report.hpp"
 #include "case.hpp"
 #include "recon.hpp"
@@ -340,6 +341,7 @@ bool start_job(const std::string& kind_in, const std::string& target, std::strin
             }
             g_links.insert(g_links.end(), lk.begin(), lk.end());
         }
+        for (auto& r : got) if (r) vault::ingest(*r);   // the ReconX Database keeps everything found
         if (CANCEL && error.empty()) error = "Stopped — showing what was found so far.";
         CANCEL = false;
         std::lock_guard<std::mutex> g(g_jmx);
@@ -1280,6 +1282,9 @@ void handle(SOCKET s) {
         g_links.clear();
         return reply(s, json{{"ok", true}});
     }
+    if (api == "db") return reply(s, json{{"stats", vault::stats()}, {"recent", vault::recent(70)}});
+    if (api == "db-search") return reply(s, vault::search(r.query.count("q") ? r.query["q"] : jstr(in, "q")));
+    if (api == "db-clear" && r.method == "POST") { vault::clear(); return reply(s, json{{"ok", true}}); }
     if (api == "graph") {
         report::Graph gr;
         {

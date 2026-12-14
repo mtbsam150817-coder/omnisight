@@ -5,7 +5,7 @@ chcp 65001 >nul
 cd /d "%~dp0"
 if not exist build mkdir build
 set FLAGS=-std=c++17 -O2 -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_WIN32_WINNT=0x0A00 -Isrc
-for %%f in (common http anim lookup modules tools livemap satview wireview case board ticker extra library bot report update gui main recon osint5) do (
+for %%f in (common http anim lookup modules tools livemap satview wireview case board ticker extra library bot report update gui main recon osint5 trace vault) do (
   echo  compiling %%f.cpp
   g++ %FLAGS% -c src\%%f.cpp -o build\%%f.o || goto :fail
 )

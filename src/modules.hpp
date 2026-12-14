@@ -136,7 +136,8 @@ ResultPtr ship(const std::string&, const Opt&);         // MMSI / IMO, Digitraff
 ResultPtr plate(const std::string&, const Opt&);        // Swedish number plates
 ResultPtr multi(const std::string&, const Opt&);        // MultiSearch: every module that fits, one report
 ResultPtr vin(const std::string&, const Opt&);          // VIN decoder (NHTSA vPIC)
-ResultPtr name(const std::string&, const Opt&);         // full name → Wikidata, GitHub, ORCID, handles
+ResultPtr name(const std::string&, const Opt&);
+ResultPtr trace(const std::string&, const Opt&);        // identity trace: recursive lookups with confidence         // full name → Wikidata, GitHub, ORCID, handles
 ResultPtr wigle(const std::string&, const Opt&);        // WiGLE Wi-Fi locator
 ResultPtr asn(const std::string&, const Opt&);          // ASN & BGP (RIPEstat)
 ResultPtr pgp(const std::string&, const Opt&);          // PGP keyservers
