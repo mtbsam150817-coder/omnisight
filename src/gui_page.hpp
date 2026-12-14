@@ -1842,6 +1842,31 @@ select.rxs-n{position:absolute!important;opacity:0!important;pointer-events:none
 #modTop,#brTop,.center-hero{position:relative;z-index:6}
 .hx-node .nl{max-width:104px;background:#0b0b10cc;padding:1px 7px;border-radius:7px}
 .hx-node:hover{z-index:3}
+
+/* ══ 4.9.8: menus that match the dropdowns ═══════════════════════════ */
+.menu{background:#1c1d24f0!important;border:0!important;border-radius:16px!important;padding:6px!important;min-width:200px;
+  backdrop-filter:blur(26px) saturate(1.7);-webkit-backdrop-filter:blur(26px) saturate(1.7);
+  box-shadow:inset 0 0 0 1px #ffffff1a,inset 0 1px 0 #ffffff1f,0 24px 50px -12px #000d,0 0 0 1px #00000080!important;
+  transform-origin:top left}
+.menu.on{animation:mnin55 .26s cubic-bezier(.32,1.3,.5,1) both!important}
+@keyframes mnin55{from{opacity:0;transform:translate3d(0,-4px,0) scale(.97)}to{opacity:1;transform:none}}
+.menu div{height:36px;padding:0 12px 0 10px!important;border-radius:10px!important;font-size:13.5px;color:#e5e5ea!important;box-shadow:none!important;transition:background-color .12s}
+.menu div svg{color:#a1a1aa;width:16px;height:16px}
+.menu div:hover{background:#ffffff14!important}
+.menu div.on{background:none!important;color:#fff!important;font-weight:600}
+.menu div.on svg{color:#fff}
+.menu div.on::after{content:"";margin-left:auto;width:14px;height:14px;flex:none;background:#0a84ff;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/contain no-repeat}
+@media (prefers-reduced-motion:reduce){.menu.on{animation:none!important}}
+
+/* ══ 4.9.8: the result drawer: a header that stays put and a round close button ══ */
+#drawer>.spread:first-child{position:sticky;top:-24px;z-index:5;margin:-24px -24px 0;padding:18px 20px 14px 24px;
+  background:#0a0d18e6;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid #ffffff0d}
+#drawer>.spread:first-child h3{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#drawer>.spread:first-child .iconbtn{width:30px;height:30px;flex:none;border-radius:50%;border:0;background:#ffffff14;color:#c7c7cc;box-shadow:none}
+#drawer>.spread:first-child .iconbtn:hover{background:#ffffff24;color:#fff}
+#drawer>.spread:first-child .iconbtn svg{width:14px;height:14px;stroke-width:2.4}
 </style>
 </head>
 <body>
@@ -1896,6 +1921,7 @@ const TOKEN = "%%TOKEN%%", VERSION = "%%VERSION%%";
 
 /* ══ icons (stroke, 24×24) ═══════════════════════════════════════════ */
 const P = {
+  close:'<path d="M17 7 7 17M7 7l10 10"/>',
   home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
@@ -2194,7 +2220,7 @@ function moveInd() {
 }
 function navCounts() { const c = $('[data-cnt="cases"]'); if (c) { const n = S.cases?.cases?.length || 0; c.textContent = n; c.style.display = n ? "" : "none"; } }
 function changelog() {
-  modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
+  modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("close")}</button></div>
     <div class="gsteps" style="margin-top:16px">${["A built-in title bar: drag the window from the top, double-click it to maximise, resize from the edges (Windows). Switch it off in Settings.",
       "A new sidebar with sections you can fold, a sliding highlight and a collapse button.",
       "Ctrl K opens a command palette: jump to any module, page or action by typing.",
@@ -2283,7 +2309,7 @@ function hitText(r) {
 }
 function hitTag(r) { const t = hitText(r); return `<span class="tag${/^no|nothing/.test(t) ? "" : " ok"}">${t}</span>`; }
 function showRecent(i) { const r = S.recent.find(x => x.index === i); if (!r) return;
-  drawer(`<div class="spread"><h3 style="font-size:18px">${esc(r.title)}</h3><button class="iconbtn" onclick="closeDrawer()">${ic("x")}</button></div><div style="margin-top:14px">${renderResult(r)}</div>`); }
+  drawer(`<div class="spread"><h3 style="font-size:18px">${esc(r.title)}</h3><button class="iconbtn" onclick="closeDrawer()">${ic("close")}</button></div><div style="margin-top:14px">${renderResult(r)}</div>`); }
 
 /* ══ jobs ════════════════════════════════════════════════════════════ */
 async function run(kind, target, owner, fresh) {
@@ -2830,7 +2856,7 @@ function breachCard(b) {
 }
 function breachInfo(id) {
   const b = S.bMap[id]; if (!b) return;
-  drawer(`<div class="spread"><div class="row">${b.logo ? `<img class="blogo" src="${img(b.logo)}" data-fallback="${esc((b.title || "?")[0])}">` : ""}<div><h3 style="font-size:20px">${esc(b.title || b.name)}</h3><small style="color:var(--faint)">${esc(b.domain || "")}</small></div></div><button class="iconbtn" onclick="closeDrawer()">${ic("x")}</button></div>
+  drawer(`<div class="spread"><div class="row">${b.logo ? `<img class="blogo" src="${img(b.logo)}" data-fallback="${esc((b.title || "?")[0])}">` : ""}<div><h3 style="font-size:20px">${esc(b.title || b.name)}</h3><small style="color:var(--faint)">${esc(b.domain || "")}</small></div></div><button class="iconbtn" onclick="closeDrawer()">${ic("close")}</button></div>
     <div class="three" style="margin-top:18px"><div class="card statbox"><b style="font-size:20px">${short(b.count || 0)}</b><small>accounts</small></div><div class="card statbox"><b style="font-size:20px">${esc(b.date || "—")}</b><small>breached</small></div><div class="card statbox"><b style="font-size:20px">${esc(b.added || "—")}</b><small>added</small></div></div>
     <div class="chips" style="margin-top:14px">${b.verified ? '<span class="tag ok">verified</span>' : '<span class="tag warn">unverified</span>'}${b.sensitive ? '<span class="tag hot">sensitive</span>' : ""}${b.spam ? '<span class="tag">spam list</span>' : ""}${b.industry ? `<span class="tag">${esc(b.industry)}</span>` : ""}<span class="tag cy">${esc(b.source)}</span></div>
     <p style="margin-top:16px;color:#cfd1d8;line-height:1.6">${esc(b.desc || "No description.")}</p>
@@ -2998,7 +3024,7 @@ async function caseDel() { if (!confirm("Delete this case? It moves to the cases
 async function caseNote() { const t = $("#noteIn").value.trim(); if (!t) return; await api("case/note", {slug: CASE.slug, text: t}); route(); }
 async function caseNoteDel(i) { await api("case/note-delete", {slug: CASE.slug, index: i}); route(); }
 async function caseResDel(i) { await api("case/result-delete", {slug: CASE.slug, index: i}); route(); }
-function caseEv(i) { const r = CASE.results[i]; r.index = -1; drawer(`<div class="spread"><h3 style="font-size:18px">${esc(r.title)}</h3><button class="iconbtn" onclick="closeDrawer()">${ic("x")}</button></div><div style="margin-top:14px">${renderResult(r)}</div>`); hydrate($("#drawer")); $$("#drawer .res-actions").forEach(e => e.remove()); }
+function caseEv(i) { const r = CASE.results[i]; r.index = -1; drawer(`<div class="spread"><h3 style="font-size:18px">${esc(r.title)}</h3><button class="iconbtn" onclick="closeDrawer()">${ic("close")}</button></div><div style="margin-top:14px">${renderResult(r)}</div>`); hydrate($("#drawer")); $$("#drawer .res-actions").forEach(e => e.remove()); }
 
 /* ══ GRAPH (Maltego-style link graph) ════════════════════════════════ */
 const GCOL = {username:"#e4e4ea",email:"#ffffff",domain:"#ffffff",ip:"#ffffff",url:"#ffffff",phone:"#34d399",profile:"#e4e4ea",person:"#fbbf24",name:"#fbbf24",image:"#e4e4ea",crypto:"#facc15",org:"#e4e4ea",place:"#4ade80",discord:"#7d87ff",minecraft:"#5fd068",server:"#e8b64c"};
@@ -3033,7 +3059,7 @@ function graph(cv, g) {
   cv.onwheel = e => { e.preventDefault(); const f = e.deltaY < 0 ? 1.12 : 1 / 1.12; cam.k = Math.max(.2, Math.min(4, cam.k * f)); };
   cv.ondblclick = e => { const n = hit(e.offsetX, e.offsetY); if (n && n.url) openUrl(n.url); };
   function info(n) { const el = $("#ginfo"); el.classList.add("on"); const links = edges.filter(e => e.a === n || e.b === n);
-    el.innerHTML = `<div class="spread"><span class="tag" style="color:${GCOL[n.type] || "#94a3b8"}">${esc(n.type)}</span><button class="iconbtn" style="width:28px;height:28px" onclick="$('#ginfo').classList.remove('on')">${ic("x")}</button></div>
+    el.innerHTML = `<div class="spread"><span class="tag" style="color:${GCOL[n.type] || "#94a3b8"}">${esc(n.type)}</span><button class="iconbtn" style="width:28px;height:28px" onclick="$('#ginfo').classList.remove('on')">${ic("close")}</button></div>
       <b style="display:block;margin-top:10px;word-break:break-word">${esc(n.label)}</b><small style="color:var(--faint)">${links.length} links</small>
       ${n.url ? `<div style="margin-top:10px"><button class="btn sm" onclick="openUrl('${esc(n.url)}')">${ic("ext")} Open</button></div>` : ""}
       <div style="margin-top:10px;max-height:200px;overflow:auto">${links.slice(0, 30).map(e => `<div style="font-size:12px;color:var(--dim);padding:3px 0">${esc(e.label || "linked")} → ${esc((e.a === n ? e.b : e.a).label)}</div>`).join("")}</div>`; }
@@ -3153,7 +3179,7 @@ function keyGuide(id, tab) {
   tab = tab || (k[7] ? "video" : "walk");
   const set = S.settings?.[id + "_set"];
   modal(`<div class="modal-in"><div class="spread"><div class="row">${ic(k[2])}<div><h3 style="font-size:19px">How to get your ${esc(k[1])}</h3><div class="sub" style="margin:2px 0 0;font-size:12.5px">${esc(k[4])} · <span class="kst ${set ? "ok" : "no"}" style="margin:0">${set ? "● Set" : "Not set"}</span></div></div></div>
-      <button class="iconbtn" onclick="wtStop();closeModal()">${ic("x")}</button></div>
+      <button class="iconbtn" onclick="wtStop();closeModal()">${ic("close")}</button></div>
     <div class="gtabs"><button class="${tab === "walk" ? "on" : ""}" onclick="keyGuide('${id}','walk')">${ic("wand")} Walkthrough</button><button class="${tab === "video" ? "on" : ""}" onclick="keyGuide('${id}','video')">${ic("play")} Video tutorial</button></div>
     ${tab === "video" ? `<div class="vid"><iframe src="https://www.youtube-nocookie.com/embed/${KEY_VIDEO}?rel=0&modestbranding=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="ReconX API key tutorial"></iframe></div>
       <div class="gnote">${ic("play")}<span>${k[7] ? "This video shows this key step by step, together with Shodan, Censys, HIBP, Mapillary and SerpApi." : "The video covers Shodan, Censys, HIBP, Mapillary and SerpApi. For the " + esc(k[1]) + ", the animated Walkthrough tab shows every step."}
@@ -3500,8 +3526,11 @@ function clockTick() {
 }
 
 function changelog() {
-  modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("x")}</button></div>
+  modal(`<div class="spread"><h3 style="font-size:20px">What's new in ReconX ${esc(VERSION)}</h3><button class="iconbtn" onclick="closeModal()">${ic("close")}</button></div>
     <div class="gsteps" style="margin-top:16px">${[
+      "The Breaches search-type menu (and the other small pop-up menus) now match the new dropdowns, with a check by the chosen one.",
+      "Close buttons show a proper ✕ again instead of the X (Twitter) logo.",
+      "The result panel has a header that stays at the top while you scroll and a round close button; Escape closes it too.",
       "The investigation canvas is tidier: only as many leads as fit, evenly spaced on one ring, without the repeated ACCOUNT tags.",
       "The top-bar clock shows Swedish time in 24-hour format.",
       "Fixes: the breadcrumb no longer repeats \"ReconX\", the status panel's text stays inside its tiles, the profile header has one status dot, the platform list closes when a search starts so the progress bar never covers it, and the light that followed the cursor over cards is gone.",
@@ -3582,7 +3611,7 @@ function geOpen(target) {
       <div class="ge-top"><div class="ge-brand"><div class="eye"></div><div><b>GOD'S EYE VIEW</b><small id="geClock"></small></div></div>
         <div class="ge-search">${ic("search")}<input id="geQ" placeholder="Fly to a place, callsign, aircraft hex or satellite…" onkeydown="if(event.key==='Enter')geFind(this.value)"></div>
         <div class="ge-layers" id="geLayers"></div>
-        <button class="ge-x" title="Exit full screen (Esc)" onclick="geClose()">${ic("x")}</button></div>
+        <button class="ge-x" title="Exit full screen (Esc)" onclick="geClose()">${ic("close")}</button></div>
       <div class="ge-info" id="geInfo"></div>
       <div class="ge-zoom"><button onclick="geZoomBy(1)">+</button><button onclick="geZoomBy(-1)">−</button></div>
       <div class="ge-foot" id="geFoot"></div><div class="ge-tip" id="geTip"></div>
@@ -3919,7 +3948,7 @@ function geViewOpen() {
     v.innerHTML = `<img id="geViewImg" alt=""><div class="gv-top"><div><small id="geViewSrc"></small><b id="geViewName"></b></div>
       <span class="gv-live"><i></i>LIVE · <span id="geViewAge"></span></span>
       <button onclick="geViewStep(-1)" title="Previous nearby camera (←)">‹</button><button onclick="geViewStep(1)" title="Next nearby camera (→)">›</button>
-      <button onclick="geViewClose()" title="Back to the map (Esc)">${ic("x")}</button></div>
+      <button onclick="geViewClose()" title="Back to the map (Esc)">${ic("close")}</button></div>
       <div class="gv-foot">← → nearby cameras · Esc back to the map</div>`;
     $("#ge").appendChild(v); }
   v.classList.add("on"); geViewShow(h.o);
@@ -5013,6 +5042,8 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") document.que
 document.addEventListener("pointerdown", e => { if (e.target.closest && e.target.closest("#rxSc,#rxCc,#dyn")) document.querySelectorAll(".pfmenu.on").forEach(m => m.classList.remove("on")); }, true);
 { const _run = run; run = function () { document.querySelectorAll(".pfmenu.on,.menu.on").forEach(m => m.classList.remove("on")); return _run.apply(this, arguments); }; }
 
+
+document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#drawer")?.classList.contains("on") && !document.querySelector(".modal-bg.on,.rxs-m.on")) closeDrawer(); });
 </script>
 </body>
 </html>
