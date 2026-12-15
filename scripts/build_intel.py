@@ -73,6 +73,20 @@ CREATE TABLE website(domain TEXT, qid INTEGER, PRIMARY KEY(domain, qid)) WITHOUT
 CREATE TABLE kev(cve TEXT PRIMARY KEY, vendor TEXT, product TEXT, name TEXT, added TEXT, due TEXT,
   ransomware TEXT, about TEXT, cwes TEXT) WITHOUT ROWID;
 CREATE TABLE epss(cve TEXT PRIMARY KEY, score REAL, pct REAL) WITHOUT ROWID;
+-- every CVE (NVD): score, weakness, affected products, exploit references
+CREATE TABLE cve(id TEXT PRIMARY KEY, pub TEXT, mod TEXT, status TEXT, score REAL, sev TEXT, vec TEXT, ver TEXT,
+  cwes TEXT, products TEXT, nref INTEGER, exploits TEXT, about TEXT) WITHOUT ROWID;
+CREATE TABLE cve_prod(prod TEXT, cve TEXT, PRIMARY KEY(prod, cve)) WITHOUT ROWID;
+CREATE TABLE cwe(id INTEGER PRIMARY KEY, name TEXT, abstraction TEXT, about TEXT, likelihood TEXT, consequences TEXT);
+CREATE TABLE capec(id INTEGER PRIMARY KEY, name TEXT, severity TEXT, likelihood TEXT, about TEXT, cwes TEXT);
+-- IPs seen on many public blocklists (IPsum): lists = how many lists name it
+CREATE TABLE badip(ip INTEGER PRIMARY KEY, lists INTEGER) WITHOUT ROWID;
+-- postal codes (GeoNames)
+CREATE TABLE postal(code TEXT, cc TEXT, place TEXT, admin1 TEXT, admin2 TEXT, lat REAL, lon REAL, PRIMARY KEY(code, cc, place)) WITHOUT ROWID;
+CREATE TABLE admin1(code TEXT PRIMARY KEY, name TEXT) WITHOUT ROWID;
+-- airlines by ICAO code / callsign and aircraft types (OpenFlights)
+CREATE TABLE airline(icao TEXT, iata TEXT, name TEXT, callsign TEXT, country TEXT, active INTEGER);
+CREATE TABLE actype(icao TEXT, iata TEXT, name TEXT);
 
 -- Hardware, ports ------------------------------------------------------
 CREATE TABLE oui(prefix TEXT PRIMARY KEY, registry TEXT, org TEXT, address TEXT) WITHOUT ROWID;
@@ -560,17 +574,18 @@ if has("countryInfo.txt"):
     db.executemany("INSERT INTO country VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", rows)
     fts((r[2], f"country {r[0]} {r[1]} capital {r[3]} {r[7]} +{r[9]}", "country", r[0]) for r in rows)
     nco = len(rows)
-if has("cities15000.zip"):
-    z = zipfile.ZipFile(p("cities15000.zip"))
+CITYFILE = "cities1000" if has("cities1000.zip") else "cities15000"
+if has(CITYFILE + ".zip"):
+    z = zipfile.ZipFile(p(CITYFILE + ".zip"))
     rows = []
-    with z.open("cities15000.txt") as fh:
+    with z.open(CITYFILE + ".txt") as fh:
         for line in io.TextIOWrapper(fh, encoding="utf-8"):
             f = line.rstrip("\n").split("\t")
             rows.append((int(f[0]), f[1], f[2], float(f[4]), float(f[5]), f[8], f[10], int(f[14] or 0), f[17]))
     db.executemany("INSERT INTO city VALUES(?,?,?,?,?,?,?,?,?)", rows)
     fts((r[1], f"city {r[2]} {r[5]} {r[8]}", "city", str(r[0])) for r in rows)
-    source("geonames", "GeoNames", f"{len(rows):,} cities (15 000+ people) and {nco} countries",
-           "CC BY 4.0", "https://www.geonames.org", len(rows) + nco, mtime("cities15000.zip"))
+    source("geonames", "GeoNames", f"{len(rows):,} cities and towns ({'1 000' if CITYFILE == 'cities1000' else '15 000'}+ people) and {nco} countries",
+           "CC BY 4.0", "https://www.geonames.org", len(rows) + nco, mtime(CITYFILE + ".zip"))
 if has("airports.csv"):
     rows = []
     for r in csv.DictReader(open(p("airports.csv"), encoding="utf-8")):
@@ -793,6 +808,148 @@ if has("wmn.json"):
     source("wmn", "WhatsMyName", "Websites where a username can be checked, with detection rules",
            "CC BY-SA 4.0", "https://github.com/WebBreacher/WhatsMyName", len(rows), mtime("wmn.json"))
 
+
+# ---------------------------------------------------------------- NVD: every CVE
+if os.path.isdir(p("nvd")):
+    import glob
+    n = 0
+    prod_rows = []
+    for fn in sorted(glob.glob(p("nvd", "page-*.jsonl.gz"))):
+        rows = []
+        for line in gzip.open(fn, "rt", encoding="utf-8"):
+            v = json.loads(line)
+            if v.get("st") == "Rejected":
+                continue
+            rows.append((v["id"], v["pub"], v["mod"], v["st"], v["s"], v["sev"], "", v["ver"], ",".join(v["cwe"]),
+                         " ".join(v["p"]), v["nref"], " ".join(v["exp"]), v["d"][:300]))
+            for pr in v["p"][:8]:
+                prod_rows.append((pr.lower(), v["id"]))
+        db.executemany("INSERT OR REPLACE INTO cve VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        n += len(rows)
+    db.executemany("INSERT OR IGNORE INTO cve_prod VALUES(?,?)", prod_rows)
+    source("nvd", "NIST National Vulnerability Database", f"Every published CVE: severity, weakness, affected products, exploit links ({len(prod_rows):,} product links)",
+           "Public domain (US Gov)", "https://nvd.nist.gov", n, mtime("nvd"))
+for zname, kind in (("cwe.zip", "cwe"), ("capec.zip", "capec")):
+    if not has(zname):
+        continue
+    z = zipfile.ZipFile(p(zname))
+    rd = csv.reader(io.TextIOWrapper(z.open(z.namelist()[0]), encoding="utf-8"))
+    hdr = [h.lstrip("'") for h in next(rd)]
+    rows = []
+    for r in rd:
+        d = dict(zip(hdr, r))
+        if kind == "cwe":
+            cons = sorted({m.group(1).strip() for m in re.finditer(r"IMPACT:([^:]+?):", d.get("Common Consequences", ""))})
+            rows.append((int(d["CWE-ID"]), d["Name"], d["Weakness Abstraction"], d["Description"][:700], d.get("Likelihood of Exploit", ""), ", ".join(cons)[:300]))
+        else:
+            cw = ",".join(sorted({"CWE-" + x for x in re.findall(r"::(\d+)", d.get("Related Weaknesses", ""))}))
+            rows.append((int(d["ID"]), d["Name"], d.get("Typical Severity", ""), d.get("Likelihood Of Attack", ""), d["Description"][:700], cw))
+    if kind == "cwe":
+        db.executemany("INSERT OR REPLACE INTO cwe VALUES(?,?,?,?,?,?)", rows)
+        fts((f"CWE-{r[0]} {r[1]}", f"weakness {r[2]} {r[5]}", "cwe", str(r[0])) for r in rows)
+        source("cwe", "MITRE CWE", "Software and hardware weakness types (what kind of bug a CVE is)",
+               "Free to use (MITRE CWE terms)", "https://cwe.mitre.org", len(rows), mtime(zname))
+    else:
+        db.executemany("INSERT OR REPLACE INTO capec VALUES(?,?,?,?,?,?)", rows)
+        fts((f"CAPEC-{r[0]} {r[1]}", f"attack pattern {r[2]} {r[5]}", "capec", str(r[0])) for r in rows)
+        source("capec", "MITRE CAPEC", "Attack patterns: how weaknesses get attacked",
+               "Free to use (MITRE CAPEC terms)", "https://capec.mitre.org", len(rows), mtime(zname))
+
+# ---------------------------------------------------------------- IPsum + bogons
+if has("ipsum.txt"):
+    rows = []
+    for line in open(p("ipsum.txt")):
+        if line.startswith("#") or not line.strip():
+            continue
+        ip, c = line.split()
+        try:
+            rows.append((int(ipaddress.IPv4Address(ip)), int(c)))
+        except ValueError:
+            pass
+    db.executemany("INSERT OR REPLACE INTO badip VALUES(?,?)", rows)
+    source("ipsum", "IPsum", "IP addresses named on public blocklists (attackers, scanners, spam), with how many lists name each",
+           "Public domain (Unlicense)", "https://github.com/stamparm/ipsum", len(rows), mtime("ipsum.txt"))
+if has("bogons.txt"):
+    rows = []
+    for line in open(p("bogons.txt")):
+        if line[:1].isdigit():
+            try:
+                v, a, b = net_rows(line.strip())
+            except ValueError:
+                continue
+            rows.append((a, b, "bogon", "Not allocated", "unallocated or reserved space: should never appear on the internet", line.strip()))
+    db.executemany("INSERT INTO net4 VALUES(?,?,?,?,?,?)", rows)
+    nb = len(rows)
+    source("bogons", "Team Cymru full bogons", "Address space no one should be using on the internet",
+           "Free to use (Team Cymru)", "https://www.team-cymru.com/bogon-reference", nb, mtime("bogons.txt"))
+
+# ---------------------------------------------------------------- postal codes
+if has("admin1.txt"):
+    rows = []
+    for line in open(p("admin1.txt"), encoding="utf-8"):
+        f = line.rstrip("\n").split("\t")
+        if len(f) >= 2:
+            rows.append((f[0], f[1]))
+    db.executemany("INSERT OR REPLACE INTO admin1 VALUES(?,?)", rows)
+if has("postal.zip"):
+    z = zipfile.ZipFile(p("postal.zip"))
+    rows = []
+    with z.open("allCountries.txt") as fh:
+        for line in io.TextIOWrapper(fh, encoding="utf-8"):
+            f = line.rstrip("\n").split("\t")
+            if len(f) < 11:
+                continue
+            try:
+                la, lo = round(float(f[9]), 4), round(float(f[10]), 4)
+            except ValueError:
+                la = lo = None
+            rows.append((f[1], f[0], f[2], f[3], f[5] if f[5] != f[2] else "", la, lo))
+    db.executemany("INSERT OR IGNORE INTO postal VALUES(?,?,?,?,?,?,?)", rows)
+    source("postal", "GeoNames postal codes", f"Postal codes in {len({r[1] for r in rows})} countries with place and position",
+           "CC BY 4.0", "https://download.geonames.org/export/zip/", db.execute("SELECT COUNT(*) FROM postal").fetchone()[0], mtime("postal.zip"))
+
+# ---------------------------------------------------------------- airlines + aircraft types
+def dat(fn):
+    return csv.reader(open(p(fn), encoding="utf-8", errors="replace"))
+if has("airlines.dat"):
+    rows = []
+    for f in dat("airlines.dat"):
+        if len(f) < 8 or f[0] in ("-1", "1"):
+            continue
+        cl = lambda x: "" if x in ("\\N", "-", "N/A") else x
+        rows.append((cl(f[4]), cl(f[3]), f[1], cl(f[5]), cl(f[6]), 1 if f[7] == "Y" else 0))
+    db.executemany("INSERT INTO airline VALUES(?,?,?,?,?,?)", rows)
+    fts((r[2], f"airline {r[0]} {r[1]} callsign {r[3]} {r[4]}", "airline", r[0] or r[1] or r[2]) for r in rows if r[0] or r[1])
+    na = len(rows)
+    if has("planes.dat"):
+        rows = [(cl(f[2]), cl(f[1]), f[0]) for f in dat("planes.dat") if len(f) >= 3]
+        db.executemany("INSERT INTO actype VALUES(?,?,?)", rows)
+        na += len(rows)
+    source("openflights", "OpenFlights", "Airlines (ICAO code, callsign, country) and aircraft types",
+           "ODbL 1.0", "https://openflights.org/data", na, mtime("airlines.dat"))
+
+# ---------------------------------------------------------------- Maigret + Sherlock username sites
+for fn, sid, nm, lic, url in (("maigret.json", "maigret", "Maigret", "MIT", "https://github.com/soxoj/maigret"),
+                               ("sherlock.json", "sherlock", "Sherlock", "MIT", "https://github.com/sherlock-project/sherlock")):
+    if not has(fn):
+        continue
+    d = json.load(open(p(fn), encoding="utf-8"))
+    sites = d.get("sites", d) if fn == "maigret.json" else d
+    rows = []
+    for name, e in sites.items():
+        if not isinstance(e, dict) or e.get("disabled") or "url" not in e or e.get("type", "username") != "username":
+            continue
+        u = e["url"].replace("{}", "{username}").replace("{urlMain}", e.get("urlMain", "").rstrip("/")).replace("{urlSubpath}", e.get("urlSubpath", ""))
+        cat = ",".join(e.get("tags", [])) if fn == "maigret.json" else ("nsfw" if e.get("isNSFW") else "")
+        spec = {k: e[k] for k in ("checkType", "errorType", "presenseStrs", "absenceStrs", "errorMsg", "errorCode", "urlProbe", "alexaRank", "regexCheck") if k in e}
+        rows.append((name, cat, u, (e.get("urlProbe") or u).replace("{}", "{username}"), json.dumps(dict(spec, src=sid), separators=(",", ":"), ensure_ascii=False)))
+    have = {r[0].lower() for r in db.execute("SELECT name FROM site")}
+    rows = [r for r in rows if r[0].lower() not in have]
+    db.executemany("INSERT OR IGNORE INTO site VALUES(?,?,?,?,?)", rows)
+    added = len(rows)
+    fts((r[0], f"site {r[1]} {r[2]}", "site", r[0]) for r in rows)
+    source(sid, nm, "More websites where a username can be checked, with detection rules", lic, url, added, mtime(fn))
+
 # ---------------------------------------------------------------- indexes, meta
 print("Indexing …", flush=True)
 db.executescript("""
@@ -807,6 +964,10 @@ CREATE INDEX city_ascii ON city(ascii COLLATE NOCASE);
 CREATE INDEX airport_iata ON airport(iata); CREATE INDEX airport_icao ON airport(icao);
 CREATE INDEX actor_uses_a ON actor_uses(actor); CREATE INDEX actor_uses_t ON actor_uses(tool);
 CREATE INDEX account_q ON account(qid);
+CREATE INDEX cve_pub ON cve(pub); CREATE INDEX cve_score ON cve(score);
+CREATE INDEX badip_l ON badip(lists);
+CREATE INDEX airline_icao ON airline(icao); CREATE INDEX airline_cs ON airline(callsign COLLATE NOCASE);
+CREATE INDEX actype_icao ON actype(icao);
 INSERT INTO fts(fts) VALUES('optimize');
 """)
 db.executemany("INSERT INTO sources VALUES(?,?,?,?,?,?,?,?)", SOURCES)

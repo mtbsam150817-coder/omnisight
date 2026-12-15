@@ -2605,7 +2605,19 @@ ResultPtr cve(const std::string& in, const Opt&) {
     banner("CVE lookup", id, "MITRE CVE record \xc2\xb7 EPSS exploit odds \xc2\xb7 CISA known-exploited list");
     int y = 0; long n = 0;
     if (sscanf(id.c_str(), "CVE-%d-%ld", &y, &n) != 2 || y < 1999 || n <= 0) {
-        res->note("Give a CVE ID like CVE-2021-44228.", BAD);
+        // 5.8: a product name instead of an ID: every known vulnerability in it, from the offline NVD catalogue
+        std::string prod = str::trim(unquote(in));
+        bool word = prod.size() >= 2 && prod.size() <= 60 && std::any_of(prod.begin(), prod.end(), [](char c) { return isalpha((unsigned char)c); });
+        if (!word) { res->note("Give a CVE ID like CVE-2021-44228, or a product like nginx, fortios or exchange server.", BAD); return res; }
+        res = std::make_shared<Result>("cve", prod);
+        res->section("Product");
+        res->kv("Product", prod, ACCENT);
+        res->note("Vulnerabilities come from the offline CVE catalogue in the Intel database (NIST NVD), exploited ones first. "
+                  "Give a CVE ID for the full record with live exploit odds.", DIM);
+        res->pivots({{"NVD search", "https://nvd.nist.gov/vuln/search/results?query=" + http::q(prod)},
+                     {"CISA known-exploited list", "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=" + http::q(prod)},
+                     {"Exploit-DB", "https://www.exploit-db.com/search?q=" + http::q(prod)},
+                     {"\xe2\x86\x92 Intel database", "omnisight://intel/" + http::q(prod)}});
         return res;
     }
     json J, E, K;

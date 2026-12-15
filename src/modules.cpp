@@ -1602,7 +1602,7 @@ ResultPtr email(const std::string& in, const Opt&) {
         auto f1 = std::async(std::launch::async, [&] { return http::dns(dom, "MX"); });
         auto f2 = std::async(std::launch::async, [&] { return http::dns(dom, "TXT"); });
         auto f3 = std::async(std::launch::async, [&] { return http::dns("_dmarc." + dom, "TXT"); });
-        auto f4 = std::async(std::launch::async, [&] { return http::get("https://en.gravatar.com/" + md5 + ".json", 8); });
+        auto f4 = std::async(std::launch::async, [&] { return http::get("https://api.gravatar.com/v3/profiles/" + hashing::sha256(addr), 8); });
         auto f5 = std::async(std::launch::async, [&] { return tables::FREE_MAIL.count(dom) ? json() : rdap_domain(dom); });
         mx = f1.get(); txt = f2.get(); dmarc = f3.get(); grav = f4.get(); rd = f5.get();
     }
@@ -1634,18 +1634,22 @@ ResultPtr email(const std::string& in, const Opt&) {
 
     res->section("Linked accounts");
     json gj = grav.status == 200 ? grav.js() : json();
-    if (gj.is_object() && gj.contains("entry") && gj["entry"].is_array() && !gj["entry"].empty()) {
-        auto& e = gj["entry"][0];
-        res->kv("Gravatar", "profile found", OK, "https://gravatar.com/" + md5, true);
-        res->kv("Display name", e.value("displayName", ""));
-        res->kv("Location", e.value("currentLocation", ""));
-        res->kv("About", trunc(e.value("aboutMe", ""), 80));
-        if (e.contains("accounts") && e["accounts"].is_array()) {
+    if (gj.is_object() && gj.contains("profile_url")) {   // Gravatar v3: what the owner chose to make public
+        auto gs = [&](const char* k) { return gj.contains(k) && gj[k].is_string() ? gj[k].get<std::string>() : std::string(); };
+        res->kv("Gravatar", gs("display_name").empty() ? "profile found" : gs("display_name"), OK, gs("profile_url"), true);
+        res->kv("Location", gs("location"));
+        res->kv("Job", str::trim(gs("job_title") + (gs("company").empty() ? "" : " at " + gs("company"))));
+        res->kv("Pronouns", gs("pronouns"));
+        res->kv("About", trunc(gs("description"), 160));
+        if (gj.contains("verified_accounts") && gj["verified_accounts"].is_array()) {
             int n = 0;
-            for (auto& a : e["accounts"]) if (n++ < 10) res->kv(a.value("shortname", "account"), a.value("url", ""), OK, a.value("url", ""), true);
+            for (auto& a : gj["verified_accounts"])
+                if (a.is_object() && !a.value("is_hidden", false) && n++ < 12) res->kv("Verified " + a.value("service_label", "account"), a.value("url", ""), OK, a.value("url", ""), true);
         }
-        std::string th = e.value("thumbnailUrl", "");
-        if (!th.empty()) res->kv("Avatar", th, TEXT, th);
+        std::string th = gs("avatar_url");
+        if (!th.empty()) { res->kv("Avatar", th, TEXT, th + "?s=400"); if (res->avatar.empty()) { std::string av = http::get(th + "?s=400", 8, 2'000'000).body; if (!av.empty()) { res->avatar = av; res->avatar_from = "Gravatar"; } } }
+        std::string slug = str::host_of(gs("profile_url")) == "gravatar.com" ? gs("profile_url").substr(gs("profile_url").rfind('/') + 1) : "";
+        if (!slug.empty()) res->kv("Gravatar username", slug, ACCENT, "omnisight://platforms/" + http::q("gravatar:" + slug), true);
     } else
         res->note("No public Gravatar profile.");
 
@@ -1989,6 +1993,23 @@ ResultPtr domain(const std::string& in, const Opt&) {
         res->kv("Server", r.header("server"));
         auto tech = fingerprint(r.headers, r.body);
         res->kv("Technologies", tech.empty() ? "none detected" : str::join(tech, ", "), ACCENT);
+        {   // 5.8: what is publicly known to be broken in that software (offline CVE catalogue)
+            std::vector<std::string> sw = tech;
+            if (!r.header("server").empty()) sw.push_back(r.header("server"));
+            if (!r.header("x-powered-by").empty()) sw.push_back(r.header("x-powered-by"));
+            std::set<std::string> done;
+            for (auto& t : sw) {
+                json v = intel::vuln_brief(t);
+                if (v.empty() || !done.insert(v.value("cpe", "")).second) continue;
+                long long tot = v.value("total", 0LL), cr = v.value("critical", 0LL), ex = v.value("exploited", 0LL);
+                std::string prod = v.value("cpe", "");
+                prod = prod.substr(prod.find(':') + 1);
+                res->kv("  Known CVEs in " + t, str::fmt_int(tot) + " published" + (cr ? " \xc2\xb7 " + str::fmt_int(cr) + " critical" : "") +
+                        (ex ? " \xc2\xb7 " + str::fmt_int(ex) + " exploited in the wild" : "") + " \xc2\xb7 newest " + v.value("newest", ""),
+                        ex ? WARN : TEXT, "omnisight://cve/" + http::q(str::replace_all(prod, "_", " ")), ex > 0);
+            }
+            if (!done.empty()) res->note("CVE counts are for the product in general: the version this site runs may already be patched.", DIM);
+        }
 
         // v5: security headers, graded like securityheaders.com (only for a real page, not an error)
         if (r.status < 400) {

@@ -125,4 +125,18 @@ for k in range(0, len(q), 2500):
         ' } SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul". } }')
 PY
 ls "$D"/wdw/s*.rq "$D"/wdw/w*.rq | xargs -P 2 -I{} bash -c 'f={}; for t in 1 2 3 4; do c=$(curl -sS -m 175 -A "ReconX-OSINT (desktop research app)" -H "Accept: text/tab-separated-values" --data-urlencode "query@$f" -o "${f%.rq}.tsv" -w "%{http_code}" https://query.wikidata.org/sparql); [ "$c" = 200 ] && break; sleep $((t*20)); done'
+# 5.8: every CVE, weakness and attack-pattern catalogues, blocklisted IPs, bogons, postal codes, airlines, username sites
+get ipsum.txt https://raw.githubusercontent.com/stamparm/ipsum/master/ipsum.txt
+get bogons.txt https://www.team-cymru.org/Services/Bogons/fullbogons-ipv4.txt
+get cwe.zip https://cwe.mitre.org/data/csv/1000.csv.zip
+get capec.zip https://capec.mitre.org/data/csv/1000.csv.zip
+get cities1000.zip https://download.geonames.org/export/dump/cities1000.zip
+get postal.zip https://download.geonames.org/export/zip/allCountries.zip
+get admin1.txt https://download.geonames.org/export/dump/admin1CodesASCII.txt
+get airlines.dat https://raw.githubusercontent.com/jpatokal/openflights/master/data/airlines.dat
+get planes.dat https://raw.githubusercontent.com/jpatokal/openflights/master/data/planes.dat
+get maigret.json https://raw.githubusercontent.com/soxoj/maigret/main/maigret/resources/data.json
+get sherlock.json https://raw.githubusercontent.com/sherlock-project/sherlock/master/sherlock_project/resources/data.json
+# NVD: ~450 000 CVEs in pages of 2 000, slimmed to what ReconX shows (about 25 minutes: NVD allows 5 requests per 30 s)
+python3 -I "$(dirname "$0")/nvd_fetch.py" "$D/nvd"
 echo "done: now run  python3 -I scripts/build_intel.py $D data/reconx-intel.db"

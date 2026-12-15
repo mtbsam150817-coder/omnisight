@@ -207,6 +207,7 @@ int ip_facts(Result& r, const std::string& addr, bool full) {
         while (q.step()) {
             if (!seen.insert(q.s(0) + q.s(1) + q.s(2)).second) continue;
             if (q.s(0) == "drop") { r.kv("Spamhaus DROP", q.s(2) + " · " + q.s(3), BAD, "https://www.spamhaus.org/drop/", true); flagged = true; }
+            else if (q.s(0) == "bogon") { r.kv("Bogon", q.s(2) + " · " + q.s(3), BAD, "https://www.team-cymru.com/bogon-reference", true); flagged = true; }
             else r.kv("Cloud / hosting", q.s(1) + " · " + q.s(2) + " (" + q.s(3) + ")", WARN, "", true);
             n++;
         }
@@ -229,7 +230,17 @@ int ip_facts(Result& r, const std::string& addr, bool full) {
             flagged = true; n++;
         }
     }
-    if (full && !flagged) { r.kv("Threat lists", "not on the Tor, botnet C2 or Spamhaus DROP lists", OK); n++; }
+    if (is4) {
+        auto q = db.prep("SELECT lists FROM badip WHERE ip=?");
+        q.bind(1, (long long)x);
+        if (q.step()) {
+            long long l = q.i(0);
+            r.kv("Blocklists", "named on " + std::to_string(l) + " public blocklist" + (l == 1 ? "" : "s") + " (attacks, scanning, spam, abuse)",
+                 l >= 3 ? BAD : WARN, "https://github.com/stamparm/ipsum", true);
+            flagged = true; n++;
+        }
+    }
+    if (full && !flagged) { r.kv("Threat lists", "not on the Tor, botnet C2, Spamhaus DROP or public blocklists", OK); n++; }
     return n;
 }
 
@@ -467,6 +478,47 @@ int username_facts(Result& r, const std::string& handle, const std::string& plat
 int cve_facts(Result& r, const std::string& cve, bool full) {
     int n = 0;
     std::string c = str::upper(str::trim(cve));
+    {
+        auto v = db.prep("SELECT pub, mod, status, score, sev, vec, ver, cwes, products, nref, exploits, about FROM cve WHERE id=?");
+        v.bind(1, c);
+        if (v.step()) {
+            std::string nvd = "https://nvd.nist.gov/vuln/detail/" + c;
+            if (!v.s(11).empty()) { r.kv("What it is", clip(v.s(11), full ? 600 : 320), TEXT, nvd); n++; }
+            if (!v.s(3).empty()) {
+                double sc = v.d(3);
+                char b[96];
+                snprintf(b, sizeof b, "%.1f", sc);
+                r.kv("Severity", std::string(b) + " " + v.s(4) + " (CVSS " + v.s(6) + ")", sc >= 9 ? BAD : sc >= 7 ? WARN : TEXT, nvd, sc >= 7);
+                n++;
+            } else { r.kv("Severity", "not scored yet by NVD (" + v.s(2) + ")", DIM); n++; }
+            r.kv("Published", v.s(0) + (v.s(1) != v.s(0) && !v.s(1).empty() ? " · last changed " + v.s(1) : "")); n++;
+            for (auto& w : str::split(v.s(7), ',')) {
+                if (w.size() < 5) continue;
+                auto q = db.prep("SELECT name FROM cwe WHERE id=?");
+                q.bind(1, std::atoll(w.c_str() + 4));
+                std::string nm = q.step() ? q.s(0) : "";
+                r.kv("Weakness", w + (nm.empty() ? "" : " · " + nm), TEXT, "omnisight://intel/" + http::q("cwe:" + w.substr(4)));
+                n++;
+            }
+            std::vector<std::string> prods;
+            for (auto& pr : str::split(v.s(8), ' ')) {
+                if (pr.empty()) continue;
+                std::string x = str::replace_all(pr, "_", " ");
+                size_t cc = x.find(':');
+                if (cc != std::string::npos) x = (x.substr(0, cc) == x.substr(cc + 1) ? x.substr(cc + 1) : x.substr(0, cc) + " " + x.substr(cc + 1));
+                prods.push_back(x);
+                if (prods.size() >= 8) break;
+            }
+            if (!prods.empty()) { r.kv("Affects", str::join(prods, ", ")); n++; }
+            int ne = 0;
+            for (auto& u : str::split(v.s(10), ' ')) if (!u.empty() && ne < 3) { r.kv(ne++ ? "  Exploit reference" : "Exploit reference", u, BAD, u, true); n++; }
+            if (full) {
+                if (!v.s(5).empty()) r.kv("Vector", v.s(5), DIM);
+                r.kv("References", v.s(9) + " links on NVD", DIM, nvd);
+                n += 2;
+            }
+        }
+    }
     auto k = db.prep("SELECT vendor, product, name, added, due, ransomware, about, cwes FROM kev WHERE cve=?");
     k.bind(1, c);
     if (k.step()) {
@@ -608,6 +660,93 @@ int port_facts(Result& r, int port) {
     return n;
 }
 
+// known vulnerabilities in a product (NVD CPE names): "nginx", "fortinet:fortios", "apache http server"
+int product_cves(Result& r, const std::string& prod0, int limit) {
+    std::string p = str::lower(str::trim(prod0));
+    if (p.size() < 2 || p.size() > 60) return 0;
+    std::string under = str::replace_all(p, " ", "_");
+    std::string where = p.find(':') != std::string::npos ? "p.prod=?1" : "(p.prod LIKE '%:'||?1 OR p.prod=?1||':'||?1)";
+    auto cnt = db.prep("SELECT COUNT(*), SUM(c.score>=9), SUM(c.id IN (SELECT cve FROM kev)) FROM cve_prod p JOIN cve c ON c.id=p.cve WHERE " + where);
+    cnt.bind(1, under);
+    if (!cnt.step() || cnt.i(0) == 0) return 0;
+    long long total = cnt.i(0), crit = cnt.i(1), kevn = cnt.i(2);
+    r.kv("Known vulnerabilities", fmt_n(total) + " CVEs name " + p + (crit ? " · " + fmt_n(crit) + " critical" : "") +
+         (kevn ? " · " + fmt_n(kevn) + " exploited in the wild" : ""), kevn ? BAD : crit ? WARN : TEXT, "https://nvd.nist.gov/vuln/search", true);
+    auto q = db.prep("SELECT c.id, c.score, c.sev, c.pub, c.about, c.id IN (SELECT cve FROM kev) k FROM cve_prod p JOIN cve c ON c.id=p.cve WHERE " + where +
+                     " ORDER BY k DESC, c.pub DESC LIMIT ?2");
+    q.bind(1, under).bind(2, (long long)limit);
+    int n = 1;
+    while (q.step()) {
+        char b[32] = "";
+        if (!q.s(1).empty()) snprintf(b, sizeof b, "%.1f ", q.d(1));
+        r.kv(q.s(0), std::string(q.i(5) ? "EXPLOITED · " : "") + b + q.s(2) + " · " + q.s(3) + " · " + clip(q.s(4), 120),
+             q.i(5) ? BAD : q.d(1) >= 9 ? WARN : TEXT, "omnisight://intel/" + q.s(0), q.i(5) || q.d(1) >= 9);
+        n++;
+    }
+    return n;
+}
+
+// postal code -> places ("90210", "SE 111 22", "75008", "SW1A")
+int postal_facts(Result& r, const std::string& in) {
+    std::string t = str::upper(str::trim(in)), cc;
+    static const std::regex PC(R"(^(?:([A-Z]{2})[ \-])?([0-9A-Z][0-9A-Z \-]{1,9})$)");
+    std::smatch m;
+    if (!std::regex_match(t, m, PC)) return 0;
+    cc = m[1].str();
+    std::string code = m[2].str();
+    if (code.find_first_of("0123456789") == std::string::npos) return 0;
+    int n = 0;
+    std::set<std::string> seen;
+    for (std::string c : {code, str::replace_all(code, " ", ""), code.substr(0, code.find(' '))}) {
+        if (c.size() < 2 || !seen.insert(c).second) continue;
+        auto q = db.prep(cc.empty() ? "SELECT cc, code, place, admin1, admin2, lat, lon FROM postal WHERE code=?1 LIMIT 12"
+                                    : "SELECT cc, code, place, admin1, admin2, lat, lon FROM postal WHERE code=?1 AND cc=?2 LIMIT 12");
+        q.bind(1, c);
+        if (!cc.empty()) q.bind(2, cc);
+        while (q.step()) {
+            std::string where = q.s(2) + (q.s(4).empty() || q.s(4) == q.s(2) ? "" : ", " + q.s(4)) + (q.s(3).empty() ? "" : ", " + q.s(3));
+            char ll[64] = "";
+            if (!q.s(5).empty()) snprintf(ll, sizeof ll, "%.4f,%.4f", q.d(5), q.d(6));
+            r.kv("Postal code " + q.s(1) + " (" + q.s(0) + ")", where + " · " + country_name(q.s(0)), ACCENT,
+                 *ll ? "https://www.openstreetmap.org/?mlat=" + std::string(ll).substr(0, std::string(ll).find(',')) + "&mlon=" + std::string(ll).substr(std::string(ll).find(',') + 1) + "#map=13/" + str::replace_all(ll, ",", "/") : "", true);
+            if (*ll && r.places.size() < 12) r.places.push_back({q.s(2) + " " + q.s(1) + " (" + q.s(0) + ")", ll});
+            n++;
+        }
+        if (n) break;
+    }
+    return n;
+}
+
+// airline from a flight callsign ("BAW123", "SAS4521") or ICAO/IATA airline code; aircraft type from its ICAO code
+int airline_facts(Result& r, const std::string& in) {
+    std::string t = str::upper(str::trim(in));
+    static const std::regex CS(R"(^([A-Z]{3})\d{1,4}[A-Z]{0,2}$)"), CODE(R"(^[A-Z0-9]{2,3}$)"), TYPE(R"(^[A-Z][A-Z0-9]{1,3}$)");
+    std::smatch m;
+    std::string code;
+    if (std::regex_match(t, m, CS)) code = m[1].str();
+    else if (std::regex_match(t, CODE)) code = t;
+    int n = 0;
+    if (!code.empty()) {
+        auto q = db.prep(code.size() == 3 ? "SELECT icao, iata, name, callsign, country, active FROM airline WHERE icao=? ORDER BY active DESC LIMIT 2"
+                                          : "SELECT icao, iata, name, callsign, country, active FROM airline WHERE iata=? ORDER BY active DESC LIMIT 2");
+        q.bind(1, code);
+        while (q.step()) {
+            r.kv("Airline", q.s(2) + (q.s(4).empty() ? "" : " · " + q.s(4)) + (q.i(5) ? "" : " · no longer flying"), ACCENT,
+                 "omnisight://intel/" + http::q("airline:" + (q.s(0).empty() ? q.s(1) : q.s(0))), true);
+            std::string codes = (q.s(0).empty() ? "" : "ICAO " + q.s(0)) + (q.s(1).empty() ? "" : (q.s(0).empty() ? "" : " · ") + std::string("IATA ") + q.s(1));
+            if (!codes.empty()) r.kv("  Codes", codes);
+            if (!q.s(3).empty()) r.kv("  Radio callsign", q.s(3));
+            n++;
+        }
+    }
+    if (std::regex_match(t, TYPE)) {
+        auto q = db.prep("SELECT name, iata FROM actype WHERE icao=? LIMIT 1");
+        q.bind(1, t);
+        if (q.step()) { r.kv("Aircraft type", t + " · " + q.s(0), ACCENT); n++; }
+    }
+    return n;
+}
+
 // ── one record, opened from a search hit (kind:ref) ──────────────────────────────────────────
 bool record(Result& r, const std::string& kind, const std::string& ref) {
     if (kind == "person") {
@@ -710,7 +849,45 @@ bool record(Result& r, const std::string& kind, const std::string& ref) {
         r.kv("EDB-ID", ref, DIM);
         return true;
     }
-    if (kind == "kev") { r.section("Vulnerability"); return cve_facts(r, ref, true) > 0; }
+    if (kind == "kev" || kind == "cve") { r.section("Vulnerability"); return cve_facts(r, ref, true) > 0; }
+    if (kind == "cwe") {
+        auto w = db.prep("SELECT name, abstraction, about, likelihood, consequences FROM cwe WHERE id=?");
+        w.bind(1, std::atoll(ref.c_str()));
+        if (!w.step()) return false;
+        std::string url = "https://cwe.mitre.org/data/definitions/" + ref + ".html";
+        r.section("Weakness type (MITRE CWE)");
+        r.kv("Weakness", "CWE-" + ref + " · " + w.s(0), ACCENT, url, true);
+        r.kv("Level", w.s(1)); r.kv("What it is", w.s(2));
+        r.kv("Likelihood of exploit", w.s(3)); r.kv("What an attacker gets", w.s(4), WARN);
+        auto c = db.prep("SELECT COUNT(*) FROM cve WHERE (','||cwes||',') LIKE '%,CWE-'||?||',%'");
+        c.bind(1, ref);
+        if (c.step() && c.i(0)) r.kv("CVEs of this kind", fmt_n(c.i(0)));
+        auto a = db.prep("SELECT id, name, severity FROM capec WHERE (','||cwes||',') LIKE '%,CWE-'||?||',%' LIMIT 12");
+        a.bind(1, ref);
+        while (a.step()) r.kv("Attacked by", "CAPEC-" + a.s(0) + " · " + a.s(1) + (a.s(2).empty() ? "" : " · " + a.s(2)), TEXT, "omnisight://intel/" + http::q("capec:" + a.s(0)));
+        return true;
+    }
+    if (kind == "capec") {
+        auto a = db.prep("SELECT name, severity, likelihood, about, cwes FROM capec WHERE id=?");
+        a.bind(1, std::atoll(ref.c_str()));
+        if (!a.step()) return false;
+        r.section("Attack pattern (MITRE CAPEC)");
+        r.kv("Attack pattern", "CAPEC-" + ref + " · " + a.s(0), ACCENT, "https://capec.mitre.org/data/definitions/" + ref + ".html", true);
+        r.kv("Typical severity", a.s(1)); r.kv("Likelihood", a.s(2)); r.kv("How it works", a.s(3));
+        for (auto& w : str::split(a.s(4), ',')) if (w.size() > 4) r.kv("Uses weakness", w, TEXT, "omnisight://intel/" + http::q("cwe:" + w.substr(4)));
+        return true;
+    }
+    if (kind == "airline") {
+        auto q = db.prep("SELECT icao, iata, name, callsign, country, active FROM airline WHERE icao=? OR iata=? OR name=? ORDER BY active DESC LIMIT 1");
+        q.all(ref, ref, ref);
+        if (!q.step()) return false;
+        r.section("Airline (OpenFlights)");
+        r.kv("Airline", q.s(2), ACCENT, "", true);
+        r.kv("ICAO code", q.s(0)); r.kv("IATA code", q.s(1)); r.kv("Radio callsign", q.s(3)); r.kv("Country", q.s(4));
+        r.kv("Still flying", q.i(5) ? "yes" : "no");
+        if (!q.s(0).empty()) r.pivots({{"Live flights (ADS-B Exchange)", "https://globe.adsbexchange.com/?callsign=" + q.s(0)}, {"Flightradar24", "https://www.flightradar24.com/data/airlines/" + str::lower(q.s(1) + "-" + q.s(0))}});
+        return true;
+    }
     if (kind == "breach") {
         auto b = db.prep("SELECT title, domain, date, added, accounts, classes, verified, sensitive, fabricated, spam, malware, stealer, about FROM breach WHERE name=?");
         b.bind(1, ref);
@@ -751,7 +928,7 @@ bool record(Result& r, const std::string& kind, const std::string& ref) {
         auto s = db.prep("SELECT cat, url, check_url FROM site WHERE name=?");
         s.bind(1, ref);
         if (!s.step()) return false;
-        r.section("Username site (WhatsMyName)");
+        r.section("Username site");
         r.kv("Site", ref, ACCENT);
         r.kv("Category", s.s(0));
         r.kv("Profile address", s.s(1));
@@ -889,7 +1066,7 @@ std::vector<Linked> linked(const std::string& handle, const std::string& platfor
 
 bool enriches(const std::string& m) {
     static const std::set<std::string> E = {"ip", "domain", "email", "phone", "username", "crypto", "cve", "asn", "tor", "url", "threat",
-                                            "breaches", "sanctions", "name", "hash", "wigle", "tiktok", "roblox", "steam", "activity", "company", "typo"};
+                                            "breaches", "sanctions", "name", "hash", "wigle", "tiktok", "roblox", "steam", "activity", "company", "typo", "aircraft"};
     return E.count(m) > 0;
 }
 
@@ -911,6 +1088,8 @@ void enrich(const std::string& m, const std::string& target, Result& r) {
     else if (m == "tiktok") n = username_facts(tmp, t, "tiktok");
     else if (m == "crypto") n = crypto_facts(tmp, t);
     else if (m == "cve" && kind == "cve") n = cve_facts(tmp, t, false);
+    else if (m == "cve") n = product_cves(tmp, t, 15);
+    else if (m == "aircraft") n = airline_facts(tmp, t);
     else if (m == "asn") { std::string d; for (char c : t) if (isdigit((unsigned char)c)) d += c; if (!d.empty() && d.size() < 11) n = asn_facts(tmp, std::atoll(d.c_str()), false); }
     else if (m == "hash" && kind == "sha1") n = sha1_facts(tmp, t);
     else if (m == "wigle" && kind == "mac") n = mac_facts(tmp, t, false);
@@ -967,6 +1146,22 @@ const Ds DATASETS[] = {
      "SELECT addr, addr, coin, src FROM crypto WHERE ?1='' OR (addr||' '||coin) LIKE '%'||?1||'%' LIMIT ?2 OFFSET ?3", ""},
     {"actor", "Threat actors", "MITRE ATT&CK groups, malware and campaigns", "ID|Name|Kind|Also called",
      "SELECT id, id, name, kind, aliases FROM actor WHERE ?1='' OR (id||' '||name||' '||aliases) LIKE '%'||?1||'%' ORDER BY kind DESC, name LIMIT ?2 OFFSET ?3", "actor:"},
+    {"cve", "Every CVE", "All published vulnerabilities (NIST NVD), newest first; filter by CVE ID or product", "CVE|Score|Severity|Published|Products|What it is",
+     "SELECT id, id, score, sev, pub, products, substr(about,1,180) FROM cve WHERE ?1='' OR id LIKE ?1||'%' OR id IN (SELECT cve FROM cve_prod WHERE prod LIKE '%'||replace(lower(?1),' ','_')||'%' LIMIT 20000) ORDER BY pub DESC, id DESC LIMIT ?2 OFFSET ?3", "cve:"},
+    {"critical", "Critical CVEs", "CVSS 9.0 and up, newest first", "CVE|Score|Published|Products|What it is",
+     "SELECT id, id, score, pub, products, substr(about,1,180) FROM cve WHERE score>=9 AND (?1='' OR id IN (SELECT cve FROM cve_prod WHERE prod LIKE '%'||replace(lower(?1),' ','_')||'%' LIMIT 20000)) ORDER BY pub DESC, id DESC LIMIT ?2 OFFSET ?3", "cve:"},
+    {"cwe", "Weakness types", "MITRE CWE: the kinds of bugs CVEs are", "CWE|Name|Level|Likelihood",
+     "SELECT id, 'CWE-'||id, name, abstraction, likelihood FROM cwe WHERE ?1='' OR ('CWE-'||id||' '||name) LIKE '%'||?1||'%' ORDER BY id LIMIT ?2 OFFSET ?3", "cwe:"},
+    {"capec", "Attack patterns", "MITRE CAPEC: how attackers use weaknesses", "CAPEC|Name|Severity|Likelihood",
+     "SELECT id, 'CAPEC-'||id, name, severity, likelihood FROM capec WHERE ?1='' OR ('CAPEC-'||id||' '||name) LIKE '%'||?1||'%' ORDER BY id LIMIT ?2 OFFSET ?3", "capec:"},
+    {"badip", "Blocklisted IPs", "IPsum: addresses named on the most public blocklists", "IP|Blocklists",
+     "SELECT ((ip>>24)&255)||'.'||((ip>>16)&255)||'.'||((ip>>8)&255)||'.'||(ip&255) a, a, lists FROM badip WHERE ?1='' OR a LIKE ?1||'%' ORDER BY lists DESC, ip LIMIT ?2 OFFSET ?3", ""},
+    {"airline", "Airlines", "Airlines by ICAO code, radio callsign and country (OpenFlights)", "ICAO|IATA|Airline|Callsign|Country|Flying",
+     "SELECT CASE WHEN icao<>'' THEN icao ELSE iata END, icao, iata, name, callsign, country, CASE active WHEN 1 THEN 'yes' ELSE 'no' END FROM airline WHERE (icao<>'' OR iata<>'') AND (?1='' OR (icao||' '||iata||' '||name||' '||callsign||' '||country) LIKE '%'||?1||'%') ORDER BY active DESC, name LIMIT ?2 OFFSET ?3", "airline:"},
+    {"postal", "Postal codes", "Postal codes worldwide with place and position (GeoNames); filter by code or place", "Code|Country|Place|Region|District",
+     "SELECT cc||' '||code, code, cc, place, admin1, admin2 FROM postal WHERE ?1='' OR code LIKE ?1||'%' OR place LIKE ?1||'%' LIMIT ?2 OFFSET ?3", ""},
+    {"site", "Username sites", "Every site ReconX knows how to check a username on (WhatsMyName, Maigret, Sherlock)", "Site|Tags|Profile address",
+     "SELECT name, name, cat, url FROM site WHERE ?1='' OR (name||' '||cat||' '||url) LIKE '%'||?1||'%' ORDER BY name COLLATE NOCASE LIMIT ?2 OFFSET ?3", "site:"},
     {"website", "Who runs which website", "Official websites of notable organisations, people and places (Wikidata)", "Website|Owner|About",
      "SELECT 'person:Q'||p.qid, w.domain, p.name, p.about FROM website w JOIN person p ON p.qid=w.qid WHERE ?1='' OR (w.domain||' '||p.name) LIKE '%'||?1||'%' LIMIT ?2 OFFSET ?3", ""},
 };
@@ -994,6 +1189,40 @@ json ip_brief(const std::string& ip) {
     return o;
 }
 
+json vuln_brief(const std::string& sw) {
+    std::lock_guard<std::mutex> g(mx);
+    if (!open_locked() || !has_table("cve_prod")) return json::object();
+    // web technology names -> NVD CPE vendor:product
+    static const std::map<std::string, std::string> CPE = {
+        {"nginx", "f5:nginx|nginx:nginx"}, {"apache", "apache:http_server"}, {"apache http server", "apache:http_server"}, {"iis", "microsoft:internet_information_services"},
+        {"microsoft iis", "microsoft:internet_information_services"}, {"php", "php:php"}, {"wordpress", "wordpress:wordpress"}, {"drupal", "drupal:drupal"},
+        {"joomla", "joomla:joomla\\!"}, {"jquery", "jquery:jquery"}, {"jquery ui", "jqueryui:jquery_ui"}, {"bootstrap", "getbootstrap:bootstrap"},
+        {"angularjs", "angularjs:angular.js"}, {"react", "facebook:react"}, {"vue.js", "vuejs:vue.js"}, {"next.js", "vercel:next.js"}, {"nuxt.js", "nuxt:nuxt"},
+        {"magento", "magento:magento"}, {"shopify", ""}, {"wix", ""}, {"squarespace", ""}, {"cloudflare", ""}, {"tomcat", "apache:tomcat"},
+        {"apache tomcat", "apache:tomcat"}, {"express", "expressjs:express"}, {"django", "djangoproject:django"}, {"laravel", "laravel:laravel"},
+        {"ruby on rails", "rubyonrails:rails"}, {"asp.net", "microsoft:asp.net"}, {"openresty", "openresty:openresty"}, {"litespeed", "litespeedtech:litespeed_web_server"},
+        {"varnish", "varnish-cache:varnish"}, {"confluence", "atlassian:confluence_server"}, {"jira", "atlassian:jira_server"}, {"grafana", "grafana:grafana"},
+        {"gitlab", "gitlab:gitlab"}, {"jenkins", "jenkins:jenkins"}, {"exchange", "microsoft:exchange_server"}, {"sharepoint", "microsoft:sharepoint_server"},
+        {"moodle", "moodle:moodle"}, {"prestashop", "prestashop:prestashop"}, {"woocommerce", "woocommerce:woocommerce"}, {"ghost", "ghost:ghost"},
+        {"phpmyadmin", "phpmyadmin:phpmyadmin"}, {"roundcube", "roundcube:webmail"}, {"zimbra", "zimbra:collaboration"}, {"citrix", "citrix:netscaler_application_delivery_controller"},
+        {"fortinet", "fortinet:fortios"}, {"pulse secure", "ivanti:connect_secure"}, {"openssl", "openssl:openssl"}, {"openssh", "openbsd:openssh"}};
+    std::string k = str::lower(str::trim(sw));
+    size_t sl = k.find('/');
+    if (sl != std::string::npos) k = k.substr(0, sl);   // "nginx/1.18.0" -> "nginx"
+    std::string cpe;
+    auto it = CPE.find(k);
+    if (it != CPE.end()) { if (it->second.empty()) return json::object(); cpe = it->second; }
+    else if (k.find(' ') == std::string::npos && k.size() >= 3) cpe = k + ":" + k;
+    else return json::object();
+    auto parts = str::split(cpe, '|');
+    std::string in = "?";
+    for (size_t i = 1; i < parts.size(); i++) in += ",?";
+    auto q = db.prep("SELECT COUNT(DISTINCT c.id), SUM(c.score>=9), SUM(c.id IN (SELECT cve FROM kev)), MAX(c.pub) FROM cve_prod p JOIN cve c ON c.id=p.cve WHERE p.prod IN (" + in + ")");
+    for (size_t i = 0; i < parts.size(); i++) q.bind((int)i + 1, parts[i]);
+    if (!q.step() || !q.i(0)) return json::object();
+    return {{"name", sw}, {"cpe", parts[0]}, {"total", q.i(0)}, {"critical", q.i(1)}, {"exploited", q.i(2)}, {"newest", q.s(3)}};
+}
+
 json datasets() {
     std::lock_guard<std::mutex> g(mx);
     json out = json::array();
@@ -1008,7 +1237,8 @@ json browse(const std::string& id, const std::string& filter, int offset, int li
     const Ds* d = nullptr;
     for (auto& x : DATASETS) if (id == x.id) d = &x;
     if (!d) return {{"error", "unknown dataset"}};
-    static const std::map<std::string, const char*> NEED = {{"exploit", "exploit"}, {"phish", "phish"}, {"website", "website"}};
+    static const std::map<std::string, const char*> NEED = {{"exploit", "exploit"}, {"phish", "phish"}, {"website", "website"}, {"cve", "cve"}, {"critical", "cve"}, {"cwe", "cwe"},
+                                                                    {"capec", "capec"}, {"badip", "badip"}, {"airline", "airline"}, {"postal", "postal"}};
     auto nd = NEED.find(id);
     if (nd != NEED.end() && !has_table(nd->second)) return {{"error", "this dataset needs a newer database: press Update"}};
     limit = std::clamp(limit, 1, 200);
@@ -1160,11 +1390,19 @@ ResultPtr intel(const std::string& in, const Opt&) {
         return res;
     }
     // a record opened from a search hit: kind:ref
-    static const std::set<std::string> KINDS = {"person", "sanc", "actor", "city", "airport", "asn", "kev", "breach", "tor", "site", "country", "exploit"};
+    static const std::set<std::string> KINDS = {"person", "sanc", "actor", "city", "airport", "asn", "kev", "cve", "breach", "tor", "site", "country", "exploit", "cwe", "capec", "airline"};
     size_t c = t.find(':');
     if (c != std::string::npos && KINDS.count(t.substr(0, c))) {
         if (!intel::record(*res, t.substr(0, c), t.substr(c + 1))) res->note("That record is not in this version of the database.", WARN);
         return res;
+    }
+    {
+        static const std::regex CW(R"(^(CWE|CAPEC)-(\d{1,5})$)", std::regex::icase);
+        std::smatch m;
+        if (std::regex_match(t, m, CW)) {
+            if (!intel::record(*res, str::lower(m[1].str()), m[2].str())) res->note("That ID is not in this version of the database.", WARN);
+            return res;
+        }
     }
     std::string kind = intel::detect(t);
     int n = 0;
@@ -1185,6 +1423,13 @@ ResultPtr intel(const std::string& in, const Opt&) {
     }
     // anything else (and short codes that were not airports): crypto, accounts, sanctions, full text
     if (kind == "text" || kind == "iata" || kind == "icao" || kind == "port") {
+        res->section("Postal code");
+        int np = intel::postal_facts(*res, t);
+        res->section("Flight / airline");
+        np += intel::airline_facts(*res, t);
+        n += np;
+        if (np && kind != "text") kind = "matched";
+        if (kind == "text" && t.size() <= 40) { res->section("Known vulnerabilities (NVD)"); n += intel::product_cves(*res, t, 15); }
         res->section("Sanctions");
         n += intel::crypto_facts(*res, t);
         n += intel::sanction_name_facts(*res, t);
@@ -1195,11 +1440,13 @@ ResultPtr intel(const std::string& in, const Opt&) {
     }
     // full-text matches across every dataset
     std::string fq = sql::fts_query(t);
-    if (!fq.empty() && kind != "ip" && kind != "email" && kind != "phone" && kind != "mac" && kind != "sha1") {
+    bool coded = std::regex_match(t, std::regex(R"(^[A-Za-z]{0,2}[ -]?\d[\d -]{2,8}$|^[A-Za-z]{3}\d{1,4}[A-Za-z]{0,2}$)"));
+    if (!fq.empty() && kind != "ip" && kind != "email" && kind != "phone" && kind != "mac" && kind != "sha1" && !(coded && n > 0)) {
         auto st = intel::db.prep("SELECT title, body, kind, ref FROM fts WHERE fts MATCH ? ORDER BY bm25(fts, 8.0, 1.0) LIMIT 24");
         st.bind(1, fq);
         static const std::map<std::string, std::string> KN = {{"person", "Person/brand"}, {"sanc", "Sanctions"}, {"actor", "Threat actor"}, {"city", "City"},
-            {"airport", "Airport"}, {"asn", "Network"}, {"kev", "Exploited CVE"}, {"breach", "Breach"}, {"tor", "Tor relay"}, {"site", "Username site"}, {"country", "Country"}, {"exploit", "Exploit"}};
+            {"airport", "Airport"}, {"asn", "Network"}, {"kev", "Exploited CVE"}, {"breach", "Breach"}, {"tor", "Tor relay"}, {"site", "Username site"}, {"country", "Country"}, {"exploit", "Exploit"},
+            {"cwe", "Weakness type"}, {"capec", "Attack pattern"}, {"airline", "Airline"}};
         bool first = true;
         while (st.step()) {
             if (first) { res->section("Everything matching in the database"); first = false; }

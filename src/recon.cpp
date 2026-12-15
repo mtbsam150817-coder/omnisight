@@ -1763,6 +1763,7 @@ ResultPtr fivem(const std::string& in, const Opt&) {
 // Facebook shows nothing to visitors who are not signed in, so this checks the profile link
 // and hands over the searches that work in a browser.
 #include "social.inc"
+#include "social2.inc"
 #include "deep.inc"
 
 ResultPtr facebook(const std::string& in, const Opt&) {
@@ -1905,7 +1906,15 @@ ResultPtr platforms(const std::string& in, const Opt& o) {
         {{"mastodon", "masto"}, "Mastodon", mastodon}, {{"telegram", "tg"}, "Telegram", telegram}, {{"snapchat", "snap"}, "Snapchat", snapchat},
         {{"pinterest"}, "Pinterest", pinterest}, {{"duolingo"}, "Duolingo", duolingo}, {{"linktree", "linktr"}, "Linktree", linktree},
         {{"keybase"}, "Keybase", keybase}, {{"hackernews", "hn"}, "Hacker News", hackernews}, {{"dev", "devto"}, "DEV", devto},
-        {{"spotify"}, "Spotify", spotify}, {{"chess", "chesscom", "chess.com"}, "Chess.com", chesscom}, {{"lichess"}, "Lichess", lichess}};
+        {{"spotify"}, "Spotify", spotify}, {{"chess", "chesscom", "chess.com"}, "Chess.com", chesscom}, {{"lichess"}, "Lichess", lichess},
+        {{"huggingface", "hf"}, "Hugging Face", huggingface}, {{"codeberg"}, "Codeberg", codeberg}, {{"npm"}, "npm", npm},
+        {{"codeforces", "cf"}, "Codeforces", codeforces}, {{"leetcode", "lc"}, "LeetCode", leetcode}, {{"speedrun", "src"}, "Speedrun.com", speedrun},
+        {{"monkeytype", "mt"}, "Monkeytype", monkeytype}, {{"scratch"}, "Scratch", scratch}, {{"osm", "openstreetmap"}, "OpenStreetMap", openstreetmap},
+        {{"gravatar"}, "Gravatar", gravatar}, {{"wattpad"}, "Wattpad", wattpad}, {{"mixcloud"}, "Mixcloud", mixcloud}, {{"lobsters"}, "Lobsters", lobsters},
+        {{"docker", "dockerhub"}, "Docker Hub", dockerhub}, {{"sketchfab"}, "Sketchfab", sketchfab}, {{"anilist"}, "AniList", anilist},
+        {{"wikipedia", "wiki"}, "Wikipedia", wikipedia}, {{"tryhackme", "thm"}, "TryHackMe", tryhackme}, {{"medium"}, "Medium", medium},
+        {{"soundcloud", "sc"}, "SoundCloud", soundcloud}, {{"bitbucket"}, "Bitbucket", bitbucket}, {{"aboutme", "about.me"}, "about.me", aboutme},
+        {{"untappd"}, "Untappd", untappd}, {{"flickr"}, "Flickr", flickr}, {{"vimeo"}, "Vimeo", vimeo}, {{"pastebin"}, "Pastebin", pastebin}};
     for (auto& p : ALL)
         for (auto k : p.keys)
             if (pf == k) {

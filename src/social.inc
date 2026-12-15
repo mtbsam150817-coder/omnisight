@@ -1340,7 +1340,14 @@ const std::map<std::string, std::vector<std::string>>& platform_domains() {
         {"GitHub", {"github.com"}}, {"GitLab", {"gitlab.com"}}, {"YouTube", {"youtube.com"}}, {"Twitch", {"twitch.tv"}}, {"Kick", {"kick.com"}},
         {"Bluesky", {"bsky.app"}}, {"Mastodon", {"mastodon.social"}}, {"Telegram", {"telegram.org", "t.me"}}, {"Snapchat", {"snapchat.com"}},
         {"Pinterest", {"pinterest.com"}}, {"Duolingo", {"duolingo.com"}}, {"Linktree", {"linktr.ee", "linktree.com"}}, {"Keybase", {"keybase.io"}},
-        {"Hacker News", {"ycombinator.com"}}, {"DEV", {"dev.to"}}, {"Spotify", {"spotify.com"}}, {"Chess.com", {"chess.com"}}, {"Lichess", {"lichess.org"}}};
+        {"Hacker News", {"ycombinator.com"}}, {"DEV", {"dev.to"}}, {"Spotify", {"spotify.com"}}, {"Chess.com", {"chess.com"}}, {"Lichess", {"lichess.org"}},
+        {"Hugging Face", {"huggingface.co"}}, {"Codeberg", {"codeberg.org"}}, {"npm", {"npmjs.com"}}, {"Codeforces", {"codeforces.com"}},
+        {"LeetCode", {"leetcode.com"}}, {"Speedrun.com", {"speedrun.com"}}, {"Monkeytype", {"monkeytype.com"}}, {"Scratch", {"scratch.mit.edu"}},
+        {"OpenStreetMap", {"openstreetmap.org"}}, {"Gravatar", {"gravatar.com"}}, {"Wattpad", {"wattpad.com"}}, {"Mixcloud", {"mixcloud.com"}},
+        {"Lobsters", {"lobste.rs"}}, {"Docker Hub", {"docker.com"}}, {"Sketchfab", {"sketchfab.com"}}, {"AniList", {"anilist.co"}},
+        {"Wikipedia", {"wikipedia.org", "wikimedia.org"}}, {"TryHackMe", {"tryhackme.com"}}, {"Medium", {"medium.com"}}, {"SoundCloud", {"soundcloud.com"}},
+        {"Bitbucket", {"bitbucket.org"}}, {"about.me", {"about.me"}}, {"Untappd", {"untappd.com"}}, {"Flickr", {"flickr.com"}}, {"Vimeo", {"vimeo.com"}},
+        {"Pastebin", {"pastebin.com"}}};
     return m;
 }
 json slim_breach(const json& b) {

@@ -20,6 +20,7 @@ json browse(const std::string& dataset, const std::string& filter, int offset, i
 json datasets();
 // Who runs an address, offline: {asn, org, cc, cloud, city, tor, bad}; empty object when unknown.
 json ip_brief(const std::string& ip);
+json vuln_brief(const std::string& software);   // {name, cpe, total, critical, exploited} from the offline CVE catalogue, or {} 
 
 // Other accounts of the notable person or organisation behind an account (Wikidata).
 struct Linked { std::string platform, handle, url, qid, name, about; };
