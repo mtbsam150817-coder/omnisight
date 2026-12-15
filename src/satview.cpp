@@ -723,6 +723,25 @@ bool locate(const std::string& in, double& la, double& lo, std::string& label, i
         z = 18;
         return true;
     }
+    // OpenStreetMap's own search ranks famous places first ("Eiffel Tower" → Paris); Photon is the backup
+    json n = http::get_json("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + http::q(q), 8);
+    if (n.is_array() && !n.empty() && n[0].is_object() && n[0].contains("lat")) {
+        const json& f = n[0];
+        la = std::strtod(f.value("lat", "0").c_str(), nullptr);
+        lo = std::strtod(f.value("lon", "0").c_str(), nullptr);
+        std::string type = f.value("addresstype", "");
+        z = type == "country" ? 6 : type == "state" ? 8 : type == "city" || type == "town" || type == "municipality" ? 13 : type == "suburb" || type == "village" ? 15 : 18;
+        if (label.empty()) {
+            std::string d = f.value("display_name", q);
+            std::vector<std::string> parts = str::split(d, ',');
+            std::string out;   // "Eiffel Tower, …, Paris, …, France" → first part, a city-like part, the country
+            if (!parts.empty()) out = str::trim(parts[0]);
+            if (parts.size() > 3) out += ", " + str::trim(parts[parts.size() - 4 >= 1 ? parts.size() - 4 : 1]);
+            if (parts.size() > 1) out += ", " + str::trim(parts.back());
+            label = out.empty() ? q : out;
+        }
+        return true;
+    }
     json j = http::get_json("https://photon.komoot.io/api/?limit=1&q=" + http::q(q), 8);
     if (!(j.is_object() && j.contains("features") && j["features"].is_array() && !j["features"].empty())) return false;
     auto& c = j["features"][0]["geometry"]["coordinates"];
@@ -1412,6 +1431,12 @@ bool satview_run(double lat, double lon, const std::string& label, int zoom, boo
     fflush(stdout);
     SetConsoleMode(hin, old_mode);
     return true;
+}
+
+// a place name or address → coordinates (OpenStreetMap search), for other modules
+bool place_lookup(const std::string& q, double& la, double& lo, std::string& label) {
+    int z = 0;
+    return locate(q, la, lo, label, z);
 }
 
 ResultPtr satview(const std::string& in, const Opt& opt) {

@@ -1919,7 +1919,57 @@ ResultPtr platforms(const std::string& in, const Opt& o) {
     auto res = std::make_shared<Result>("platforms", t);
     std::vector<std::string> ks;
     for (auto& p : ALL) ks.push_back(std::string(p.keys[0]) + ":");
-    res->note("Pick a platform before the name, e.g. chess:hikaru or instagram:nasa. Platforms: " + str::join(ks, " "), BAD);
+    std::string name = t;
+    if (!name.empty() && name[0] == '@') name = name.substr(1);
+    bool plain = !pf.empty() ? false : !name.empty() && name.size() <= 40 && name.find_first_of(" /\\") == npos;
+    if (!plain) {
+        res->note("Pick a platform before the name, e.g. chess:hikaru or instagram:nasa — or give just a name to check every platform. Platforms: " + str::join(ks, " "), BAD);
+        return res;
+    }
+    // just a name: every platform that knows accounts by name reads its profile at the same time
+    banner("Platforms", "@" + name, "the same name on " + std::to_string(ALL.size() - 2) + " platforms, each profile read in full");
+    struct Got { const P* p; ResultPtr r; };
+    std::vector<std::future<Got>> fut;
+    {
+        Spinner sp("reading @" + name + " on " + std::to_string(ALL.size() - 2) + " platforms");
+        for (auto& p : ALL) {
+            std::string k = p.keys[0];
+            if (k == "discord" || k == "fivem") continue;   // these take IDs and server codes, not names
+            fut.push_back(std::async(std::launch::async, [&p, name]() -> Got {
+                try { return {&p, p.fn(name, Opt{"", false})}; } catch (...) { return {&p, nullptr}; }
+            }));
+        }
+    }
+    std::vector<Got> found, missing;
+    for (auto& f : fut) {
+        Got g = f.get();
+        bool ok = g.r && (g.r->data.is_object() ? g.r->data.value("found", g.r->hits > 0) : g.r->hits > 0);
+        (ok ? found : missing).push_back(g);
+    }
+    res->section("Where @" + name + " exists");
+    for (auto& g : found) {
+        std::string what;
+        for (auto& f : g.r->findings) if (f.hit && !f.value.empty() && f.section != "Pivot links") { what = f.value; break; }
+        std::string url;
+        for (auto& f : g.r->findings) if (!f.url.empty() && str::starts(f.url, "http")) { url = f.url; break; }
+        res->kv(g.p->name, what.empty() ? "account found" : what.substr(0, 140), OK, url, true);
+    }
+    if (found.empty()) res->kv("Result", "no platform has an account called @" + name, DIM);
+    std::vector<std::string> none;
+    for (auto& g : missing) none.push_back(g.p->name);
+    std::sort(none.begin(), none.end());
+    if (!none.empty()) res->kv("Not found on", str::join(none, ", "), DIM);
+    for (auto& g : found) {   // each profile in full, under its platform's name
+        for (auto f : g.r->findings) {
+            if (f.section == "Pivot links") continue;
+            f.section = std::string(g.p->name) + " · " + f.section;
+            res->findings.push_back(f);
+            if (f.hit) res->hits++;
+        }
+        if (res->avatar.empty() && !g.r->avatar.empty()) { res->avatar = g.r->avatar; res->avatar_from = g.p->name; }
+    }
+    res->note("Same name does not mean same person: compare names, pictures, bios and links across the profiles before you connect them.", DIM);
+    res->note("Give platform:name (e.g. chess:hikaru) to look at one platform only.", FAINT);
     return res;
 }
 

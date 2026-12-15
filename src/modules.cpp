@@ -467,17 +467,35 @@ static std::vector<Hit> search_engines(const std::string& query) {
 ResultPtr web(const std::string& query_in, const Opt&) {
     std::string query = str::trim(query_in);
     auto res = std::make_shared<Result>("web", query);
-    banner("Web search", query);
+    banner("Web search", query, "three searches at once · profiles · reference · news · documents · contacts in the snippets");
     std::string term = query;
     while (!term.empty() && term[0] == '"') term.erase(0, 1);
     while (!term.empty() && term.back() == '"') term.pop_back();
-    std::vector<Hit> items;
-    {
-        Spinner sp("searching the web");
-        items = search_engines("\"" + term + "\"");
-    }
     bool harvest = str::starts(term, "@");
     std::string t2 = str::lower(harvest ? term.substr(1) : term);
+    std::string Q = "\"" + (harvest ? t2 : term) + "\"";
+    std::vector<Hit> items;
+    {
+        Spinner sp("searching the web three ways");
+        std::vector<std::string> qs = {Q};
+        if (!harvest) {
+            qs.push_back(Q + " linkedin OR facebook OR instagram OR tiktok OR youtube");
+            qs.push_back(Q + " filetype:pdf");
+        }
+        std::vector<std::vector<Hit>> got(qs.size());
+        for (size_t i = 0; i < qs.size(); i++) {   // one after another: search engines block bursts
+            got[i] = search_engines(qs[i]);
+            if (got[i].empty() && i) { std::this_thread::sleep_for(std::chrono::milliseconds(2500)); got[i] = search_engines(qs[i]); }
+            if (i == 0 && got[0].empty()) break;
+        }
+        std::set<std::string> seen;
+        for (auto& g : got)
+            for (auto& h : g) {
+                std::string k = str::lower(h.url);
+                while (!k.empty() && k.back() == '/') k.pop_back();
+                if (seen.insert(k).second) items.push_back(h);
+            }
+    }
     std::vector<std::string> words;
     for (auto& w : str::split(t2, ' ')) if (!w.empty()) words.push_back(w);
     std::vector<Hit> kept;
@@ -487,17 +505,87 @@ ResultPtr web(const std::string& query_in, const Opt&) {
         for (auto& w : words) if (hay.find(w) == std::string::npos) all = false;
         if (all) kept.push_back(it);
     }
-    res->section(harvest ? "Emails at " + t2 : "Web results");
-    int n = 0;
+    if (harvest) {
+        res->section("Emails at " + t2);
+        std::set<std::string> got;
+        for (auto& it : kept)
+            for (auto& e : find_emails(it.snip + " " + it.title))
+                if (str::ends(str::lower(e), t2) && got.insert(str::lower(e)).second) res->kv("Email", str::lower(e), OK, it.url, true);
+        if (got.empty()) res->kv("Notice", "no addresses at " + t2 + " in the results", DIM);
+        return res;
+    }
+    auto host_of = [](const std::string& u) { std::string h = str::host_of(u); return str::starts(h, "www.") ? h.substr(4) : h; };
+    auto any = [](const std::string& h, std::initializer_list<const char*> l) { for (auto x : l) if (h == x || str::ends(h, std::string(".") + x)) return true; return false; };
+    std::map<std::string, std::vector<const Hit*>> cat;
+    static const char* ORDER[] = {"Profiles and accounts", "Reference", "News and articles", "Documents", "Other pages"};
+    const Hit* wiki = nullptr;
     for (auto& it : kept) {
-        if (n++ >= 15) break;
-        std::string host = str::host_of(it.url);
-        if (str::starts(host, "www.")) host = host.substr(4);
-        if (!harvest) res->kv(host.empty() ? "result" : host, trunc(it.title, 70), TEXT, it.url, true);
-        for (auto& e : find_emails(it.snip + " " + it.title))
-            if (!harvest || str::ends(str::lower(e), t2)) res->kv("Email", str::lower(e), OK, it.url, true);
+        std::string h = host_of(it.url), lu = str::lower(it.url);
+        std::string c;
+        if (any(h, {"linkedin.com", "facebook.com", "instagram.com", "x.com", "twitter.com", "tiktok.com", "youtube.com", "reddit.com", "github.com", "gitlab.com",
+                    "bsky.app", "threads.net", "pinterest.com", "medium.com", "substack.com", "twitch.tv", "soundcloud.com", "flickr.com", "vk.com", "t.me", "mastodon.social"}))
+            c = ORDER[0];
+        else if (any(h, {"wikipedia.org", "wikidata.org", "britannica.com", "baike.baidu.com", "fandom.com", "imdb.com", "crunchbase.com", "allabolag.se", "opencorporates.com"}))
+            c = ORDER[1];
+        else if (str::ends(lu, ".pdf") || str::ends(lu, ".docx") || str::ends(lu, ".doc") || str::ends(lu, ".xlsx") || str::ends(lu, ".pptx") || lu.find(".pdf?") != std::string::npos)
+            c = ORDER[3];
+        else if (rx(R"((news|times|post|herald|tribune|guardian|bbc|cnn|reuters|bloomberg|forbes|wsj|verge|techcrunch|wired|aftonbladet|expressen|svd|dn\.se|gp\.se|zdnet|arstechnica|theregister|engadget|nbc|cbs|abc|fox|sky|independent|telegraph|spiegel|lemonde))", h))
+            c = ORDER[2];
+        else c = ORDER[4];
+        cat[c].push_back(&it);
+        if (!wiki && str::ends(h, "wikipedia.org") && lu.find("/wiki/") != std::string::npos) wiki = &it;
+    }
+    // a Wikipedia article among the results: its summary and picture say who or what this is
+    if (wiki) {
+        std::string h = str::host_of(wiki->url), path = wiki->url.substr(wiki->url.find("/wiki/") + 6);
+        path = path.substr(0, path.find_first_of("?#"));
+        std::string lang = h.substr(0, h.find('.'));
+        json sm = http::get_json("https://" + lang + ".wikipedia.org/api/rest_v1/page/summary/" + path, 10);
+        if (sm.is_object() && sm.contains("title")) {
+            res->section("Who or what this is (Wikipedia)");
+            res->kv("Article", sm.value("title", ""), OK, sm.contains("content_urls") ? sm["content_urls"].value("desktop", json::object()).value("page", wiki->url) : wiki->url, true);
+            if (!sm.value("description", "").empty()) res->kv("In short", sm.value("description", ""), ACCENT, "", true);
+            std::string ex = sm.value("extract", "");
+            if (!ex.empty()) res->kv("Summary", trunc(ex, 420));
+            if (sm.contains("thumbnail") && sm["thumbnail"].is_object()) {
+                auto img = http::get(sm["thumbnail"].value("source", ""), 10, 3'000'000);
+                if (img.ok() && img.body.size() > 200) { res->avatar = img.body; res->avatar_from = "Wikipedia"; }
+            }
+        }
+    }
+    int total = 0;
+    for (auto c : ORDER) {
+        auto it = cat.find(c);
+        if (it == cat.end()) continue;
+        res->section(std::string(c) + " (" + std::to_string(it->second.size()) + ")");
+        int n = 0;
+        for (auto* h : it->second) {
+            if (n++ >= 12) break;
+            std::string title = trunc(h->title, 80), snip = trunc(h->snip, 160);
+            res->kv(host_of(h->url).empty() ? "result" : host_of(h->url), title + (snip.empty() ? "" : " — " + snip), TEXT, h->url, c == std::string(ORDER[0]) || c == std::string(ORDER[1]));
+            total++;
+        }
+    }
+    // contact details that the snippets themselves show
+    std::set<std::string> emails, phones;
+    for (auto& it : kept) {
+        for (auto& e : find_emails(it.snip + " " + it.title)) emails.insert(str::lower(e));
+        std::smatch m;
+        std::string s = it.snip;
+        static const std::regex PH(R"((\+\d{1,3}[\s.-]?\(?\d{1,4}\)?([\s.-]?\d{2,4}){2,4}))");
+        for (auto b = std::sregex_iterator(s.begin(), s.end(), PH); b != std::sregex_iterator() && phones.size() < 10; ++b) phones.insert(str::trim((*b)[1].str()));
+    }
+    if (!emails.empty() || !phones.empty()) {
+        res->section("Contact details in the results");
+        for (auto& e : emails) res->kv("Email", e, OK, "omnisight://email/" + http::q(e), true);
+        for (auto& p : phones) res->kv("Phone", p, OK, "omnisight://phone/" + http::q(p), true);
     }
     if (kept.empty()) res->kv("Notice", "no web results: search engines may be rate-limiting this IP (try again in a few minutes)", WARN);
+    else res->note(std::to_string(kept.size()) + " results that contain every word, from " + std::to_string(items.size()) + " found by three searches.", DIM);
+    std::string qq = http::q(Q);
+    res->pivots({{"Google", "https://www.google.com/search?q=" + qq}, {"Bing", "https://www.bing.com/search?q=" + qq},
+                 {"DuckDuckGo", "https://duckduckgo.com/?q=" + qq}, {"Yandex", "https://yandex.com/search/?text=" + qq},
+                 {"Google News", "https://news.google.com/search?q=" + qq}, {"→ Dork builder", "omnisight://dorks/" + http::q(term)}});
     return res;
 }
 
@@ -1829,7 +1917,7 @@ ResultPtr domain(const std::string& in, const Opt&) {
     if (str::starts(dom, "www.")) dom = dom.substr(4);
     auto res = std::make_shared<Result>("domain", dom);
     banner("Domain intelligence", dom);
-    json rd, crt, wb;
+    json rd, crt, wb, cspot;
     std::map<std::string, std::vector<std::string>> R;
     std::pair<std::vector<http::Hop>, http::Resp> hc;
     {
@@ -1840,7 +1928,8 @@ ResultPtr domain(const std::string& in, const Opt&) {
         for (const char* t : {"A", "AAAA", "MX", "NS", "TXT", "CNAME", "CAA"})
             p.submit([&, t] { auto v = http::dns(dom, t); std::lock_guard<std::mutex> g(mx); R[t] = v; });
         p.submit([&] { auto v = http::dns("_dmarc." + dom, "TXT"); std::lock_guard<std::mutex> g(mx); R["dmarc"] = v; });
-        p.submit([&] { crt = http::get_json("https://crt.sh/?q=%25." + dom + "&output=json", 25); });
+        p.submit([&] { crt = http::get_json("https://crt.sh/?q=%25." + dom + "&output=json", 12); });
+        p.submit([&] { cspot = http::get_json("https://api.certspotter.com/v1/issuances?domain=" + dom + "&include_subdomains=true&expand=dns_names", 12); });
         p.submit([&] { wb = http::get_json("https://web.archive.org/cdx/search/cdx?url=" + dom + "&limit=1&output=json&fl=timestamp,original", 15); });
         p.submit([&] { hc = http::redirect_chain("https://" + dom); });
         p.wait();
@@ -1962,14 +2051,20 @@ ResultPtr domain(const std::string& in, const Opt&) {
         res->kv("HTTPS", "unreachable (" + r.error + ")", WARN);
 
     res->section("Subdomains (certificate transparency)");
-    if (crt.is_array()) {
+    if (crt.is_array() || cspot.is_array()) {
         std::set<std::string> subs;
-        for (auto& row : crt)
-            for (auto& n : str::split(row.value("name_value", ""), '\n')) {
-                std::string s = str::lower(str::trim(n));
-                while (str::starts(s, "*.")) s = s.substr(2);
-                if (str::ends(s, dom)) subs.insert(s);
-            }
+        auto add = [&](const std::string& n) {
+            std::string s = str::lower(str::trim(n));
+            while (str::starts(s, "*.")) s = s.substr(2);
+            if (str::ends(s, dom)) subs.insert(s);
+        };
+        if (crt.is_array())
+            for (auto& row : crt)
+                for (auto& n : str::split(row.value("name_value", ""), '\n')) add(n);
+        if (cspot.is_array())   // CertSpotter answers in a second when crt.sh is busy
+            for (auto& row : cspot)
+                for (auto& n : row.value("dns_names", json::array())) if (n.is_string()) add(n.get<std::string>());
+        if (!crt.is_array()) res->note("crt.sh was busy, so these names come from CertSpotter (recent certificates). The Subdomains module (→ below) reads seven sources.", DIM);
         res->kv("Unique names", std::to_string(subs.size()), ACCENT, "", !subs.empty());
         int k = 0;
         for (auto& s : subs) {
@@ -1993,7 +2088,7 @@ ResultPtr domain(const std::string& in, const Opt&) {
                  {"Shodan", "https://www.shodan.io/search?query=hostname%3A" + dom},
                  {"SecurityTrails", "https://securitytrails.com/domain/" + dom + "/dns"},
                  {"DNSDumpster", "https://dnsdumpster.com/"},
-                 {"crt.sh", "https://crt.sh/?q=%25." + dom},
+                 {"→ Subdomains (7 sources, live check)", "omnisight://subdomains/" + dom}, {"crt.sh", "https://crt.sh/?q=%25." + dom},
                  {"Wayback Machine", "https://web.archive.org/web/*/" + dom + "/*"},
                  {"whois (who.is)", "https://who.is/whois/" + dom},
                  {"BuiltWith", "https://builtwith.com/" + dom},
@@ -2761,53 +2856,411 @@ static void image_one(ResultPtr& res, const std::string& target, bool many) {
 }
 
 // ── 8. CRYPTO ────────────────────────────────────────────────────────────────
+namespace {
+// amounts in a coin's smallest unit → "0.0123 BTC"
+std::string coin_str(double units, int dec, const std::string& unit, int keep = 8) {
+    char b[64];
+    snprintf(b, sizeof b, "%.*f", keep, units / std::pow(10.0, dec));
+    std::string s = b;
+    if (s.find('.') != std::string::npos) {
+        while (s.back() == '0') s.pop_back();
+        if (s.back() == '.') s.pop_back();
+    }
+    size_t dot = s.find('.');
+    if (dot == std::string::npos) dot = s.size();
+    for (int i = (int)dot - 3; i > (s[0] == '-' ? 1 : 0); i -= 3) s.insert((size_t)i, ",");
+    return s + " " + unit;
+}
+std::string money(double v, const std::string& cur) {
+    char b[64];
+    if (v >= 1e12) snprintf(b, sizeof b, "%.2fT", v / 1e12);
+    else if (v >= 1e9) snprintf(b, sizeof b, "%.2fB", v / 1e9);
+    else if (v >= 1e6) snprintf(b, sizeof b, "%.2fM", v / 1e6);
+    else snprintf(b, sizeof b, "%.2f", v);
+    std::string s = b;
+    if (v < 1e6) {   // thousands separators
+        size_t dot = s.find('.');
+        for (int i = (int)dot - 3; i > 0; i -= 3) s.insert((size_t)i, ",");
+    }
+    return (cur == "USD" ? "$" : cur == "EUR" ? "€" : cur + " ") + s;
+}
+double dnum(const json& j, const char* k) {
+    if (!j.is_object() || !j.contains(k)) return 0;
+    const json& v = j[k];
+    if (v.is_number()) return v.get<double>();
+    if (v.is_string()) return std::strtod(v.get<std::string>().c_str(), nullptr);
+    return 0;
+}
+std::string sget(const json& j, const char* k) { return j.is_object() && j.contains(k) && j[k].is_string() ? j[k].get<std::string>() : ""; }
+std::string day_of(long long t) {
+    if (t <= 0) return "";
+    time_t tt = (time_t)t;
+    char b[32];
+    strftime(b, sizeof b, "%Y-%m-%d", gmtime(&tt));
+    return b;
+}
+long long iso_secs(const std::string& iso) {   // 2026-12-14T21:50:11Z → seconds (UTC)
+    if (iso.size() < 19) return 0;
+    struct tm tmv{};
+    tmv.tm_year = std::atoi(iso.substr(0, 4).c_str()) - 1900;
+    tmv.tm_mon = std::atoi(iso.substr(5, 2).c_str()) - 1;
+    tmv.tm_mday = std::atoi(iso.substr(8, 2).c_str());
+    tmv.tm_hour = std::atoi(iso.substr(11, 2).c_str());
+    tmv.tm_min = std::atoi(iso.substr(14, 2).c_str());
+    tmv.tm_sec = std::atoi(iso.substr(17, 2).c_str());
+#ifdef _WIN32
+    return (long long)_mkgmtime(&tmv);
+#else
+    return (long long)timegm(&tmv);
+#endif
+}
+std::string short_addr(const std::string& a) { return a.size() > 18 ? a.substr(0, 10) + "…" + a.substr(a.size() - 6) : a; }
+
+// what an address's own history says about who uses it
+void activity_block(Result& r, const std::vector<long long>& times, json& data, bool service = false) {
+    if (times.empty()) return;
+    int hours[24] = {0}, wd[7] = {0};
+    for (long long t : times) {
+        time_t tt = (time_t)t;
+        struct tm* g = gmtime(&tt);
+        hours[g->tm_hour]++;
+        wd[g->tm_wday]++;
+    }
+    json h = json::array();
+    for (int i = 0; i < 24; i++) h.push_back(hours[i]);
+    data["hours"] = h;
+    if (times.size() < 8) return;
+    // the quietest 6-hour window is usually night where the owner lives
+    int best = 0, bestsum = 1 << 30;
+    for (int s = 0; s < 24; s++) {
+        int sum = 0;
+        for (int k = 0; k < 6; k++) sum += hours[(s + k) % 24];
+        if (sum < bestsum) { bestsum = sum; best = s; }
+    }
+    int mid = (best + 3) % 24;   // middle of the quiet window ≈ 03:00 local time
+    int off = ((3 - mid) % 24 + 24) % 24;
+    if (off > 12) off -= 24;
+    static const char* REG[] = {"Hawaii", "Alaska", "US Pacific", "US Mountain", "US Central", "US Eastern", "Atlantic / South America", "Brazil / Argentina", "South Atlantic", "Cape Verde",
+                                "UK / West Africa", "Central Europe", "Eastern Europe / Middle East", "Moscow / East Africa", "Gulf", "Pakistan", "Bangladesh", "Indochina",
+                                "China / Singapore", "Japan / Korea", "Eastern Australia", "Pacific islands", "New Zealand"};
+    int idx = off + 10;
+    std::string region = idx >= 0 && idx < 23 ? REG[idx] : "";
+    char z[16];
+    snprintf(z, sizeof z, "UTC%+d", off);
+    int busy = (int)(std::max_element(hours, hours + 24) - hours);
+    r.section("When it is used");
+    r.kv("Quietest hours (UTC)", std::to_string(best) + ":00–" + std::to_string((best + 6) % 24) + ":00 · " + std::to_string(bestsum) + " of " + std::to_string(times.size()) + " transactions");
+    if (!service) r.kv("Likely time zone", std::string(z) + (region.empty() ? "" : " (" + region + ")") + " — if the quiet hours are the owner's night", ACCENT);
+    r.kv("Busiest hour (UTC)", std::to_string(busy) + ":00");
+    int weekend = wd[0] + wd[6];
+    r.kv("Weekends", std::to_string(weekend * 100 / (int)times.size()) + "% of transactions");
+    if (times.size() > 40 && bestsum * 24 >= (int)times.size() * 5) r.note("Activity is spread over every hour: typical of a bot, an exchange or a busy service, not one person.", DIM);
+}
+
+void btc_deep(Result& r, const std::string& addr, json& data) {
+    const std::string B = "https://mempool.space/api";
+    json info, prices, txs = json::array();
+    {
+        Spinner sp("asking mempool.space about " + short_addr(addr));
+        Pool p(3);
+        p.submit([&] { info = http::get_json(B + "/address/" + addr, 15); });
+        p.submit([&] { prices = http::get_json(B + "/v1/prices", 10); });
+        p.submit([&] { txs = http::get_json(B + "/address/" + addr + "/txs", 20); });
+    }
+    if (!info.is_object() || !info.contains("chain_stats")) {
+        r.note("mempool.space did not answer — use the explorers below.", WARN);
+        return;
+    }
+    const json &cs = info["chain_stats"], &ms = info.value("mempool_stats", json::object());
+    double funded = dnum(cs, "funded_txo_sum") + dnum(ms, "funded_txo_sum"), spent = dnum(cs, "spent_txo_sum") + dnum(ms, "spent_txo_sum");
+    long long ntx = (long long)(dnum(cs, "tx_count") + dnum(ms, "tx_count"));
+    double bal = funded - spent, usd = dnum(prices, "USD"), eur = dnum(prices, "EUR");
+    // more history: 25 confirmed transactions per page
+    if (txs.is_array() && ntx > (long long)txs.size()) {
+        Spinner sp("reading older transactions");
+        for (int page = 0; page < 3 && txs.size() < (size_t)ntx; page++) {
+            std::string last;
+            for (auto it = txs.rbegin(); it != txs.rend(); ++it)
+                if ((*it).value("status", json::object()).value("confirmed", false)) { last = sget(*it, "txid"); break; }
+            if (last.empty()) break;
+            json more = http::get_json(B + "/address/" + addr + "/txs/chain/" + last, 15);
+            if (!more.is_array() || more.empty()) break;
+            for (auto& t : more) txs.push_back(t);
+        }
+    }
+    std::string type = str::starts(addr, "bc1p") ? "Taproot (bc1p…)" : str::starts(addr, "bc1q") ? "native SegWit (bc1q…)" : addr[0] == '3' ? "P2SH (3…): multisig or wrapped SegWit" : "legacy P2PKH (1…)";
+    r.section("Address");
+    r.kv("Chain", "Bitcoin", ACCENT);
+    r.kv("Type", type);
+    r.section("Balance");
+    r.kv("Balance", coin_str(bal, 8, "BTC") + (usd > 0 ? " · " + money(bal / 1e8 * usd, "USD") + (eur > 0 ? " · " + money(bal / 1e8 * eur, "EUR") : "") : ""), bal > 0 ? OK : TEXT, "", bal > 0);
+    r.kv("Total received", coin_str(funded, 8, "BTC") + (usd > 0 ? " · " + money(funded / 1e8 * usd, "USD") + " today" : ""));
+    r.kv("Total sent", coin_str(spent, 8, "BTC"));
+    r.kv("Transactions", std::to_string(ntx), ACCENT, "", ntx > 0);
+    if (dnum(ms, "tx_count") > 0) r.kv("Unconfirmed now", std::to_string((long long)dnum(ms, "tx_count")), WARN);
+    data["balance"] = bal / 1e8; data["usd"] = usd > 0 ? bal / 1e8 * usd : 0; data["received"] = funded / 1e8; data["sent"] = spent / 1e8; data["txs"] = ntx;
+    if (!txs.is_array() || txs.empty()) return;
+    // per transaction: what this address gained or lost, and with whom
+    std::map<std::string, double> to, from;
+    std::vector<long long> times;
+    long long first = 0, last = 0;
+    bool coinbase = false;
+    json flow = json::array();
+    struct Row { long long t; double net; std::string id; };
+    std::vector<Row> rows;
+    for (auto& t : txs) {
+        double in = 0, out = 0;
+        std::set<std::string> ins, outs;
+        for (auto& v : t.value("vin", json::array())) {
+            if (v.value("is_coinbase", false)) coinbase = true;
+            const json& po = v.value("prevout", json::object());
+            std::string a = sget(po, "scriptpubkey_address");
+            if (a == addr) in += dnum(po, "value");
+            else if (!a.empty()) ins.insert(a);
+        }
+        for (auto& v : t.value("vout", json::array())) {
+            std::string a = sget(v, "scriptpubkey_address");
+            if (a == addr) out += dnum(v, "value");
+            else if (!a.empty()) outs.insert(a);
+        }
+        double net = out - in;
+        long long bt = (long long)dnum(t.value("status", json::object()), "block_time");
+        if (bt > 0) {
+            times.push_back(bt);
+            if (!first || bt < first) first = bt;
+            if (bt > last) last = bt;
+        }
+        rows.push_back({bt, net, sget(t, "txid")});
+        flow.push_back({{"t", bt}, {"v", net / 1e8}});
+        if (net < 0) for (auto& a : outs) to[a] += 1;
+        else for (auto& a : ins) from[a] += 1;
+    }
+    data["flow"] = flow;
+    bool all = (long long)txs.size() >= ntx;
+    r.section("History");
+    r.kv(all ? "First activity" : "Oldest of the " + std::to_string(txs.size()) + " newest", day_of(first), TEXT, "", false);
+    r.kv("Last activity", day_of(last), OK, "", true);
+    if (first && last) r.kv("Active for", std::to_string((last - first) / 86400) + " days");
+    if (coinbase) r.kv("Mining", "received a block reward directly (a miner or mining pool)", ACCENT, "", true);
+    if (ntx > 1000) r.note("Thousands of transactions: typical of an exchange, payment processor or other service, not a personal wallet.", DIM);
+    else if (ntx <= 2 && bal == 0) r.note("Used once and emptied: careful wallets do this, so the address alone says little.", DIM);
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.t > b.t; });
+    r.section("Recent transactions");
+    for (size_t i = 0; i < rows.size() && i < 12; i++)
+        r.kv(rows[i].t ? day_of(rows[i].t) : "unconfirmed", std::string(rows[i].net >= 0 ? "In " : "Out ") + coin_str(std::fabs(rows[i].net), 8, "BTC") +
+             (usd > 0 ? " · " + money(std::fabs(rows[i].net) / 1e8 * usd, "USD") + " today" : ""), rows[i].net >= 0 ? OK : TEXT, "https://mempool.space/tx/" + rows[i].id);
+    auto top = [&](std::map<std::string, double>& m, const std::string& title, const std::string& what) {
+        if (m.empty()) return;
+        std::vector<std::pair<std::string, double>> v(m.begin(), m.end());
+        std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.second > b.second; });
+        r.section(title);
+        for (size_t i = 0; i < v.size() && i < 8; i++)
+            r.kv(short_addr(v[i].first), std::to_string((int)v[i].second) + " transaction" + (v[i].second == 1 ? "" : "s") + " · " + what, v[i].second > 1 ? ACCENT : TEXT,
+                 "omnisight://crypto/" + v[i].first, v[i].second > 1);
+    };
+    top(to, "Sends money to", "click to look it up");
+    top(from, "Gets money from", "click to look it up");
+    activity_block(r, times, data, ntx > 1000);
+}
+
+void evm_deep(Result& r, const std::string& addr, json& data) {
+    const std::string B = "https://eth.blockscout.com/api/v2/addresses/" + addr;
+    json a, counters, txs, tokens;
+    std::vector<std::pair<std::string, long long>> chains;
+    std::mutex mx;
+    {
+        Spinner sp("asking Blockscout about " + short_addr(addr) + " on Ethereum and 5 other chains");
+        Pool p(9);
+        p.submit([&] { a = http::get_json(B, 15); });
+        p.submit([&] { counters = http::get_json(B + "/counters", 15); });
+        p.submit([&] { txs = http::get_json(B + "/transactions", 20); });
+        p.submit([&] { tokens = http::get_json(B + "/token-balances", 12); });
+        for (const char* c : {"base", "optimism", "arbitrum", "polygon", "gnosis"})
+            p.submit([&, c] {
+                json j = http::get_json("https://" + std::string(c) + ".blockscout.com/api/v2/addresses/" + addr + "/counters", 10);
+                long long n = (long long)dnum(j, "transactions_count") + (long long)dnum(j, "token_transfers_count");
+                if (n > 0) { std::lock_guard<std::mutex> g(mx); chains.push_back({c, n}); }
+            });
+    }
+    if (!a.is_object() || !a.contains("hash")) {
+        r.note("Blockscout did not answer — use the explorers below.", WARN);
+        return;
+    }
+    double bal = dnum(a, "coin_balance"), rate = dnum(a, "exchange_rate");
+    r.section("Address");
+    r.kv("Chain", "Ethereum (the same address works on every EVM chain)", ACCENT);
+    std::string ens = sget(a, "ens_domain_name");
+    if (!ens.empty()) r.kv("ENS name", ens, OK, "https://app.ens.domains/" + ens, true);
+    std::vector<std::string> names;
+    if (!sget(a, "name").empty()) names.push_back(sget(a, "name"));
+    for (auto& t : a.value("public_tags", json::array())) if (!sget(t, "display_name").empty()) names.push_back(sget(t, "display_name"));
+    auto tags_of = [&](const json& o) {
+        if (o.is_object() && o.contains("metadata") && o["metadata"].is_object())
+            for (auto& t : o["metadata"].value("tags", json::array()))
+                if (!sget(t, "name").empty() && (sget(t, "tagType") == "name" || sget(t, "tagType") == "generic" || sget(t, "tagType").empty())) names.push_back(sget(t, "name"));
+        for (auto& t : o.value("public_tags", json::array())) if (!sget(t, "display_name").empty()) names.push_back(sget(t, "display_name"));
+    };
+    tags_of(a);
+    if (txs.is_object() && txs.contains("items"))   // labels often travel with the address inside its transactions
+        for (auto& t : txs["items"])
+            for (const char* side : {"from", "to"})
+                if (t.contains(side) && t[side].is_object() && str::lower(sget(t[side], "hash")) == str::lower(addr)) tags_of(t[side]);
+    std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
+    if (!names.empty()) r.kv("Public labels", str::join(names, " · "), OK, "", true);
+    bool contract = a.value("is_contract", false);
+    std::string impl;
+    for (auto& i : a.value("implementations", json::array())) if (!sget(i, "name").empty()) impl = sget(i, "name");
+    r.kv("Kind", contract ? (sget(a, "proxy_type") == "eip7702" ? "wallet with smart-account code (EIP-7702" + (impl.empty() ? std::string(")") : ": " + impl + ")")
+                                                                 : "smart contract" + (impl.empty() ? std::string() : " (" + impl + ")"))
+                          : "ordinary wallet (EOA): controlled by one private key");
+    if (a.value("is_scam", false)) r.kv("Warning", "Blockscout marks this address as a SCAM", BAD, "", true);
+    if (!sget(a, "creator_address_hash").empty()) r.kv("Created by", sget(a, "creator_address_hash"), ACCENT, "omnisight://crypto/" + sget(a, "creator_address_hash"), true);
+    r.section("Balance");
+    r.kv("Balance", coin_str(bal, 18, "ETH", 6) + (rate > 0 ? " · " + money(bal / 1e18 * rate, "USD") : ""), bal > 0 ? OK : TEXT, "", bal > 0);
+    long long ntx = (long long)dnum(counters, "transactions_count"), ntt = (long long)dnum(counters, "token_transfers_count");
+    if (counters.is_object()) {
+        r.kv("Transactions", std::to_string(ntx), ACCENT, "", ntx > 0);
+        r.kv("Token transfers", std::to_string(ntt));
+    }
+    data["balance"] = bal / 1e18; data["usd"] = rate > 0 ? bal / 1e18 * rate : 0; data["txs"] = ntx;
+    if (tokens.is_array() && !tokens.empty()) {
+        struct Tk { std::string name; double amt, usd; std::string addr; };
+        std::vector<Tk> tk;
+        for (auto& t : tokens) {
+            const json& tok = t.value("token", json::object());
+            if (sget(tok, "type") != "ERC-20" && !sget(tok, "type").empty()) continue;
+            double dec = dnum(tok, "decimals"), amt = dnum(t, "value") / std::pow(10.0, dec), er = dnum(tok, "exchange_rate");
+            if (amt <= 0 || er <= 0) continue;   // unpriced tokens are mostly spam airdrops
+            tk.push_back({sget(tok, "symbol") + (sget(tok, "name").empty() ? "" : " (" + sget(tok, "name") + ")"), amt, amt * er, sget(tok, "address_hash")});
+        }
+        std::sort(tk.begin(), tk.end(), [](const Tk& x, const Tk& y) { return x.usd > y.usd; });
+        if (!tk.empty()) {
+            r.section("Tokens held (priced)");
+            for (size_t i = 0; i < tk.size() && i < 10; i++) {
+                char b[64];
+                snprintf(b, sizeof b, "%.4g", tk[i].amt);
+                r.kv(tk[i].name, std::string(b) + " · " + money(tk[i].usd, "USD"), tk[i].usd > 1000 ? OK : TEXT, "https://eth.blockscout.com/token/" + tk[i].addr);
+            }
+        }
+    }
+    if (!chains.empty()) {
+        std::sort(chains.begin(), chains.end(), [](auto& x, auto& y) { return x.second > y.second; });
+        r.section("Also used on");
+        for (auto& c : chains)
+            r.kv(std::string(1, (char)toupper(c.first[0])) + c.first.substr(1), std::to_string(c.second) + " transactions and token transfers", ACCENT,
+                 "https://" + c.first + ".blockscout.com/address/" + addr, true);
+    }
+    if (!txs.is_object() || !txs.contains("items")) return;
+    std::map<std::string, int> to, from;
+    std::map<std::string, std::string> label;
+    std::vector<long long> times;
+    json flow = json::array();
+    std::string me = str::lower(addr);
+    r.section("Recent transactions");
+    int shown = 0;
+    long long first = 0, last = 0;
+    for (auto& t : txs["items"]) {
+        const json &f = t.value("from", json::object()), &tt = t.value("to", json::object());
+        std::string fa = sget(f, "hash"), ta = sget(tt, "hash");
+        bool out = str::lower(fa) == me;
+        const json& other = out ? tt : f;
+        std::string oa = sget(other, "hash");
+        std::string on = !sget(other, "ens_domain_name").empty() ? sget(other, "ens_domain_name") : sget(other, "name");
+        if (other.is_object() && other.contains("metadata") && other["metadata"].is_object())
+            for (auto& tg : other["metadata"].value("tags", json::array())) if (sget(tg, "tagType") == "name" && on.empty()) on = sget(tg, "name");
+        if (!oa.empty() && !on.empty()) label[oa] = on;
+        if (!oa.empty()) (out ? to : from)[oa]++;
+        long long ts = iso_secs(sget(t, "timestamp"));
+        if (ts) { times.push_back(ts); if (!first || ts < first) first = ts; if (ts > last) last = ts; }
+        double v = dnum(t, "value") / 1e18;
+        flow.push_back({{"t", ts}, {"v", out ? -v : v}});
+        if (shown++ < 12)
+            r.kv(day_of(ts), std::string(out ? "sent " : "received ") + coin_str(v * 1e18, 18, "ETH", 6) + (out ? " to " : " from ") + (on.empty() ? short_addr(oa) : on) +
+                 (sget(t, "method").empty() || str::starts(sget(t, "method"), "0x") ? "" : " · " + sget(t, "method")),
+                 out ? TEXT : OK, "https://eth.blockscout.com/tx/" + sget(t, "hash"));
+    }
+    data["flow"] = flow;
+    r.section("History");
+    r.kv("Oldest of the newest " + std::to_string(txs["items"].size()), day_of(first));
+    r.kv("Last activity", day_of(last), OK, "", true);
+    auto top = [&](std::map<std::string, int>& m, const std::string& title) {
+        if (m.empty()) return;
+        std::vector<std::pair<std::string, int>> v(m.begin(), m.end());
+        std::sort(v.begin(), v.end(), [](auto& x, auto& y) { return x.second > y.second; });
+        r.section(title);
+        for (size_t i = 0; i < v.size() && i < 8; i++)
+            r.kv(label.count(v[i].first) ? label[v[i].first] : short_addr(v[i].first), std::to_string(v[i].second) + " transaction" + (v[i].second == 1 ? "" : "s") + " · " + short_addr(v[i].first),
+                 label.count(v[i].first) ? OK : TEXT, "omnisight://crypto/" + v[i].first, v[i].second > 1 || label.count(v[i].first));
+    };
+    top(to, "Sends to");
+    top(from, "Gets from");
+    activity_block(r, times, data, ntx > 5000);
+}
+}   // namespace
+
 ResultPtr crypto(const std::string& in, const Opt&) {
     std::string addr = str::trim(in);
+    if (addr.size() > 2 && addr[0] == '"' && addr.back() == '"') addr = addr.substr(1, addr.size() - 2);
     auto res = std::make_shared<Result>("crypto", addr);
-    banner("Crypto wallet lookup", addr);
+    banner("Crypto wallet", addr, "balance · history · counterparties · time zone · labels · sanctions");
     std::string coin, unit;
-    int dec = 8;
-    if (rx(ETH, addr)) { coin = "eth"; unit = "ETH"; dec = 18; }
+    if (rx(ETH, addr)) { coin = "eth"; unit = "ETH"; }
     else if (rx(BTC, addr)) { coin = "btc"; unit = "BTC"; }
     else if (rx(LTC, addr)) { coin = "ltc"; unit = "LTC"; }
     else if (rx(DOGE, addr)) { coin = "doge"; unit = "DOGE"; }
-    res->section("Address");
-    res->kv("Chain", unit.empty() ? "unrecognised" : unit, unit.empty() ? BAD : ACCENT);
-    if (!coin.empty()) {
+    else if (rx(R"(^T[1-9A-HJ-NP-Za-km-z]{33}$)", addr)) { coin = "trx"; unit = "TRX"; }
+    else if (rx(R"(^[48][0-9AB][1-9A-HJ-NP-Za-km-z]{93}$)", addr)) { coin = "xmr"; unit = "XMR"; }
+    json data = {{"view", "crypto"}, {"chain", unit}, {"address", addr}};
+    if (coin == "btc") btc_deep(*res, addr, data);
+    else if (coin == "eth") evm_deep(*res, addr, data);
+    else if (coin == "ltc" || coin == "doge") {
+        int dec = 8;
         json j;
         {
             Spinner sp("querying blockchain");
-            j = http::get_json("https://api.blockcypher.com/v1/" + coin + "/main/addrs/" + (coin == "eth" ? str::lower(addr) : addr) + "/balance");
+            j = http::get_json("https://api.blockcypher.com/v1/" + coin + "/main/addrs/" + addr + "/balance", 15);
         }
+        res->section("Address");
+        res->kv("Chain", coin == "ltc" ? "Litecoin" : "Dogecoin", ACCENT);
         if (j.is_object() && !j.contains("error")) {
-            auto f = [&](const char* k) {
-                double v = j.contains(k) && j[k].is_number() ? j[k].get<double>() : 0;
-                char b[64];
-                snprintf(b, sizeof b, "%.8f", v / std::pow(10.0, dec));
-                std::string s = b;
-                while (s.back() == '0') s.pop_back();
-                if (s.back() == '.') s.pop_back();
-                return s + " " + unit;
-            };
             res->section("Balance");
-            res->kv("Balance", f("final_balance"), OK);
-            res->kv("Total received", f("total_received"));
-            res->kv("Total sent", f("total_sent"));
-            long long ntx = j.value("final_n_tx", j.value("n_tx", 0LL));
+            res->kv("Balance", coin_str(dnum(j, "final_balance"), dec, unit), OK, "", dnum(j, "final_balance") > 0);
+            res->kv("Total received", coin_str(dnum(j, "total_received"), dec, unit));
+            res->kv("Total sent", coin_str(dnum(j, "total_sent"), dec, unit));
+            long long ntx = (long long)dnum(j, "final_n_tx");
             res->kv("Transactions", std::to_string(ntx), ACCENT, "", ntx > 0);
-            if (j.value("unconfirmed_n_tx", 0) > 0) res->kv("Unconfirmed", std::to_string(j["unconfirmed_n_tx"].get<long long>()), WARN);
+            data["balance"] = dnum(j, "final_balance") / 1e8; data["txs"] = ntx;
         } else
             res->note("Blockchain API unavailable or rate-limited — use the explorers below.", WARN);
+    } else if (coin == "trx") {
+        res->section("Address");
+        res->kv("Chain", "TRON (USDT on TRON is common in scams and OTC trades)", ACCENT);
+        res->note("TRON's free explorers need a key now: open Tronscan below.", DIM);
+    } else if (coin == "xmr") {
+        res->section("Address");
+        res->kv("Chain", "Monero", ACCENT);
+        res->note("Monero hides balances and transactions by design: nothing can be read from the address itself. Search where it was published instead.", WARN);
+    } else {
+        res->section("Address");
+        res->kv("Chain", "not recognised", BAD);
+        res->note("Supported: Bitcoin (1…, 3…, bc1…), Ethereum and EVM chains (0x…), Litecoin, Dogecoin, TRON (T…), Monero.", DIM);
     }
+    if (!coin.empty()) res->data = data;
     std::string chain = coin == "eth" ? "ethereum" : coin == "ltc" ? "litecoin" : coin == "doge" ? "dogecoin" : "bitcoin";
-    std::vector<std::pair<std::string, std::string>> p = {{"Blockchair", "https://blockchair.com/" + chain + "/address/" + addr},
-                                                          {"Breadcrumbs (graph)", "https://www.breadcrumbs.app/reports/" + addr},
-                                                          {"Google search", "https://www.google.com/search?q=%22" + addr + "%22"}};
-    if (coin == "eth") p.insert(p.begin(), {"Etherscan", "https://etherscan.io/address/" + addr});
-    if (coin == "btc") {
-        p.insert(p.begin(), {"Mempool.space", "https://mempool.space/address/" + addr});
-        p.push_back({"Chainabuse", "https://www.chainabuse.com/address/" + addr});
+    std::vector<std::pair<std::string, std::string>> p;
+    if (coin == "eth") p = {{"Etherscan", "https://etherscan.io/address/" + addr}, {"Blockscout", "https://eth.blockscout.com/address/" + addr},
+                            {"Arkham (entity graph)", "https://intel.arkm.com/explorer/address/" + addr}, {"DeBank (portfolio)", "https://debank.com/profile/" + addr}};
+    else if (coin == "btc") p = {{"Mempool.space", "https://mempool.space/address/" + addr}, {"Blockchair", "https://blockchair.com/bitcoin/address/" + addr},
+                                 {"WalletExplorer (clusters)", "https://www.walletexplorer.com/address/" + addr}, {"Arkham (entity graph)", "https://intel.arkm.com/explorer/address/" + addr}};
+    else if (coin == "trx") p = {{"Tronscan", "https://tronscan.org/#/address/" + addr}};
+    else if (coin == "xmr") p = {};
+    else p = {{"Blockchair", "https://blockchair.com/" + chain + "/address/" + addr}};
+    if (coin != "xmr") {
+        p.push_back({"Breadcrumbs (graph)", "https://www.breadcrumbs.app/reports/" + addr});
+        p.push_back({"Chainabuse (scam reports)", "https://www.chainabuse.com/address/" + addr});
     }
+    p.push_back({"Google search", "https://www.google.com/search?q=%22" + addr + "%22"});
     res->pivots(p);
     return res;
 }

@@ -178,6 +178,7 @@ bool sixel_cells(int& cw, int& ch);                                        // si
 std::string sixel_rgb(std::vector<unsigned char>&& rgb, int w, int h, int colors, int vscale, const std::vector<std::array<int, 3>>& keep);
 ResultPtr darkweb(const std::string&, const Opt&);
 ResultPtr geolocate(const std::string&, const Opt&);
+bool place_lookup(const std::string& q, double& la, double& lo, std::string& label);   // OpenStreetMap search
 
 // EXIF reader shared by image + geolocate. GPS stored as "lat, lon" under key "GPS".
 std::vector<std::pair<std::string, std::string>> exif(const std::string& data);

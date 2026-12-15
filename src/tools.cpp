@@ -17,6 +17,7 @@
 #include <thread>
 
 #include "modules.hpp"
+#include "recon.hpp"
 #include "pool.hpp"
 
 using namespace ui;
@@ -1367,6 +1368,35 @@ void censys_cert(Result& res, const std::string& sha) {
 }
 }   // namespace
 
+// The tool is not installed: run ReconX's own checks for the same question instead of stopping at "set up",
+// and keep the install hint at the end.
+static ResultPtr builtin_instead(ResultPtr res, const std::string& name, const std::string& repo, const std::string& manual,
+                                 const std::string& what, ResultPtr b, const std::string& why = "") {
+    if (b) {
+        res->findings.insert(res->findings.end(), b->findings.begin(), b->findings.end());
+        for (size_t k = 0; k < b->notes.size(); k++) {
+            res->notes.push_back(b->notes[k]);
+            res->note_tones.push_back(k < b->note_tones.size() ? b->note_tones[k] : "");
+        }
+        res->links.insert(res->links.end(), b->links.begin(), b->links.end());
+        res->places.insert(res->places.end(), b->places.begin(), b->places.end());
+        res->hits += b->hits;
+        if (res->avatar.empty()) { res->avatar = b->avatar; res->avatar_from = b->avatar_from; }
+        if (res->data.is_null()) res->data = b->data;
+    }
+    res->section("Get more with " + name);
+    if (!why.empty()) {
+        res->note(why, DIM);
+        res->kv("Where", manual);
+    } else {
+        res->note(name + " is not installed, so ReconX ran its own " + what + " instead. Install " + name +
+                  " for its extra checks: home screen → I, then i (installs every tool).", DIM);
+        res->kv("Install by hand", manual);
+    }
+    res->pivots({{name + " on GitHub", repo}});
+    return res;
+}
+
 ResultPtr censys(const std::string& in, const Opt&) {
     std::string target = str::lower(str::trim(in));
     target = str::replace_all(str::replace_all(target, "https://", ""), "http://", "");
@@ -1386,7 +1416,10 @@ ResultPtr censys(const std::string& in, const Opt&) {
         res->note("Give an IP address, a domain, or a certificate SHA-256 fingerprint.", BAD);
         return res;
     }
-    if (!key) {
+    if (!key && !ips.empty()) {   // answer from the free sources now; the token adds Censys's own scan data
+        builtin_instead(res, "a Censys token", "https://accounts.censys.io/settings/personal-access-tokens", "Settings → Y (free personal access token)", "", ip(ips[0], Opt{"", false}),
+                        "No Censys token is set, so this answer comes from ReconX's IP checks and Shodan InternetDB. A free Censys token adds Censys's own service and certificate data.");
+    } else if (!key) {
         res->section("Set up");
         res->note("Censys needs a personal access token. A free account is enough for host and certificate lookups:", WARN);
         res->note("1. sign up at accounts.censys.io  2. Personal access tokens → create one  3. paste it in Settings → Y", WARN);
@@ -1697,12 +1730,10 @@ ResultPtr hibp(const std::string& in, const Opt& opt) {
         return res;
     }
     if (is_email(lt)) {
-        if (!key) {
-            res->section("Set up");
-            res->note("Searching an email address needs a Have I Been Pwned API key (a paid subscription from haveibeenpwned.com).", WARN);
-            res->note("Get one, then paste it in Settings → H. Domain searches and password checks work without it.", WARN);
-            res->link("Get an API key", "https://haveibeenpwned.com/API/Key");
-            res->link("Search on the website", "https://haveibeenpwned.com/");
+        if (!key) {   // no paid key: answer from the free breach sources, then say what the key would add
+            builtin_instead(res, "an HIBP API key", "https://haveibeenpwned.com/API/Key", "Settings → H (paste the key)", "", breaches(lt, Opt{"", false}),
+                            "No Have I Been Pwned key is set, so this answer comes from the free breach sources (breach names and kinds of data only). "
+                            "A paid HIBP key adds HIBP's own per-address answer and paste listings.");
         } else {
             http::Resp br, pa;
             {
@@ -1785,7 +1816,7 @@ ResultPtr holehe(const std::string& in, const Opt&) {
         return res;
     }
     std::string hh = find_holehe();
-    if (hh.empty()) return need_install(res, "holehe", "https://github.com/megadose/holehe", "pip install holehe");
+    if (hh.empty()) return builtin_instead(res, "holehe", "https://github.com/megadose/holehe", "pip install holehe", "email account checks", email(mail, Opt{"", false}));
     std::string out;
     int code;
     {
@@ -1840,8 +1871,8 @@ ResultPtr eyes(const std::string& in, const Opt&) {
         return res;
     }
     std::string ey = find_eyes();
-    if (ey.empty()) return need_install(res, "Eyes", "https://github.com/N0rz3/Eyes",
-                                        "git clone https://github.com/N0rz3/Eyes  &&  pip install -r Eyes\\requirements.txt");
+    if (ey.empty()) return builtin_instead(res, "Eyes", "https://github.com/N0rz3/Eyes",
+                                           "git clone https://github.com/N0rz3/Eyes  &&  pip install -r Eyes\\requirements.txt", "email account checks", email(mail, Opt{"", false}));
     std::string out;
     int code;
     {
@@ -1959,8 +1990,8 @@ ResultPtr phunter(const std::string& in, const Opt& opt) {
         return res;
     }
     std::string ph = find_phunter();
-    if (ph.empty()) return need_install(res, "Phunter", "https://github.com/N0rz3/Phunter",
-                                        "git clone https://github.com/N0rz3/Phunter  &&  pip install -r Phunter\\requirements.txt");
+    if (ph.empty()) return builtin_instead(res, "Phunter", "https://github.com/N0rz3/Phunter",
+                                           "git clone https://github.com/N0rz3/Phunter  &&  pip install -r Phunter\\requirements.txt", "phone lookup", phone(num, Opt{"", false}));
     std::string py = venv_python("venv-phunter"), out;
     int code;
     {
@@ -2098,8 +2129,11 @@ ResultPtr holmes(const std::string& in, const Opt& opt) {
     banner("Mr.Holmes", t.empty() ? "interactive OSINT console" : t,
            "usernames · phone numbers · domains & IPs · Google/Yandex dorks · people · email · ports · github.com/Lucksi/Mr.Holmes");
     std::string mh = find_holmes();
-    if (mh.empty()) return need_install(res, "Mr.Holmes", "https://github.com/Lucksi/Mr.Holmes",
-                                        "git clone https://github.com/Lucksi/Mr.Holmes  &&  pip install -r Mr.Holmes\\requirements.txt");
+    if (mh.empty()) {
+        if (t.empty()) return need_install(res, "Mr.Holmes", "https://github.com/Lucksi/Mr.Holmes", "git clone https://github.com/Lucksi/Mr.Holmes  &&  pip install -r Mr.Holmes\\requirements.txt");
+        return builtin_instead(res, "Mr.Holmes", "https://github.com/Lucksi/Mr.Holmes", "git clone https://github.com/Lucksi/Mr.Holmes  &&  pip install -r Mr.Holmes\\requirements.txt",
+                               "username search (500 sites, verified)", username(t, Opt{"", false}));
+    }
     res->section("What it does");
     res->kv("Username", "hundreds of social sites, with profile scraping and reports");
     res->kv("Phone", "carrier, location and number-format lookups");
@@ -2129,8 +2163,11 @@ ResultPtr osintgram(const std::string& in, const Opt& opt) {
            "profile · posts · tagged places on a map · hashtags · captions · comments · likes · github.com/Datalux/Osintgram");
     std::string og = find_osintgram();
     std::string root = og.empty() ? "" : dir_of(dir_of(dir_of(og)));   // …\osintgram\src\web\app.py → …\osintgram
-    if (og.empty()) return need_install(res, "Osintgram", "https://github.com/Datalux/Osintgram",
-                                        "git clone https://github.com/Datalux/Osintgram  &&  pip install -r Osintgram\\requirements.txt");
+    if (og.empty()) {
+        if (t.empty()) return need_install(res, "Osintgram", "https://github.com/Datalux/Osintgram", "git clone https://github.com/Datalux/Osintgram  &&  pip install -r Osintgram\\requirements.txt");
+        return builtin_instead(res, "Osintgram", "https://github.com/Datalux/Osintgram", "git clone https://github.com/Datalux/Osintgram  &&  pip install -r Osintgram\\requirements.txt",
+                               "Instagram profile reader", platforms("instagram:" + t, Opt{"", false}));
+    }
     res->section("What it does");
     res->kv("Target", "an Instagram account you name — public data, or private accounts your login follows");
     res->kv("Reads", "profile, posts, captions, comments, likes, hashtags, tagged users, tagged places (mapped)");
@@ -2267,8 +2304,8 @@ ResultPtr amass(const std::string& in, const Opt& opt) {
         return res;
     }
     std::string am = find_amass();
-    if (am.empty()) return need_install(res, "Amass", "https://github.com/owasp-amass/amass",
-                                        "download amass_windows_amd64.tar.gz from the latest release and unpack it into tools\\amass");
+    if (am.empty()) return builtin_instead(res, "Amass", "https://github.com/owasp-amass/amass",
+                                           "download amass_windows_amd64.tar.gz from the latest release and unpack it into tools\\amass", "subdomain search (7 certificate and DNS sources)", subdomains(dom, Opt{"", false}));
     int minutes = 3;
     std::string extra;
     if (opt.interactive && !QUIET) {
@@ -2394,8 +2431,12 @@ ResultPtr reconng(const std::string& in, const Opt& opt) {
     auto res = std::make_shared<Result>("reconng", dom.empty() ? "recon-ng" : dom);
     banner("recon-ng", dom.empty() ? "framework" : dom, "web reconnaissance framework · workspaces · 90+ modules · github.com/lanmaster53/recon-ng");
     std::string cli = find_reconng();
-    if (cli.empty()) return need_install(res, "recon-ng", "https://github.com/lanmaster53/recon-ng",
-                                         "git clone https://github.com/lanmaster53/recon-ng  &&  pip install -r recon-ng\\REQUIREMENTS");
+    if (cli.empty()) {
+        if (dom.empty() || !is_domain(dom))
+            return need_install(res, "recon-ng", "https://github.com/lanmaster53/recon-ng", "git clone https://github.com/lanmaster53/recon-ng  &&  pip install -r recon-ng\\REQUIREMENTS");
+        return builtin_instead(res, "recon-ng", "https://github.com/lanmaster53/recon-ng", "git clone https://github.com/lanmaster53/recon-ng  &&  pip install -r recon-ng\\REQUIREMENTS",
+                               "subdomain search (7 certificate and DNS sources)", subdomains(dom, Opt{"", false}));
+    }
     std::string root = dir_of(cli), py = venv_python("venv-reconng"), err;
     if (!reconng_patch(root, err)) { res->note("Could not prepare recon-ng for Windows: " + err, BAD); return res; }
     std::string base = py + " recon-cli --no-analytics --no-version";
@@ -2756,8 +2797,17 @@ ResultPtr geolocate(const std::string& in, const Opt& opt) {
     } else if (fsx::is_file(target))
         data = fsx::read(target, 60'000'000);
     else {
-        res->note("Give an image path, an image URL, or coordinates like  48.8584, 2.2945", BAD);
-        return res;
+        std::string label;
+        {
+            Spinner sp("looking up " + target + " on OpenStreetMap");
+            have = target.size() >= 3 && place_lookup(target, lat, lon, label);
+        }
+        if (!have) {
+            res->note("Give an image path, an image URL, a place or address, or coordinates like  48.8584, 2.2945", BAD);
+            return res;
+        }
+        res->section("Place");
+        res->kv("Found", label, OK, "https://www.openstreetmap.org/?mlat=" + std::to_string(lat) + "&mlon=" + std::to_string(lon) + "#map=16/" + std::to_string(lat) + "/" + std::to_string(lon), true);
     }
     std::string taken;
     if (!data.empty()) {

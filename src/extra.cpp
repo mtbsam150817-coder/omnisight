@@ -2764,6 +2764,12 @@ ResultPtr favicon(const std::string& in, const Opt&) {
             if (r.ok() && r.body.size() > 16 && ct.find("text/html") == npos) { icon = r; icon.url = u; break; }
         }
     }
+    bool cached = false;
+    if (icon.body.empty()) {   // the site would not hand it over (bot wall, error page): DuckDuckGo keeps a copy of most sites' icons
+        auto r = http::get("https://icons.duckduckgo.com/ip3/" + host + ".ico", 12, 2'000'000);
+        std::string ct = str::lower(r.header("content-type"));
+        if (r.ok() && r.body.size() > 64 && ct.find("text/html") == npos) { icon = r; icon.url = "https://icons.duckduckgo.com/ip3/" + host + ".ico"; cached = true; }
+    }
     res->section("Site");
     res->kv("Host", host, ACCENT, root);
     if (page.status) res->kv("Page", "HTTP " + std::to_string(page.status) + (page.url.empty() ? "" : "  " + page.url));
@@ -2779,6 +2785,7 @@ ResultPtr favicon(const std::string& in, const Opt&) {
     int32_t mh = mmh3_32(wrapped);
     std::string md5 = hashing::md5(icon.body), sh = std::to_string(mh);
     res->kv("Icon URL", icon.url, TEXT, icon.url);
+    if (cached) res->note("The site itself would not hand over its icon, so this is DuckDuckGo's cached copy. It is usually the same file, but if a search finds nothing, the live icon may differ.", WARN);
     res->kv("Size", str::fmt_int((long long)icon.body.size()) + " bytes  " + icon.header("content-type"));
     res->kv("Shodan hash", sh, ACCENT, "https://www.shodan.io/search?query=http.favicon.hash%3A" + sh, true);
     res->kv("MD5", md5, TEXT, "", true);
@@ -2821,7 +2828,32 @@ ResultPtr tor(const std::string& in, const Opt&) {
     if (!J.is_object()) { res->kv("Onionoo", "no answer, try again later", WARN); return res; }
     int exits = 0, running = 0;
     for (auto* r : rel) { for (auto& f : jo(*r, "flags")) if (f == "Exit") { exits++; break; } running += js(*r, "running") == "yes"; }
-    if (rel.empty()) res->kv("Result", ip ? "this IP is not a Tor relay or exit (in the last week)" : "no relay matches", OK);
+    if (rel.empty()) {
+        res->kv("Result", ip ? "this IP is not a Tor relay or exit (in the last week)" : "no relay matches", OK);
+        size_t d3 = t.rfind('.');
+        if (ip && d3 != npos && t.find(':') == npos) {   // neighbours: hosting networks often run whole blocks of relays
+            std::string net = t.substr(0, d3);
+            json N = http::get_json("https://onionoo.torproject.org/details?search=" + q(net + ".") + "&limit=40&fields=nickname,or_addresses,exit_addresses,as_name,contact", 15);
+            int n = 0, ex = 0;
+            std::string as, nick;
+            if (N.is_object())
+                for (auto& r : jo(N, "relays")) {
+                    bool same = false;
+                    for (auto& a : jo(r, "or_addresses")) if (str::starts(a.get<std::string>(), net + ".")) same = true;
+                    if (!same) continue;
+                    n++;
+                    if (!jo(r, "exit_addresses").empty()) ex++;
+                    if (as.empty()) as = js(r, "as_name");
+                    if (nick.empty()) nick = js(r, "nickname");
+                }
+            long long more = N.is_object() ? N.value("relays_truncated", 0LL) : 0;
+            if (n) {
+                res->kv("Same network (" + net + ".0/24)", std::to_string(n) + (more ? "+" : "") + " Tor relays" + (ex ? ", " + std::to_string(ex) + " of them exits" : "") +
+                        (as.empty() ? "" : " · " + as) + ": traffic from this block is very often Tor", WARN, "https://metrics.torproject.org/rs.html#search/" + net + ".", true);
+                if (!nick.empty()) res->note("Relay operators often run whole address blocks (e.g. " + nick + "). An address next to them can still be an ordinary server.", DIM);
+            }
+        }
+    }
     else {
         res->kv("Relays", std::to_string(rel.size()) + (rel.size() >= 40 ? "+" : "") + "  (" + std::to_string(running) + " running)", ACCENT);
         if (exits) res->kv("Exit nodes", std::to_string(exits) + (ip ? ": traffic from this IP can be anyone using Tor" : ""), WARN, "", true);

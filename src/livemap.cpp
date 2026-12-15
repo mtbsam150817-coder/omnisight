@@ -1210,11 +1210,13 @@ ResultPtr livemap(const std::string& in, const Opt& opt) {
         V.F.vlat = V.clat; V.F.vlon = V.clon; V.F.vspan = V.has_sel ? 4.0 : 360.0;
         {
             Spinner sp("collecting live feeds");
-            fetch_flights(V.F);
-            fetch_mil(V.F);
-            fetch_quakes(V.F);
-            fetch_events(V.F);
-            fetch_sats(V.F, 1);
+            std::vector<std::thread> th;   // the five feeds at once (each locks the shared feed state itself)
+            th.emplace_back([&] { fetch_flights(V.F); });
+            th.emplace_back([&] { fetch_mil(V.F); });
+            th.emplace_back([&] { fetch_quakes(V.F); });
+            th.emplace_back([&] { fetch_events(V.F); });
+            th.emplace_back([&] { fetch_sats(V.F, 1); });
+            for (auto& t : th) t.join();
         }
         res->section("Live now");
         res->kv("Flights", commas((long long)V.F.flights.size()) + (V.has_sel ? " within ~120 km" : " airborne worldwide") + "  (" + V.F.state["flights"] + ")", TEXT);

@@ -2134,6 +2134,33 @@ body.navc .sess .sbar{flex-direction:column;border:0;padding:0}
 .casemeta .btn.rep{background:linear-gradient(135deg,#5eead4,#60a5fa)!important;color:#06121a!important;font-weight:700;opacity:1!important;box-shadow:0 6px 20px #5eead42e}
 .casemeta .btn.rep svg{color:#06121a!important;stroke:#06121a}
 .casemeta .btn.rep:hover{filter:brightness(1.08)}
+
+/* ══ 5.7: crypto wallet card ═══════════════════════════════════════ */
+.cw{margin:14px 0 4px;padding:18px;border-radius:18px;background:radial-gradient(120% 140% at 0% 0%,#f59e0b14,transparent 55%),linear-gradient(180deg,#ffffff0a,#ffffff03);box-shadow:inset 0 0 0 1px #ffffff12;display:grid;grid-template-columns:minmax(240px,1fr) minmax(280px,1.4fr);gap:18px}
+.cw.eth{background:radial-gradient(120% 140% at 0% 0%,#818cf81a,transparent 55%),linear-gradient(180deg,#ffffff0a,#ffffff03)}
+@media(max-width:900px){.cw{grid-template-columns:1fr}}
+.cw-bal small{display:block;font:600 11px Inter,system-ui,sans-serif;color:#8a8f9c;text-transform:uppercase;letter-spacing:.08em}
+.cw-bal b{display:block;margin:6px 0 2px;font:800 30px Inter,system-ui,sans-serif;color:#fff;letter-spacing:-.03em;line-height:1.1;word-break:break-all}
+.cw-bal b i{font-style:normal;font-size:15px;color:#aeb4c2;font-weight:600;margin-left:6px}
+.cw-bal .usd{font:600 15px Inter,system-ui,sans-serif;color:#5eead4}
+.cw-k{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.cw-k div{padding:8px 12px;border-radius:12px;background:#ffffff07;box-shadow:inset 0 0 0 1px #ffffff10}
+.cw-k b{display:block;font:700 14px Inter,system-ui,sans-serif;color:#fff}
+.cw-k small{font-size:10.5px;color:#8a8f9c;text-transform:uppercase;letter-spacing:.06em}
+.cw-k .in b{color:#5eead4}.cw-k .out b{color:#fca5a5}
+.cw-ch h4{margin:0 0 8px;font:600 11px Inter,system-ui,sans-serif;color:#8a8f9c;text-transform:uppercase;letter-spacing:.08em;display:flex;gap:10px}
+.cw-ch h4 span{margin-left:auto;text-transform:none;letter-spacing:0;color:#6b7080;font-weight:500}
+.cw-flow{display:flex;align-items:center;gap:2px;height:84px;padding:0 4px;border-radius:12px;background:#0b0d12;box-shadow:inset 0 0 0 1px #ffffff0e;position:relative;overflow:hidden}
+.cw-flow:before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:#ffffff14}
+.cw-flow i{flex:1;min-width:2px;max-width:14px;border-radius:2px;position:relative;animation:cwUp .6s cubic-bezier(.2,.8,.2,1) both}
+.cw-flow i.in{background:linear-gradient(180deg,#5eead4,#5eead455);align-self:flex-end;margin-bottom:42px;transform-origin:bottom}
+.cw-flow i.out{background:linear-gradient(0deg,#f87171,#f8717155);align-self:flex-start;margin-top:42px;transform-origin:top}
+.cw-hrs{display:grid;grid-template-columns:repeat(24,1fr);gap:3px;align-items:end;height:56px}
+.cw-hrs i{border-radius:3px 3px 1px 1px;background:linear-gradient(180deg,#a78bfa,#60a5fa66);min-height:2px;transform-origin:bottom;animation:cwUp .6s cubic-bezier(.2,.8,.2,1) both}
+.cw-hrs i.z{background:#ffffff0d}
+.cw-hl{display:grid;grid-template-columns:repeat(4,1fr);font-size:10.5px;color:#6b7080;margin-top:4px}
+.center-hero .meta .trylbl + .trylbl{display:none}
+@keyframes cwUp{from{transform:scaleY(0)}to{transform:scaleY(1)}}
 </style>
 </head>
 <body>
@@ -6114,6 +6141,54 @@ async function caseReport(btn) {
       "New GitHub investigation: commit identities, time zone and working hours, SSH and GPG keys, organisations and linked accounts.",
       "New Fediverse & Bluesky: handle history from the PLC log, verified Mastodon links, posting pattern and who someone talks to.",
       "Cases now make a full printable report: summary, identifiers, link graph, places, timeline and every piece of evidence."];
+    el.insertAdjacentHTML("afterbegin", add.map(t => `<div class="hx-new"><span class="n">★</span><p>${esc(t)}</p></div>`).join("")); }; }
+
+/* ── 5.7: crypto wallet card ─────────────────────────────────────────── */
+function cwNum(v, d) { if (v == null || isNaN(v)) return "";
+  const a = Math.abs(v); if (a >= 1e12) return (v / 1e12).toFixed(2) + "T"; if (a >= 1e9) return (v / 1e9).toFixed(2) + "B"; if (a >= 1e6) return (v / 1e6).toFixed(2) + "M";
+  return v.toLocaleString("en-US", {maximumFractionDigits: d == null ? (a >= 1000 ? 2 : a >= 1 ? 4 : 8) : d}); }
+function cwCard(r) {
+  const d = r.data; if (!d || d.view !== "crypto" || (d.balance == null && !(d.flow || []).length)) return "";
+  const u = d.chain || "", flow = (d.flow || []).filter(x => x && x.v).sort((a, b) => a.t - b.t).slice(-60), hrs = d.hours || [];
+  const mx = Math.max(1e-12, ...flow.map(x => Math.abs(x.v))), hm = Math.max(1, ...hrs);
+  const ins = flow.filter(x => x.v > 0).length, outs = flow.length - ins;
+  const bar = (x, i) => { const h = Math.max(4, Math.round(Math.sqrt(Math.abs(x.v) / mx) * 40));
+    return `<i class="${x.v > 0 ? "in" : "out"}" style="height:${h}px;animation-delay:${i * 12}ms" title="${x.t ? new Date(x.t * 1000).toISOString().slice(0, 10) : ""} · ${x.v > 0 ? "in" : "out"} ${cwNum(Math.abs(x.v))} ${esc(u)}"></i>`; };
+  const hasH = hrs.length === 24 && hrs.some(Boolean);
+  return `<div class="cw ${u === "ETH" ? "eth" : ""}">
+    <div class="cw-bal"><small>Balance now</small><b>${d.balance != null ? cwNum(d.balance) : "?"}<i>${esc(u)}</i></b>
+      ${d.usd ? `<div class="usd">≈ $${cwNum(d.usd, 2)}</div>` : ""}
+      <div class="cw-k">${d.received ? `<div class="in"><b>${cwNum(d.received)}</b><small>received</small></div>` : ""}${d.sent ? `<div class="out"><b>${cwNum(d.sent)}</b><small>sent</small></div>` : ""}${d.txs != null ? `<div><b>${fmt(d.txs)}</b><small>transactions</small></div>` : ""}</div></div>
+    <div class="cw-ch">${flow.length ? `<h4>Money in and out <span>last ${flow.length} · ${ins} in · ${outs} out</span></h4><div class="cw-flow">${flow.map(bar).join("")}</div>` : ""}
+      ${hasH ? `<h4 style="margin-top:14px">Active hours (UTC) <span>when this wallet moves money</span></h4><div class="cw-hrs">${hrs.map((n, i) => `<i class="${n ? "" : "z"}" style="height:${Math.max(4, Math.round(n / hm * 56))}px;animation-delay:${i * 15}ms" title="${String(i).padStart(2, "0")}:00 UTC · ${n}"></i>`).join("")}</div>
+      <div class="cw-hl"><span>00</span><span>06</span><span>12</span><span>18</span></div>` : ""}</div></div>`;
+}
+{ const _rg = renderGeneric;
+  renderGeneric = function (r) { const h = _rg(r), c = cwCard(r); return c ? h.replace('<div class="rx-acts">', c + '<div class="rx-acts">') : h; }; }
+
+/* ── 5.7: Platforms can search every platform at once (now the default) ─ */
+{ const ALL = {k: "all", n: "Every platform", ph: "Username on every platform at once, e.g. torvalds…", ex: ["torvalds", "mkbhd"]};
+  PLATFORMS.unshift(ALL); PF_ALL.unshift(ALL);
+  const pIc = k => k === "all" ? ic("layers") : pfIcon(k);
+  pfDraw = function () {
+    const p = PLATFORMS.find(x => x.k === S.pf) || PLATFORMS[0], sel = $("#pfSel"); if (!sel) return;
+    sel.innerHTML = `<button class="pfbtn" onclick="$('#pfMenu').classList.toggle('on')">${pIc(p.k)}<span>${esc(p.n)}</span>${ic("chev").replace("<svg", '<svg class="chev"')}</button>
+      <div class="pfmenu" id="pfMenu">${PF_ALL.map(x => x.g ? `<div class="pfgrp">${esc(x.g)}</div>` : `<div class="${x.k === p.k ? "on" : ""}" onclick="pfPick('${x.k}')">${pIc(x.k)}${esc(x.n)}</div>`).join("")}</div>`;
+    const q = $("#modQ"); if (q) q.placeholder = p.ph;
+    const meta = $(".meta", $("#modTop")); if (meta) meta.innerHTML = `<span class="trylbl">Try</span>` + p.ex.map(e => `<span class="tag" onclick="$('#modQ').value='${esc(e)}';modRun()">${esc(e)}</span>`).join("");
+    const mk = $(".mark", $("#modTop")); if (mk) mk.innerHTML = pIc(p.k);
+  };
+  const _pt = pfTarget;
+  pfTarget = function (v) { v = (v || "").trim(); return S.pf === "all" && !/^[a-z]+:/i.test(v) ? v : _pt(v); };
+  const _pu = platformsUi;
+  platformsUi = function () { if (!S.pf && !localStorage.getItem("rx.pf57")) { S.pf = "all"; localStorage.setItem("rx.pf", "all"); localStorage.setItem("rx.pf57", "1"); } _pu(); };
+}
+{ const _hn = hxNews;
+  hxNews = function () { _hn(); const el = $("#hxNew"); if (!el) return;
+    const add = ["ReconX 5.7: Crypto wallet shows the balance in dollars, money in and out, who it pays and who pays it, labels, tokens, other chains and its active hours.",
+      "Platforms checks a plain name on every platform at once; Web search sorts results into profiles, reference, news and documents with a Wikipedia summary.",
+      "Tools that aren't installed (holehe, Eyes, Phunter, Amass, Mr.Holmes and more) now run ReconX's own lookup instead of stopping.",
+      "Geolocate and Satellite view take a place name; Tor checks the whole network; Domain and Live map are faster."];
     el.insertAdjacentHTML("afterbegin", add.map(t => `<div class="hx-new"><span class="n">★</span><p>${esc(t)}</p></div>`).join("")); }; }
 </script>
 </body>
